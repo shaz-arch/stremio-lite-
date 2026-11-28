@@ -97,7 +97,16 @@ object Play {
                 })
             }
             out += Row("────────────────────")
-            if (picked != null) out += Row("Play it again", action = { picked?.let { go(it) } })
+            if (picked != null) out += Row("Play", action = { picked?.let { go(it) } })
+            // The next episode straight from here, without going back to the episode list.
+            val nextId = w?.nextVideoId
+            if (w != null && nextId != null && !checkOnly) {
+                val regular = w.videoIds.filter { vid -> vid.split(':').let { p -> p.size >= 3 && (p[p.size - 2].toIntOrNull() ?: 0) > 0 } }
+                val after = regular.getOrNull(regular.indexOf(nextId).let { if (it < 0) -1 else it + 1 })
+                val nl = w.nextLabel ?: ""
+                val nw = Watch(w.id, w.type, w.name, nextId, nl, w.runtime, w.videoIds, after, after?.let { Updates.epCode(it) })
+                out += Row("Play next episode: $nl", "►", opens = { best(w.type, nextId, "${w.name} ${nl.substringBefore(' ')}", nw, 0) })
+            }
             out += Row("Choose a different stream", opens = { list(type, id, title, w, startAt) })
             return out
         }
@@ -581,5 +590,13 @@ object Updates {
             }
                 .onFailure { App.toast("Update failed: ${Net.describe(it)}") }
         }
+    }
+
+    /** "S01E05" from an "id:1:5" video id. */
+    fun epCode(videoId: String): String {
+        val p = videoId.split(':')
+        val se = p.getOrNull(p.size - 2)?.toIntOrNull() ?: return ""
+        val e = p.lastOrNull()?.toIntOrNull() ?: return ""
+        return "S${se.toString().padStart(2, '0')}E${e.toString().padStart(2, '0')}"
     }
 }

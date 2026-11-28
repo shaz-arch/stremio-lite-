@@ -1014,6 +1014,14 @@ object Details {
                 s.onShow?.invoke()
             })
             if (v.overview.isNotBlank()) MetaParse.wrap(v.overview, App.columns()).forEach { rows += Row(it) }
+            // Step through the episodes from here, instead of going back to the list.
+            val list = MetaParse.ordered(f)
+            val i = list.indexOfFirst { it.id == v.id }
+            val prev = if (i > 0) list[i - 1] else null
+            val next = if (i >= 0) list.getOrNull(i + 1) else null
+            if (prev != null || next != null) rows += Row("────────────────────")
+            next?.let { n -> rows += Row("Next episode: ${(MetaParse.epLabel(n) + "  " + n.title).trim()}", "►", action = { App.replaceTop(episode(f, n)) }) }
+            prev?.let { p -> rows += Row("Previous episode: ${(MetaParse.epLabel(p) + "  " + p.title).trim()}", "◄", action = { App.replaceTop(episode(f, p)) }) }
             s.rows = rows
             App.refresh()
         }
