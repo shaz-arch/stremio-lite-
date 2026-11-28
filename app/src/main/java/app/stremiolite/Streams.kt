@@ -207,7 +207,7 @@ object Streams {
                     app.toast("Added to Next watch"); screen.rows = rows(); app.refresh(screen)
                 })
             }
-            if (fetch.done) list += Row("Why this stream?", "►", opens = { why(fetch, minutes, picked, tried) })
+            if (fetch.done) list += Row("Why this stream?", "►", opens = { why(fetch, minutes, picked, tried, prefer) })
             list += Row("────────────────────")
             // Back from the player part-way: carry on from there. "Play it again" only once it's finished.
             val resume = if (played && watch != null) History.resumeAt(app, watch.videoId).takeIf { it > 0 } else null
@@ -368,10 +368,16 @@ object Streams {
         if (startAt > 0 && watch != null) History.resumeAt(app, watch.videoId).takeIf { it > 0 } ?: startAt else startAt
 
     /** Every stream Play best considered, best score first, and why any were left out. */
-    private fun why(fetch: StreamFetch, minutes: Double, picked: Stream?, tried: Set<Stream>): Screen {
-        val scored = fetch.found.map { s -> s to Best.score(s, minutes) }
+    private fun why(fetch: StreamFetch, minutes: Double, picked: Stream?, tried: Set<Stream>, prefer: Pref? = null): Screen {
+        // Scored as Play best did, with the nudge towards last episode's release.
+        val scored = fetch.found.map { s -> s to Best.score(s, minutes)?.let { it + Best.match(s, prefer) } }
         val rows = mutableListOf<Row>()
         rows += Row("${fetch.found.size} streams from ${fetch.addons.size} add-ons, in ${(System.currentTimeMillis() - fetch.started) / 1000} s")
+        fetch.failsafeLine()?.let { rows += Row(it) }
+        prefer?.let { p ->
+            val last = listOf(p.group.ifEmpty { "group not shown" }, p.quality, p.source).filter { it.isNotBlank() }.joinToString(" · ")
+            rows += Row("Binge: last episode was $last")
+        }
         fetch.notes.forEach { rows += Row("Problem: $it") }
         fetch.hiddenLine()?.let { rows += Row(it) }
         rows += Row("──── Score · stream ────")
@@ -381,7 +387,8 @@ object Streams {
                 s in tried -> "  ✗ failed"
                 else -> ""
             }
-            rows += Row("${sc!!.toInt().toString().padStart(4)}  ${s.summary}", s.addon + mark)
+            val same = if (prefer != null && prefer.group.isNotEmpty() && s.group == prefer.group) "  = last release" else ""
+            rows += Row("${sc!!.toInt().toString().padStart(4)}  ${s.summary}", s.addon + (if (s.group.isNotEmpty()) " · ${s.group}" else "") + same + mark)
         }
         val out = scored.filter { it.second == null }
         if (out.isNotEmpty()) {

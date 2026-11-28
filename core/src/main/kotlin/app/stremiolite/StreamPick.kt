@@ -29,8 +29,10 @@ class Stream(
 
     /** The release group (e.g. "NTB" in "Show.S01E02.1080p.WEB-DL-NTB.mkv"), if one can be seen. */
     val group: String by lazy {
-        val file = Regex("""-([A-Z0-9]{2,15})\.(MKV|MP4|AVI|M4V|TS)\b""").findAll(text).lastOrNull()?.groupValues?.get(1)
-        file ?: Regex("""-([A-Z0-9]{2,15})(?=\s|$|\])""").findAll(text).lastOrNull()?.groupValues?.get(1) ?: ""
+        // Parts of a release's name that follow a hyphen but aren't a group ("WEB-DL", "WEB-Rip").
+        val notGroups = setOf("DL", "RIP", "DLRIP", "HD", "SD", "HDR", "DV", "TS", "TC", "CAM", "NF", "AMZN")
+        val file = Regex("""-([A-Z0-9]{2,15})\.(MKV|MP4|AVI|M4V|TS)\b""").findAll(text).map { it.groupValues[1] }.lastOrNull { it !in notGroups }
+        file ?: Regex("""-([A-Z0-9]{2,15})(?=\s|$|\]|\))""").findAll(text).map { it.groupValues[1] }.lastOrNull { it !in notGroups } ?: ""
     }
 
     /** What a later episode should try to match. */
