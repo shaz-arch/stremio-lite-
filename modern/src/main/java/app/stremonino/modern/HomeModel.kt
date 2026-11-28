@@ -32,7 +32,7 @@ object HomeModel {
     var status by mutableStateOf("")
     val rows = mutableStateListOf<PosterRow>()
     val scroll = LazyListState()
-    var addons: List<Addon> = emptyList()
+    @Volatile var addons: List<Addon> = emptyList()
         private set
     private var started = false
 
@@ -54,6 +54,8 @@ object HomeModel {
         }) { r ->
             r.onSuccess { (list, front) ->
                 addons = list
+                // Continue watching and the watched marks, from the account.
+                Library.pull(force = true)
                 // The add-on with the most rows (AIOMetadata) gets no name tag; others are labelled.
                 val main = front.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
                 rows.clear()
@@ -67,6 +69,13 @@ object HomeModel {
                 started = false
             }
         }
+    }
+
+    /** Your add-ons, fetching them if Home hasn't yet (blocks: call in the background). */
+    fun addonsNow(): List<Addon> {
+        if (addons.isNotEmpty()) return addons
+        val key = Account.authKey ?: return emptyList()
+        return Stremio.parseAddons(Stremio.addonsJson(key)).also { addons = it }
     }
 
     fun loadRow(r: PosterRow) {

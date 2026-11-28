@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,7 +45,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.stremiolite.LibraryItems
 import app.stremiolite.Meta
+import app.stremiolite.PlayOutcome
+import app.stremiolite.WatchState
 import coil.compose.AsyncImage
 
 // ── Tonight (stage 1: your front-page rows as posters) ─────────────────
@@ -53,6 +57,8 @@ import coil.compose.AsyncImage
 fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     LaunchedEffect(Unit) { HomeModel.loadOnce() }
     val pad = if (tv) 40.dp else 20.dp
+    val version = Library.version
+    val going = remember(version) { Library.continuing().take(20) }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = HomeModel.scroll,
@@ -62,20 +68,64 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!tv) Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Ink.text)
-                Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised)
-                        .border(1.dp, Ink.line, RoundedCornerShape(14.dp)).padding(14.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("TONIGHT", fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
-                        Text("Next up, Ready and Continue arrive here in stage 2. For now, your rows as posters.",
-                            fontFamily = Body, fontSize = if (tv) 15.sp else 13.sp, color = Ink.dim)
-                    }
-                }
                 if (HomeModel.status.isNotEmpty()) Text(HomeModel.status, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
             }
         }
+        if (going.isNotEmpty()) {
+            item(key = "next") { NextUp(going.first(), tv, pad, onOpen) }
+            item(key = "continue") { ContinueRow(going, tv, pad, onOpen) }
+        }
         items(HomeModel.rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad, onOpen) }
+    }
+}
+
+/** A title from your library, as the screens' title type. */
+fun metaOf(i: LibraryItems.Info) = Meta(i.id, i.type, i.name, "", "", "", emptyList(), "", poster = Library.poster(i.id))
+
+/** "S01E02 · 12:09 left", "Next: S01E08", or "58:12 left". */
+fun continueLine(i: LibraryItems.Info): String {
+    val ep = WatchState.label(i.videoId)
+    return when {
+        i.upNext -> if (ep.isNotEmpty()) "Next: $ep" else "Next episode"
+        i.duration > 0 && i.offset > 0 -> (if (ep.isNotEmpty()) "$ep · " else "") + PlayOutcome.clock((i.duration - i.offset).coerceAtLeast(0)) + " left"
+        else -> ep
+    }
+}
+
+/** Tonight's lead: the title you were last watching, ready to carry on. */
+@Composable
+private fun NextUp(i: LibraryItems.Info, tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val poster = Library.poster(i.id)
+    Row(
+        Modifier.padding(horizontal = pad).fillMaxWidth().clip(shape).background(Ink.raised).border(1.dp, Ink.line, shape).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(if (tv) 110.dp else 92.dp, if (tv) 165.dp else 138.dp).clip(RoundedCornerShape(8.dp)).background(Ink.line)) {
+            if (poster.isNotEmpty()) AsyncImage(model = poster, contentDescription = i.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (i.upNext) "NEXT UP" else "CONTINUE", fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+            Text(i.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 26.sp else 19.sp, color = Ink.text,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(continueLine(i), fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            Spacer(Modifier.height(4.dp))
+            Button(if (i.upNext) "► Next episode" else "► Carry on", Modifier.fillMaxWidth(), primary = true) { onOpen(metaOf(i)) }
+        }
+    }
+}
+
+@Composable
+private fun ContinueRow(list: List<LibraryItems.Info>, tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Continue", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 17.sp, color = Ink.text,
+            modifier = Modifier.padding(horizontal = pad))
+        LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 10.dp)) {
+            items(list, key = { it.id }) { i ->
+                val frac = if (i.duration > 0 && i.offset > 1) (i.offset.toFloat() / i.duration).coerceIn(0f, 1f) else 0f
+                Poster(metaOf(i), tv, caption = continueLine(i), progress = frac) { onOpen(metaOf(i)) }
+            }
+        }
     }
 }
 
@@ -110,7 +160,7 @@ private fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, onOpen: (Meta) ->
 
 /** A poster tile; on a TV the highlighted one gets a cream outline. */
 @Composable
-fun Poster(m: Meta, tv: Boolean, click: () -> Unit) {
+fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, click: () -> Unit) {
     val w = if (tv) 150.dp else 110.dp
     val shape = RoundedCornerShape(if (tv) 10.dp else 8.dp)
     var focused by remember { mutableStateOf(false) }
@@ -128,41 +178,11 @@ fun Poster(m: Meta, tv: Boolean, click: () -> Unit) {
             if (m.poster.isNotEmpty()) {
                 AsyncImage(model = m.poster, contentDescription = m.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
+            if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
         }
         Text(m.name, fontFamily = Body, fontSize = if (tv) 13.sp else 12.sp, color = if (focused) Ink.text else Ink.dim,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-// ── A title, for now: picture and details (the full title page is stage 2) ──
-
-@Composable
-fun TitlePreview(m: Meta, tv: Boolean, close: () -> Unit) {
-    val back = remember { FocusRequester() }
-    LaunchedEffect(m.id) { if (tv) runCatching { back.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(Ink.ground)) {
-        val wide = m.background.ifEmpty { m.poster }
-        if (wide.isNotEmpty()) {
-            AsyncImage(model = wide, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(if (tv) 720.dp else 260.dp))
-            Box(Modifier.fillMaxSize().background(Color(0xCC0E0B07)))
-        }
-        Column(
-            Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()).verticalScroll(rememberScrollState())
-                .padding(horizontal = if (tv) 56.dp else 20.dp, vertical = if (tv) 48.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Button("◄ Back", Modifier.focusRequester(back), click = close)
-            if (!tv) Box(Modifier.height(80.dp))
-            Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 52.sp else 30.sp, color = Ink.text,
-                modifier = Modifier.widthIn(max = 640.dp))
-            val facts = listOf(m.year, m.runtime, m.rating.takeIf { it.isNotEmpty() }?.let { "IMDb $it" } ?: "", m.genres.take(3).joinToString(", "))
-                .filter { it.isNotBlank() }.joinToString("  ·  ")
-            if (facts.isNotEmpty()) Text(facts, fontFamily = Body, fontSize = if (tv) 16.sp else 13.sp, color = Ink.dim)
-            if (m.description.isNotBlank()) Text(m.description, fontFamily = Body, fontSize = if (tv) 17.sp else 15.sp, color = Ink.text,
-                lineHeight = if (tv) 26.sp else 22.sp, modifier = Modifier.widthIn(max = 640.dp))
-            Text("Play best, episodes and streams come to this page in stage 2.", fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
-        }
+        if (caption.isNotEmpty()) Text(caption, fontFamily = Mono, fontSize = 10.sp, color = Ink.amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

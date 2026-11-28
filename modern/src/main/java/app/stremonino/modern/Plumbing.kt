@@ -44,6 +44,8 @@ object ModernPlatform {
         }
         Account.init(c)
         Shared.init(c)
+        Library.init(c)
+        Playback.init(c)
     }
 
     /** Runs [work] in the background, then [done] on the screen's thread. */
@@ -75,6 +77,7 @@ object Account {
         val key = authKey
         prefs.edit().clear().apply()
         Shared.forget()
+        Library.forget()
         if (key != null) ModernPlatform.async({ Stremio.logout(key) }) {}
     }
 }
