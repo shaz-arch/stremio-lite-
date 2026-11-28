@@ -192,9 +192,11 @@ private fun Heads(
         Button(if (f == null || target == null) "Loading…" else playLabel(f, target), Modifier.fillMaxWidth().focusRequester(play), primary = true) {
             if (f != null) onPlay()
         }
-        val mine = w != null && Playback.videoId == w.videoId && Playback.status.isNotEmpty()
+        // What's happening with this title (finding, playing, "Watched ✓"), even once Play best has moved on to the next episode.
+        val mine = Playback.titleId == m.id && Playback.status.isNotEmpty()
+        val playing = w != null && Playback.videoId == w.videoId
         val line = when {
-            mine -> Playback.status + (Playback.picked?.let { "  ·  " + it.summary } ?: "")
+            mine -> Playback.status + (if (playing) Playback.picked?.let { "  ·  " + it.summary } ?: "" else "")
             target?.kind == WatchState.Kind.RESUME && item != null && item.duration > 0 ->
                 PlayOutcome.clock(target.resumeAt) + " of " + PlayOutcome.clock(item.duration) + " watched"
             else -> ""

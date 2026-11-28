@@ -57,8 +57,10 @@ class Watch(
 object Playback {
     const val VLC = "org.videolan.vlc"
 
-    /** Which film or episode the lines below are about. */
+    /** Which film or episode the lines below are about, and its title. */
     var videoId by mutableStateOf("")
+        private set
+    var titleId by mutableStateOf("")
         private set
     /** What's happening, in a line ("Finding streams…", "Watched ✓"). */
     var status by mutableStateOf("")
@@ -120,6 +122,7 @@ object Playback {
 
     private fun begin(w: Watch) {
         videoId = w.videoId
+        titleId = w.id
         picked = null
         tried.clear()
         retry = null
@@ -202,6 +205,7 @@ object Playback {
             launched = launched, runtime = w.runtime, videoId = w.videoId,
         )
         videoId = w.videoId
+        titleId = w.id
         if (o.failed) {
             val r = retry
             retry = null
