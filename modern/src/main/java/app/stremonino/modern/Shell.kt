@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.stremiolite.Meta
 
-enum class Tab(val label: String) { Tonight("Tonight"), Browse("Browse"), Queue("My queue"), Calendar("Calendar"), Settings("Settings") }
+enum class Tab(val label: String) { Tonight("Tonight"), Queue("My queue"), Browse("Browse"), Calendar("Calendar"), Settings("Settings") }
 
 /** The frame around every screen: tabs along the bottom on a phone, a menu down the left on a TV. */
 @Composable
@@ -54,7 +54,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
     val title = open
     if (title != null) {
         // A title on its own, so the remote can't wander onto the rows behind it.
-        TitlePreview(title, tv) { open = null }
+        TitleScreen(title, tv) { open = null }
         return
     }
     if (tv) {

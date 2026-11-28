@@ -133,33 +133,18 @@ class MainActivity : Activity() {
         if (launched > 0) KidsGuard.addTime(this, System.currentTimeMillis() - launched)
         val extras = data?.extras
         fun num(vararg keys: String): Long? = keys.firstNotNullOfOrNull { k -> (extras?.get(k) as? Number)?.toLong() }
-        // Closed by the sleep timer: the player may not say where it got to, so use the time it ran.
-        val slept = launched > 0 && Sleep.stoppedSince(launched)
-        var position = num("extra_position", "position")?.takeIf { it >= 0 } ?: if (slept) Sleep.reached() else null
-        val reportedDuration = num("extra_duration", "duration")?.takeIf { it > 0 }
-        // Some players don't say how long the video is: use the length from an earlier play of it.
-        val duration = reportedDuration ?: watch?.let { History.progress(this, it.videoId)?.duration?.takeIf { d -> d > 0 } }
-        var completed = extras?.getString("end_by") == "playback_completion"
-        if (watch != null && !slept && launched > 0) {
-            // With no length at all, the title's running time ("22 min") is close enough to tell the end.
-            val length = duration ?: Best.minutes(watch.runtime)?.let { (it * 60_000).toLong() }
-            // VLC on some devices only reports where it started or was last moved to, not where it got to,
-            // so when it closes itself at the end the position looks early. Where it started plus how long
-            // it was open says where it really reached: closing within a minute or so of the end, played
-            // straight through, is the end. (Paused for long and stopped part-way lands well past it: not counted.)
-            if (length != null && System.currentTimeMillis() - launched > 60_000) {
-                val reached = Sleep.reached()
-                if (reached in (length - 60_000)..(length + 90_000)) {
-                    completed = true
-                    if ((position ?: 0L) < reached) position = minOf(reached, length)
-                }
-            }
-            val at = position ?: 0L
-            // Into the end credits (where they're known), or the end by the running time: that's watched.
-            val credits = Skips.known(watch.videoId)?.let { Skips.creditsAt(it) }
-            if ((credits != null && at >= credits) || (length != null && History.isFinished(at, length))) completed = true
-        }
-        if (slept) {
+        // How it went (watched, stopped part-way, or didn't play): the shared rules, in the core.
+        val o = PlayOutcome.judge(
+            position = num("extra_position", "position"),
+            reportedDuration = num("extra_duration", "duration"),
+            knownDuration = watch?.let { History.progress(this, it.videoId)?.duration },
+            endByCompletion = extras?.getString("end_by") == "playback_completion",
+            launched = launched, runtime = watch?.runtime, videoId = watch?.videoId,
+        )
+        val position = o.position
+        val duration = o.duration
+        val completed = o.completed
+        if (o.slept) {
             onPlayerFailed = null
             if (watch != null) History.record(this, watch, position, duration, false)
             toast("Sleep timer: stopped at ${History.clock(position ?: 0)}")
@@ -168,11 +153,7 @@ class MainActivity : Activity() {
             return
         }
 
-        // Back within 15 seconds without getting past 5: the stream didn't play.
-        // A "video" under 2 minutes is an error clip (e.g. ElfHosted's "couldn't play this" screen), not the title.
-        val elapsed = System.currentTimeMillis() - launched
-        val errorClip = reportedDuration != null && reportedDuration < 120_000
-        val failed = errorClip || (!completed && launched > 0 && elapsed < 15_000 && (position ?: 0) < 5_000)
+        val failed = o.failed
         val retry = onPlayerFailed
         onPlayerFailed = null
         if (failed) {

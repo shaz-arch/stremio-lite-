@@ -1,0 +1,239 @@
+package app.stremonino.modern
+
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.net.Uri
+import androidx.activity.result.ActivityResultLauncher
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.stremiolite.AccountLibrary
+import app.stremiolite.Best
+import app.stremiolite.PlayOutcome
+import app.stremiolite.Pref
+import app.stremiolite.Sleep
+import app.stremiolite.Stream
+import app.stremiolite.StreamFetch
+import app.stremiolite.StreamMemory
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A film or episode being played, kept until the player closes so the play can be filed. */
+class Watch(
+    val id: String,
+    val type: String,
+    val name: String,
+    val videoId: String,
+    /** "S01E05" for an episode, "" for a film. */
+    val label: String,
+    val runtime: String,
+    val nextVideoId: String?,
+    /** A show's episode ids in Stremio's order, for the account's watched marks. */
+    val videoIds: List<String>,
+) {
+    val title get() = if (label.isEmpty()) name else "$name $label"
+
+    fun json(): JSONObject = JSONObject().put("id", id).put("type", type).put("name", name).put("videoId", videoId)
+        .put("label", label).put("runtime", runtime).put("next", nextVideoId ?: "").put("videoIds", JSONArray(videoIds))
+
+    companion object {
+        fun from(o: JSONObject) = Watch(
+            o.optString("id"), o.optString("type"), o.optString("name"), o.optString("videoId"),
+            o.optString("label"), o.optString("runtime"), o.optString("next").ifEmpty { null },
+            o.optJSONArray("videoIds")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
+        )
+    }
+}
+
+/**
+ * Play best and playing: finding streams (the shared [StreamFetch]), picking the best (the shared
+ * [Best], nudged towards the release the last episode played), playing it in VLC, and filing where
+ * it got to on your account (the shared [PlayOutcome] and [AccountLibrary]).
+ */
+object Playback {
+    const val VLC = "org.videolan.vlc"
+
+    /** Which film or episode the lines below are about, and its title. */
+    var videoId by mutableStateOf("")
+        private set
+    var titleId by mutableStateOf("")
+        private set
+    /** What's happening, in a line ("Finding streams…", "Watched ✓"). */
+    var status by mutableStateOf("")
+        private set
+    var fetch by mutableStateOf<StreamFetch?>(null)
+        private set
+    /** Goes up with each add-on's answer, so the stream panel redraws. */
+    var answers by mutableIntStateOf(0)
+        private set
+    var picked by mutableStateOf<Stream?>(null)
+        private set
+    /** The binge nudge used for the current title: the release its last episode played. */
+    var prefer by mutableStateOf<Pref?>(null)
+        private set
+    var minutes = 45.0
+        private set
+
+    private val tried = LinkedHashSet<String>()
+    private var retry: (() -> Boolean)? = null
+    private lateinit var prefs: SharedPreferences
+    lateinit var launcher: ActivityResultLauncher<Intent>
+    private var context: Context? = null
+
+    fun init(c: Context) {
+        prefs = c.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        context = c.applicationContext
+    }
+
+    /** The streams for [w] (fetching them if they aren't here yet), without playing. */
+    fun look(w: Watch) {
+        if (videoId == w.videoId && fetch != null) return
+        begin(w)
+        status = "Finding streams…"
+        fetch?.listen { if (videoId == w.videoId) status = summary() }
+    }
+
+    /** Play best: the best stream for [w], from [startAt] ms; if it doesn't play, the next best. */
+    fun playBest(w: Watch, startAt: Long) {
+        val f = fetch.takeIf { videoId == w.videoId && it?.done == true }
+        if (f != null) { tried.clear(); next(w, startAt); return }
+        begin(w)
+        status = "Finding streams…"
+        val mine = fetch
+        mine?.listen {
+            if (fetch !== mine) return@listen
+            if (!mine.done) status = "Finding streams… ${mine.found.size} so far"
+            else next(w, startAt)
+        }
+    }
+
+    /** One stream chosen from the list. */
+    fun play(w: Watch, s: Stream, startAt: Long) {
+        retry = null
+        picked = s
+        tried += s.url
+        status = "Playing ${s.quality.trim()}…"
+        start(s, w, startAt)
+    }
+
+    private fun begin(w: Watch) {
+        videoId = w.videoId
+        titleId = w.id
+        picked = null
+        tried.clear()
+        retry = null
+        prefer = if (w.type == "series") StreamMemory.lastFor(w.id) else null
+        minutes = Best.minutes(w.runtime) ?: if (w.type == "movie") 110.0 else 45.0
+        fetch = StreamFetch(w.type, w.videoId, HomeModel.addons).listen { answers++ }
+    }
+
+    private fun summary(): String {
+        val f = fetch ?: return ""
+        return if (!f.done) "Finding streams… ${f.found.size} so far"
+        else "${f.found.size} streams found" + (f.failsafeLine()?.let { " · fail-safe used" } ?: "")
+    }
+
+    private fun next(w: Watch, startAt: Long) {
+        val f = fetch ?: return
+        val s = Best.pick(f.found.filter { it.url !in tried }, minutes, prefer)
+        if (s == null) {
+            status = if (f.found.isEmpty()) "No streams found for this one yet." else "None of the streams played. Choose one from the list."
+            return
+        }
+        tried += s.url
+        picked = s
+        status = "Playing ${s.quality.trim()}…"
+        retry = {
+            val more = Best.pick(f.found.filter { it.url !in tried }, minutes, prefer) != null
+            if (more) { status = "That stream didn't play: trying the next…"; next(w, startAt) }
+            more
+        }
+        start(s, w, startAt)
+    }
+
+    private fun vlcIntent(url: String, title: String, startAt: Long, direct: Boolean) = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(Uri.parse(url), "video/*")
+        putExtra("title", title)
+        // VLC reports where playback stopped when it's started for a result.
+        putExtra("return_result", true)
+        if (direct) setComponent(ComponentName(VLC, "org.videolan.vlc.gui.video.VideoPlayerActivity")) else setPackage(VLC)
+        if (startAt > 0) putExtra("position", startAt) else if (direct) putExtra("from_start", true)
+    }
+
+    private fun start(s: Stream, w: Watch, startAt: Long) {
+        prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
+            .putLong("launched", System.currentTimeMillis()).apply()
+        val tries = listOf(vlcIntent(s.url, w.title, startAt, true), vlcIntent(s.url, w.title, startAt, false))
+        for (i in tries) {
+            try {
+                launcher.launch(i)
+                Sleep.started(startAt)
+                return
+            } catch (e: ActivityNotFoundException) {
+                // the next way
+            } catch (e: SecurityException) {
+                // the next way
+            }
+        }
+        // No VLC: let Android offer whatever plays video.
+        try {
+            launcher.launch(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(s.url), "video/*"), "Play with"))
+            Sleep.started(startAt)
+        } catch (e: Exception) {
+            status = "No video player found: install VLC."
+        }
+    }
+
+    /** The player closed: judge how it went and file it. */
+    fun returned(data: Intent?) {
+        val raw = prefs.getString("pending", null)
+        val launched = prefs.getLong("launched", 0)
+        prefs.edit().remove("pending").remove("stream").remove("launched").apply()
+        val w = raw?.let { runCatching { Watch.from(JSONObject(it)) }.getOrNull() } ?: return
+        val extras = data?.extras
+        fun num(vararg keys: String): Long? = keys.firstNotNullOfOrNull { k -> (extras?.get(k) as? Number)?.toLong() }
+        val known = Library.info(w.id)?.takeIf { it.videoId == w.videoId }?.duration
+        val o = PlayOutcome.judge(
+            position = num("extra_position", "position"),
+            reportedDuration = num("extra_duration", "duration"),
+            knownDuration = known,
+            endByCompletion = extras?.getString("end_by") == "playback_completion",
+            launched = launched, runtime = w.runtime, videoId = w.videoId,
+        )
+        videoId = w.videoId
+        titleId = w.id
+        if (o.failed) {
+            val r = retry
+            retry = null
+            if (r?.invoke() == true) return
+            status = "That stream didn't play. Choose another from the list."
+            return
+        }
+        retry = null
+        if (o.position != null || o.completed) {
+            AccountLibrary.recordPlay(
+                Account.authKey, w.id, w.type, w.name, w.videoId,
+                pos = o.position ?: 0, dur = o.duration ?: 0, done = o.finished, positionKnown = o.position != null,
+                videoIds = w.videoIds, alsoDone = emptySet(), nextVideoId = w.nextVideoId,
+            )
+        }
+        // Binge: the next episode leans towards the same release.
+        picked?.let { if (w.type == "series") StreamMemory.remember(w.id, it) }
+        status = when {
+            o.slept -> "Sleep timer: stopped at " + PlayOutcome.clock(o.position ?: 0)
+            o.finished -> "Watched ✓"
+            else -> "Stopped at " + PlayOutcome.clock(o.position ?: 0) + (o.duration?.let { " of " + PlayOutcome.clock(it) } ?: "")
+        }
+    }
+
+    /** Lines for "Why this stream?": each stream with its score (with the binge nudge), best first. */
+    fun ranked(): List<Pair<Stream, Double?>> {
+        val f = fetch ?: return emptyList()
+        return f.found.map { s -> s to Best.score(s, minutes)?.let { it + Best.match(s, prefer) } }
+            .sortedWith(compareByDescending<Pair<Stream, Double?>> { it.second ?: Double.NEGATIVE_INFINITY }.thenBy { it.first.order })
+    }
+}
