@@ -164,7 +164,11 @@ object Streams {
      * Waits for the add-ons (and subtitles), picks the best stream for an old 1080p stick and plays it.
      * [runtime] is the title's running time text ("1h 52m", "45min"), used to work out bitrates.
      */
-    fun playBest(app: MainActivity, type: String, id: String, title: String, runtime: String, watch: History.Watch? = null, startAt: Long = 0): Screen {
+    /**
+     * [checkOnly]: find the best stream and say what it is, without playing it (so nothing is filed as
+     * watched); Play now and Add to Next watch are offered instead.
+     */
+    fun playBest(app: MainActivity, type: String, id: String, title: String, runtime: String, watch: History.Watch? = null, startAt: Long = 0, checkOnly: Boolean = false): Screen {
         if (type == "series" && ':' in id && Settings.skipIntros(app) && Skips.known(id) == null) Net.async({ Skips.find(id) }) { }
         val status = Row("")
         val pickRow = Row("")
@@ -193,6 +197,15 @@ object Streams {
                 screen.rows = rows(); app.refresh(screen)
             })
             if (picked != null) list += pickRow
+            // Only checking: the choice of what to do with it.
+            if (checkOnly && picked != null && !played) {
+                list += Row("Play now", "►", action = { start.run() })
+                val nextId = watch?.id ?: id
+                if (!NextList.has(app, nextId)) list += Row("Add to Next watch", action = {
+                    NextList.add(app, NextWatch.Entry(nextId, if (watch != null) watch.type else type, watch?.name ?: title, ""))
+                    app.toast("Added to Next watch"); screen.rows = rows(); app.refresh(screen)
+                })
+            }
             if (fetch.done) list += Row("Why this stream?", "►", opens = { why(fetch, minutes, picked, tried) })
             list += Row("────────────────────")
             // Back from the player part-way: carry on from there. "Play it again" only once it's finished.
@@ -292,7 +305,8 @@ object Streams {
                 nothingPlays = true
                 val r = rows()
                 screen.rows = r
-                screen.moveTo = r.lastIndex
+                // Ready on "Tell me when a stream is available" when it's there, else on choosing one.
+                screen.moveTo = r.indexOfFirst { it.label.startsWith("Tell me when") }.takeIf { it >= 0 } ?: r.lastIndex
                 app.refresh(screen)
                 return
             }
@@ -300,9 +314,16 @@ object Streams {
             val sub = subs.chosen?.let { " · subtitles " + Subtitles.languageName(it.lang) } ?: ""
             val from = if (startAt > 0) " from ${History.clock(startAt)}" else ""
             val took = (System.currentTimeMillis() - (if (askedAt > 0) askedAt else fetch.started)) / 100 / 10.0
-            status.label = "Found in $took s (${fetch.found.size} streams). Playing$from…$sub"
             pickRow.label = best.summary
             pickRow.detail = best.addon
+            if (checkOnly) {
+                status.label = "Available: found in $took s (${fetch.found.size} streams). Not playing.$sub"
+                screen.rows = rows()
+                screen.moveTo = 2
+                app.refresh(screen)
+                return
+            }
+            status.label = "Found in $took s (${fetch.found.size} streams). Playing$from…$sub"
             screen.rows = rows()
             screen.moveTo = 0
             app.refresh(screen)

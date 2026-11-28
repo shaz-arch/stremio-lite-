@@ -55,7 +55,11 @@ object Play {
     private fun minutes(w: Watch?, type: String) = w?.runtime?.let { Best.minutes(it) } ?: if (type == "movie") 110.0 else 45.0
 
     /** Play best: wait for the answers (and a subtitle in your language), pick the winner, play it. */
-    fun best(type: String, id: String, title: String, w: Watch?, startAt: Long): Screen {
+    /**
+     * [checkOnly]: find the best stream and say what it is, without playing it (so nothing is filed as
+     * watched); Play now and Add to Next watch are offered instead.
+     */
+    fun best(type: String, id: String, title: String, w: Watch?, startAt: Long, checkOnly: Boolean = false): Screen {
         val owner = w?.id ?: id
         if (type == "series" && ':' in id && Prefs.skipIntros) App.async({ app.stremiolite.Skips.find(id) }) { }
         if (!KidsGuard.allows(owner)) return Screen(title, listOf(Row("Not allowed on this profile (" + (app.stremiolite.AgeRatings.of(owner.substringBefore(':'))?.ifBlank { null } ?: "not rated yet") + ").")))
@@ -72,9 +76,26 @@ object Play {
         val minutes = minutes(w, type)
 
         lateinit var go: (Stream) -> Unit
+        // Nothing here plays (none found, none suits Play best, or every try failed).
+        var nothingPlays = false
         fun rows(): List<Row> {
             val out = mutableListOf(status)
+            // A film with nothing that plays: one press puts it in Waiting, checked until a stream turns up.
+            if (nothingPlays && type == "movie" && !Waiting.has(id)) out += Row("Tell me when a stream is available", "►", action = {
+                Waiting.add(id, type, title, "")
+                App.toast("Added to Waiting: you'll see it in Ready when a stream is available")
+                s.rows = rows(); App.refresh()
+            })
             if (picked != null) out += pickRow
+            // Only checking: the choice of what to do with it.
+            if (checkOnly && picked != null && !playing && !started) {
+                out += Row("Play now", "►", action = { picked?.let { go(it) } })
+                val nextId = w?.id ?: id
+                if (!NextList.has(nextId)) out += Row("Add to Next watch", action = {
+                    NextList.add(app.stremiolite.NextWatch.Entry(nextId, w?.type ?: type, w?.name ?: title, ""))
+                    App.toast("Added to Next watch"); s.rows = rows(); App.refresh()
+                })
+            }
             out += Row("────────────────────")
             if (picked != null) out += Row("Play it again", action = { picked?.let { go(it) } })
             out += Row("Choose a different stream", opens = { list(type, id, title, w, startAt) })
@@ -93,6 +114,7 @@ object Play {
                 playing = false
                 if (next == null) {
                     status.label = "That release has no playable video, and there's no other good one. Choose another below."
+                    nothingPlays = true
                     if (type == "movie" && NextList.has(id)) {
                         Waiting.unplayable(id, title)
                         status.label += " It's back in Waiting until one plays."
@@ -147,15 +169,24 @@ object Play {
             val b = Best.pick(fetch.found, minutes, prefer)
             if (b == null) {
                 status.label = if (fetch.found.isEmpty()) "No playable streams found." else "No stream suits Play best. Choose one below."
-                s.rows = rows(); s.moveTo = s.rows.lastIndex; App.refresh()
+                nothingPlays = true
+                s.rows = rows()
+                // Ready on "Tell me when a stream is available" when it's there, else on choosing one.
+                s.moveTo = s.rows.indexOfFirst { it.label.startsWith("Tell me when") }.takeIf { it >= 0 } ?: s.rows.lastIndex
+                App.refresh()
                 return
             }
             picked = b
             val sub = fetch.chosenSub()?.let { " · subtitles " + Languages.name(it.lang) } ?: ""
             val took = (System.currentTimeMillis() - fetch.started) / 100 / 10.0
-            status.label = "Found in $took s (${fetch.found.size} streams).${if (startAt > 0) " From ${clock(startAt)}." else ""}$sub"
             pickRow.label = b.summary
             pickRow.detail = b.addon
+            if (checkOnly) {
+                status.label = "Available: found in $took s (${fetch.found.size} streams). Not playing.$sub"
+                s.rows = rows(); s.moveTo = 2; App.refresh()
+                return
+            }
+            status.label = "Found in $took s (${fetch.found.size} streams).${if (startAt > 0) " From ${clock(startAt)}." else ""}$sub"
             s.rows = rows(); s.moveTo = 0; App.refresh()
             App.later(1_000) { if (App.isTop(s) && !playing) go(b) }
         }
