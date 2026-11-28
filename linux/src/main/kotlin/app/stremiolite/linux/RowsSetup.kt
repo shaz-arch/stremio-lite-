@@ -1,6 +1,7 @@
 package app.stremiolite.linux
 
 import app.stremiolite.AioRows
+import app.stremiolite.SetupFlow
 import app.stremiolite.RowSetup
 import app.stremiolite.Stremio
 
@@ -131,9 +132,8 @@ object RowsSetup {
     fun useMdblistKey(key: String): Screen = RowPicker.entry { _, l, pw ->
         val status = Row("Saving the key into your rows…")
         val s = Screen("MDBList key", listOf(status))
-        RowSetup.setMdblistKey(l.config, key)
-        App.async({ AioRows.save(l, pw) }) { r ->
-            status.label = r.fold({ "Saved: your rows use this key now. Home reloads them." }) { e -> "Couldn't save: " + (if (e is AioRows.Failed) e.message else Net.describe(e)) }
+        App.async({ SetupFlow.saveMdblistKey(l, pw, key) }) { r ->
+            status.label = r.fold({ "Saved: your rows use this key now. Home reloads them." }) { e -> "Couldn't save: " + SetupFlow.errorText(e) }
             if (r.isSuccess) Home.refresh()
             App.refresh()
         }
@@ -144,9 +144,8 @@ object RowsSetup {
     fun useAiKey(key: String): Screen = RowPicker.entry { _, l, pw ->
         val status = Row("Saving the key into your rows…")
         val s = Screen("Gemini key", listOf(status))
-        RowSetup.setAiKey(l.config, key)
-        App.async({ AioRows.save(l, pw) }) { r ->
-            status.label = r.fold({ "Saved: start a search with \"ai\" to ask AI (Stremio's own apps too)." }) { e -> "Couldn't save: " + (if (e is AioRows.Failed) e.message else Net.describe(e)) }
+        App.async({ SetupFlow.saveAiKey(l, pw, key) }) { r ->
+            status.label = r.fold({ "Saved: start a search with \"ai\" to ask AI (Stremio's own apps too)." }) { e -> "Couldn't save: " + SetupFlow.errorText(e) }
             if (r.isSuccess) Home.refresh()
             App.refresh()
         }
@@ -154,15 +153,13 @@ object RowsSetup {
     }
 
     private fun save(l: AioRows.Loaded, password: String, p: RowSetup.Picks) {
-        RowSetup.putKeys(l.config, p)
-        RowSetup.apply(l.catalogs, p)
         App.toast("Saving…")
-        App.async({ AioRows.save(l, password) }) { r ->
+        App.async({ SetupFlow.saveRows(l, password, p) }) { r ->
             r.onSuccess {
                 App.toast("Saved. Your rows reload on Home.")
                 Home.refresh()
                 App.back()
-            }.onFailure { e -> App.toast("Couldn't save: " + (if (e is AioRows.Failed) e.message else Net.describe(e))) }
+            }.onFailure { e -> App.toast("Couldn't save: " + SetupFlow.errorText(e)) }
         }
     }
 
@@ -176,7 +173,7 @@ object RowsSetup {
         fun install(link: String) {
             val key = Account.authKey ?: return
             App.toast("Adding TMDB Collections…")
-            App.async({ Stremio.installAddon(key, link, detailsOnly = true) }) { r ->
+            App.async({ SetupFlow.addCollections(key, link) }) { r ->
                 r.onSuccess { addedHere = true; Home.refresh()
                     App.toast("Added. Collections now open their film series."); redraw() }
                     .onFailure { e -> App.toast("Couldn't add it: " + Net.describe(e)) }
@@ -195,7 +192,7 @@ object RowsSetup {
             Row("Its settings page (language, adult, search)", "opens browser  ►", action = { WebLink.open(RowSetup.collectionsPage) }),
             if (onAccount()) Row("Take it off the account", action = {
                 val key = Account.authKey
-                if (key != null) App.async({ RowSetup.collectionsAddons(Stremio.parseAddons(Stremio.addonsJson(key))).forEach { Stremio.removeAddon(key, it.transportUrl) } }) { r ->
+                if (key != null) App.async({ SetupFlow.removeCollections(key) }) { r ->
                     r.onSuccess { addedHere = false; Home.refresh()
                         App.toast("Taken off. Collections rows won't open."); redraw() }
                         .onFailure { e -> App.toast("Couldn't: " + Net.describe(e)) }
@@ -209,11 +206,11 @@ object RowsSetup {
     }
 
     private fun askNewPassword(p: RowSetup.Picks) {
-        SetupWizard.password?.let { create(p, it); return }
+        SetupFlow.password?.let { create(p, it); return }
         App.ask("Choose an AIOMetadata password (6+ characters, to change rows later)", hidden = true) { v ->
             val pw = v.orEmpty()
             if (pw.isEmpty()) return@ask
-            if (pw.length < 6) App.toast("Use at least 6 characters") else { SetupWizard.offer(pw); create(p, pw) }
+            if (pw.length < SetupFlow.MIN_PASSWORD) App.toast("Use at least ${SetupFlow.MIN_PASSWORD} characters") else { SetupFlow.offer(pw); create(p, pw) }
         }
     }
 
@@ -221,13 +218,8 @@ object RowsSetup {
         val key = Account.authKey ?: return
         val status = Screen("Creating your rows", listOf(Row("Creating your AIOMetadata… (up to a minute)")))
         App.push(status)
-        App.async({
-            val made = RowSetup.create(p, password, tmdbKey.ifBlank { p.tmdbKey })
-            Stremio.installAddon(key, made.installUrl)
-            if ("Collections" in p.categories && !RowSetup.hasCollectionsAddon(Home.all()))
-                runCatching { Stremio.installAddon(key, RowSetup.collectionsAddon, detailsOnly = true) }
-            made
-        }) { r ->
+        val addons = Home.all()
+        App.async({ SetupFlow.createRows(key, p, password, tmdbKey, addons) }) { r ->
             r.onSuccess { made ->
                 RowPicker.remember(made.installUrl, password)
                 val stick = Home.all().any { it.stickRows }
@@ -241,9 +233,9 @@ object RowsSetup {
                     SetupWizard.continueRow(),
                 )
             }.onFailure { e ->
-                val needsKey = e is AioRows.Failed && e.message?.contains("TMDB") == true
+                val needsKey = SetupFlow.needsTmdbKey(e)
                 status.rows = listOfNotNull(
-                    Row("Couldn't create the rows: " + (if (e is AioRows.Failed) e.message else Net.describe(e))),
+                    Row("Couldn't create the rows: " + SetupFlow.errorText(e)),
                     if (needsKey) Row("Free key: themoviedb.org › Settings › API (copy the 'API Key')") else null,
                     if (needsKey) Row("Enter a TMDB key", "►", action = {
                         App.ask("TMDB API key (ctrl+shift+v pastes)", hidden = true) { k ->
@@ -258,10 +250,8 @@ object RowsSetup {
     }
     /** ElfHosted's free server takes at most 200 rows per install: say what to untick if it's over. */
     private fun fits(p: RowSetup.Picks, existing: AioRows.Loaded? = null): Boolean {
-        val n = RowSetup.serverCountFor(p, existing?.catalogs)
-        if (n <= RowSetup.SERVER_LIMIT) return true
-        val big = RowSetup.biggest(p, existing = existing?.catalogs).joinToString(", ") { "${it.first} (${it.second})" }
-        App.toast("$n rows: ElfHosted allows 200 per install. Untick some of: $big")
+        val problem = SetupFlow.tooManyRows(p, existing) ?: return true
+        App.toast(problem)
         return false
     }
 

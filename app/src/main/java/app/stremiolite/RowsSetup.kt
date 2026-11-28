@@ -138,9 +138,8 @@ object RowsSetup {
     fun useMdblistKey(app: MainActivity, key: String): Screen = RowPicker.entry(app) { _, l, pw ->
         val status = Row("Saving the key into your rows…")
         val s = Screen("MDBList key", listOf(status))
-        RowSetup.setMdblistKey(l.config, key)
-        Net.async({ AioRows.save(l, pw) }) { r ->
-            status.label = r.fold({ "Saved: your rows use this key now. Home reloads them." }) { e -> "Couldn't save: " + (if (e is AioRows.Failed) e.message else Net.describe(e)) }
+        Net.async({ SetupFlow.saveMdblistKey(l, pw, key) }) { r ->
+            status.label = r.fold({ "Saved: your rows use this key now. Home reloads them." }) { e -> "Couldn't save: " + SetupFlow.errorText(e) }
             if (r.isSuccess) Home.refreshAddons(app)
             app.refresh(s)
         }
@@ -151,10 +150,9 @@ object RowsSetup {
     fun useAiKey(app: MainActivity, key: String): Screen = RowPicker.entry(app) { _, l, pw ->
         val status = Row("Saving the key into your rows…")
         val s = Screen("Gemini key", listOf(status))
-        RowSetup.setAiKey(l.config, key)
-        Net.async({ AioRows.save(l, pw) }) { r ->
+        Net.async({ SetupFlow.saveAiKey(l, pw, key) }) { r ->
             status.label = r.fold({ "Saved: Ask AI is on (Search › Ask AI). In Stremio's own apps, start a search with \"ai\"." }) { e ->
-                "Couldn't save: " + (if (e is AioRows.Failed) e.message else Net.describe(e))
+                "Couldn't save: " + SetupFlow.errorText(e)
             }
             if (r.isSuccess) Home.refreshAddons(app)
             app.refresh(s)
@@ -163,14 +161,12 @@ object RowsSetup {
     }
 
     private fun save(app: MainActivity, l: AioRows.Loaded, password: String, p: RowSetup.Picks) {
-        RowSetup.putKeys(l.config, p)
-        RowSetup.apply(l.catalogs, p)
         app.toast("Saving…")
-        Net.async({ AioRows.save(l, password) }) { r ->
+        Net.async({ SetupFlow.saveRows(l, password, p) }) { r ->
             r.onSuccess {
                 app.toast("Saved. Your rows reload on Home.")
                 Home.refreshAddons(app); app.back()
-            }.onFailure { e -> app.toast("Couldn't save: " + (if (e is AioRows.Failed) e.message else Net.describe(e))) }
+            }.onFailure { e -> app.toast("Couldn't save: " + SetupFlow.errorText(e)) }
         }
     }
 
@@ -184,7 +180,7 @@ object RowsSetup {
         fun install(link: String) {
             val key = Account.authKey(app) ?: return
             app.toast("Adding TMDB Collections…")
-            Net.async({ Stremio.installAddon(key, link, detailsOnly = true) }) { r ->
+            Net.async({ SetupFlow.addCollections(key, link) }) { r ->
                 r.onSuccess { addedHere = true; Home.refreshAddons(app); app.toast("Added. Collections now open their film series."); redraw() }
                     .onFailure { e -> app.toast("Couldn't add it: " + Net.describe(e)) }
             }
@@ -206,7 +202,7 @@ object RowsSetup {
             LinkOut.row(app, "Its settings page (language, adult, search)", "TMDB Collections settings", RowSetup.collectionsPage),
             if (onAccount(app)) Row("Take it off the account", action = {
                 val key = Account.authKey(app)
-                if (key != null) Net.async({ RowSetup.collectionsAddons(Stremio.parseAddons(Stremio.addonsJson(key))).forEach { Stremio.removeAddon(key, it.transportUrl) } }) { r ->
+                if (key != null) Net.async({ SetupFlow.removeCollections(key) }) { r ->
                     r.onSuccess { addedHere = false; Home.refreshAddons(app); app.toast("Taken off. Collections rows won't open."); redraw() }
                         .onFailure { e -> app.toast("Couldn't: " + Net.describe(e)) }
                 }
@@ -220,7 +216,7 @@ object RowsSetup {
 
     private fun askNewPassword(app: MainActivity, p: RowSetup.Picks) {
         // During Set up Stremonino, one password for rows and streams.
-        SetupWizard.password?.let { create(app, p, it); return }
+        SetupFlow.password?.let { create(app, p, it); return }
         val pw = EditText(app).apply {
             hint = "Choose a password (6+ characters)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
@@ -232,7 +228,7 @@ object RowsSetup {
             .setView(PhoneTyping.box(app, pw, Secret.toggle(app, pw)))
             .setPositiveButton("Create") { _, _ ->
                 val v = pw.text.toString()
-                if (v.length < 6) app.toast("Use at least 6 characters") else { SetupWizard.offer(v); create(app, p, v) }
+                if (v.length < SetupFlow.MIN_PASSWORD) app.toast("Use at least ${SetupFlow.MIN_PASSWORD} characters") else { SetupFlow.offer(v); create(app, p, v) }
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -242,13 +238,8 @@ object RowsSetup {
         val key = Account.authKey(app) ?: return
         val status = Screen("Creating your rows", listOf(Row("Creating your AIOMetadata… (up to a minute)")))
         app.push(status)
-        Net.async({
-            val made = RowSetup.create(p, password, tmdbKey.ifBlank { p.tmdbKey })
-            Stremio.installAddon(key, made.installUrl)
-            if ("Collections" in p.categories && !RowSetup.hasCollectionsAddon(Home.allAddons()))
-                runCatching { Stremio.installAddon(key, RowSetup.collectionsAddon, detailsOnly = true) }
-            made
-        }) { r ->
+        val addons = Home.allAddons()
+        Net.async({ SetupFlow.createRows(key, p, password, tmdbKey, addons) }) { r ->
             r.onSuccess { made ->
                 RowPicker.remember(app, made.installUrl, password)
                 val stick = Home.allAddons().any { it.stickRows }
@@ -262,9 +253,9 @@ object RowsSetup {
                     SetupWizard.continueRow(app),
                 )
             }.onFailure { e ->
-                val needsKey = e is AioRows.Failed && e.message?.contains("TMDB") == true
+                val needsKey = SetupFlow.needsTmdbKey(e)
                 status.rows = listOfNotNull(
-                    Row("Couldn't create the rows: " + (if (e is AioRows.Failed) e.message else Net.describe(e))),
+                    Row("Couldn't create the rows: " + SetupFlow.errorText(e)),
                     if (needsKey) Row("Free key: themoviedb.org › Settings › API (copy the 'API Key')") else null,
                     if (needsKey) Row("Enter a TMDB key", "►", action = {
                         val input = EditText(app).apply { hint = "TMDB API key"; setSingleLine() }
@@ -281,11 +272,9 @@ object RowsSetup {
     }
     /** ElfHosted's free server takes at most 200 rows per install: say what to untick if it's over. */
     private fun fits(app: MainActivity, p: RowSetup.Picks, existing: AioRows.Loaded? = null): Boolean {
-        val n = RowSetup.serverCountFor(p, existing?.catalogs)
-        if (n <= RowSetup.SERVER_LIMIT) return true
-        val big = RowSetup.biggest(p, existing = existing?.catalogs).joinToString(", ") { "${it.first} (${it.second})" }
-        android.app.AlertDialog.Builder(app).setTitle("Too many rows: $n")
-            .setMessage("ElfHosted's free AIOMetadata allows 200 rows per install. Untick some of the biggest: $big.")
+        val problem = SetupFlow.tooManyRows(p, existing) ?: return true
+        android.app.AlertDialog.Builder(app).setTitle("Too many rows")
+            .setMessage(problem)
             .setPositiveButton("OK", null).show()
         return false
     }

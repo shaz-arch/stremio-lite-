@@ -23,15 +23,8 @@ object StreamsSetup {
                 Row("──── Your debrid services ────"),
             )
             // Set ones first, in your order, then the rest.
-            val order = k.mapNotNull { StreamSetup.service(it.first) } + StreamSetup.SERVICES.filter { svc -> k.none { it.first == svc.id } }
-            order.forEach { svc ->
-                val at = k.indexOfFirst { it.first == svc.id }
-                val detail = when {
-                    at < 0 -> "not set"
-                    k.size == 1 -> "…" + k[at].second.takeLast(4)
-                    at == 0 -> "…" + k[at].second.takeLast(4) + " · first"
-                    else -> "…" + k[at].second.takeLast(4) + " · backup ${at}"
-                }
+            SetupFlow.serviceOrder(k).forEach { svc ->
+                val detail = SetupFlow.keyDetail(k, svc.id)
                 rows += Row(svc.name, "$detail  ►", opens = {
                     RowsSetup.keyScreen(app, "${svc.name} key", svc.keyPage, listOf(svc.hint),
                         { keys().firstOrNull { it.first == svc.id }?.second.orEmpty() },
@@ -60,7 +53,7 @@ object StreamsSetup {
                 rows += Row("in Settings › Your streams.")
                 return rows
             }
-            val current = existing.firstOrNull { StreamSetup.installOf(it.transportUrl) != null }
+            val current = SetupFlow.currentStreams(existing)
             rows += Row("────────────────────")
             if (current != null) {
                 rows += Row("Update my streams with these keys", "►", action = {
@@ -80,7 +73,7 @@ object StreamsSetup {
             rows += Row("──── Fail-safe ────")
             val torrentio = Home.allAddons().firstOrNull { Failsafe.isTorrentio(it) }
             rows += Row("Torrentio (if AIOStreams fails)", if (torrentio != null) "✓ added  ►" else "add  ►", action = {
-                val link = Failsafe.torrentioUrl(keys())
+                val link = SetupFlow.failsafeLink(keys())
                 val key = Account.authKey(app)
                 when {
                     link == null -> app.toast("Add a debrid key first")
@@ -121,7 +114,7 @@ object StreamsSetup {
             status.rows = r.fold(
                 { listOfNotNull(Row("Done: your streams now use ${StreamSetup.names(keys).joinToString(", then ")}."), Row("Nothing else changed. Every device signed in uses them."), SetupWizard.continueRow(app)) },
                 { e -> listOf(
-                    Row("Couldn't update: " + (if (e is AioRows.Failed) e.message else Net.describe(e))),
+                    Row("Couldn't update: " + SetupFlow.errorText(e)),
                     Row("Try again", action = { app.back(); askCurrentPassword(app) { pw -> update(app, link, keys, pw) } }),
                 ) },
             )
@@ -130,7 +123,7 @@ object StreamsSetup {
     }
 
     private fun askPassword(app: MainActivity, done: (String) -> Unit) {
-        SetupWizard.password?.let { done(it); return }
+        SetupFlow.password?.let { done(it); return }
         val pw = EditText(app).apply {
             hint = "Choose a password (6+ characters)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
@@ -142,7 +135,7 @@ object StreamsSetup {
             .setView(PhoneTyping.box(app, pw, Secret.toggle(app, pw)))
             .setPositiveButton("Create") { _, _ ->
                 val v = pw.text.toString()
-                if (v.length < 6) app.toast("Use at least 6 characters") else { SetupWizard.offer(v); done(v) }
+                if (v.length < SetupFlow.MIN_PASSWORD) app.toast("Use at least ${SetupFlow.MIN_PASSWORD} characters") else { SetupFlow.offer(v); done(v) }
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -152,11 +145,8 @@ object StreamsSetup {
         val key = Account.authKey(app) ?: return
         val status = Screen("Creating your streams", listOf(Row("Creating your AIOStreams… (this can take a minute)")))
         app.push(status)
-        Net.async({
-            val url = StreamSetup.create(keys, password)
-            url to StreamSetup.install(key, url, replace)
-        }) { r ->
-            r.onSuccess { (_, removed) ->
+        Net.async({ SetupFlow.createStreams(key, keys, password, replace) }) { r ->
+            r.onSuccess { removed ->
                 Home.refreshAddons(app)
                 status.rows = listOfNotNull(
                     Row("Done. Your streams are on your Stremio account."),
@@ -167,7 +157,7 @@ object StreamsSetup {
                 )
             }.onFailure { e ->
                 status.rows = listOf(
-                    Row("Couldn't create the streams: " + (if (e is AioRows.Failed) e.message else Net.describe(e))),
+                    Row("Couldn't create the streams: " + SetupFlow.errorText(e)),
                     Row("Try again", action = { app.back(); create(app, keys, password, replace) }),
                 )
             }

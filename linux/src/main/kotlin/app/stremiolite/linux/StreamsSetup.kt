@@ -1,6 +1,7 @@
 package app.stremiolite.linux
 
 import app.stremiolite.AioRows
+import app.stremiolite.SetupFlow
 import app.stremiolite.StreamSetup
 
 /** Settings › Your streams: create an AIOStreams install tuned for Stremonino, with your debrid services. */
@@ -18,15 +19,8 @@ object StreamsSetup {
                 Row("with your debrid services, and adds it to your Stremio account."),
                 Row("──── Your debrid services ────"),
             )
-            val order = k.mapNotNull { StreamSetup.service(it.first) } + StreamSetup.SERVICES.filter { svc -> k.none { it.first == svc.id } }
-            order.forEach { svc ->
-                val at = k.indexOfFirst { it.first == svc.id }
-                val detail = when {
-                    at < 0 -> "not set"
-                    k.size == 1 -> "…" + k[at].second.takeLast(4)
-                    at == 0 -> "…" + k[at].second.takeLast(4) + " · first"
-                    else -> "…" + k[at].second.takeLast(4) + " · backup $at"
-                }
+            SetupFlow.serviceOrder(k).forEach { svc ->
+                val detail = SetupFlow.keyDetail(k, svc.id)
                 rows += Row(svc.name, "$detail  ►", opens = {
                     RowsSetup.keyScreen("${svc.name} key", svc.keyPage, listOf(svc.hint),
                         { Prefs.debridKeys.firstOrNull { it.first == svc.id }?.second.orEmpty() },
@@ -53,7 +47,7 @@ object StreamsSetup {
                 rows += Row("Your streams use these after 'Update my streams' or 'Create my streams' in Settings › Your streams.")
                 return rows
             }
-            val current = existing.firstOrNull { StreamSetup.installOf(it.transportUrl) != null }
+            val current = SetupFlow.currentStreams(existing)
             rows += Row("────────────────────")
             if (current != null) {
                 rows += Row("Update my streams with these keys", "►", action = {
@@ -70,17 +64,17 @@ object StreamsSetup {
             })
             rows += Row("Create my streams", if (current != null) "a new install  ►" else "►", action = {
                 if (Prefs.debridKeys.isEmpty()) { App.toast("Add a debrid key first") }
-                else if (SetupWizard.password != null) create(Prefs.debridKeys, SetupWizard.password!!, replace)
+                else if (SetupFlow.password != null) create(Prefs.debridKeys, SetupFlow.password!!, replace)
                 else App.ask("Choose an AIOStreams password (6+ characters)", hidden = true) { v ->
                     val pw = v.orEmpty()
                     if (pw.isEmpty()) return@ask
-                    if (pw.length < 6) App.toast("Use at least 6 characters") else { SetupWizard.offer(pw); create(Prefs.debridKeys, pw, replace) }
+                    if (pw.length < SetupFlow.MIN_PASSWORD) App.toast("Use at least ${SetupFlow.MIN_PASSWORD} characters") else { SetupFlow.offer(pw); create(Prefs.debridKeys, pw, replace) }
                 }
             })
             rows += Row("──── Fail-safe ────")
             val torrentio = Home.all().firstOrNull { app.stremiolite.Failsafe.isTorrentio(it) }
             rows += Row("Torrentio (if AIOStreams fails)", if (torrentio != null) "✓ added  ►" else "add  ►", action = {
-                val link = app.stremiolite.Failsafe.torrentioUrl(Prefs.debridKeys)
+                val link = SetupFlow.failsafeLink(Prefs.debridKeys)
                 val key = Account.authKey
                 when {
                     link == null -> App.toast("Add a debrid key first")
@@ -108,7 +102,7 @@ object StreamsSetup {
         App.async({ StreamSetup.update(link, password, keys) }) { r ->
             status.rows = r.fold(
                 { listOfNotNull(Row("Done: your streams now use ${StreamSetup.names(keys).joinToString(", then ")}."), Row("Nothing else changed. Every device signed in uses them."), SetupWizard.continueRow()) },
-                { e -> listOf(Row("Couldn't update: " + (if (e is AioRows.Failed) e.message else Net.describe(e)))) },
+                { e -> listOf(Row("Couldn't update: " + SetupFlow.errorText(e))) },
             )
             App.refresh()
         }
@@ -118,11 +112,8 @@ object StreamsSetup {
         val key = Account.authKey ?: return
         val status = Screen("Creating your streams", listOf(Row("Creating your AIOStreams… (this can take a minute)")))
         App.push(status)
-        App.async({
-            val url = StreamSetup.create(keys, password)
-            url to StreamSetup.install(key, url, replace)
-        }) { r ->
-            r.onSuccess { (_, removed) ->
+        App.async({ SetupFlow.createStreams(key, keys, password, replace) }) { r ->
+            r.onSuccess { removed ->
                 Home.refresh()
                 status.rows = listOfNotNull(
                     Row("Done. Your streams are on your Stremio account."),
@@ -133,7 +124,7 @@ object StreamsSetup {
                 )
             }.onFailure { e ->
                 status.rows = listOf(
-                    Row("Couldn't create the streams: " + (if (e is AioRows.Failed) e.message else Net.describe(e))),
+                    Row("Couldn't create the streams: " + SetupFlow.errorText(e)),
                     Row("Try again", action = { App.back(); create(keys, password, replace) }),
                 )
             }
