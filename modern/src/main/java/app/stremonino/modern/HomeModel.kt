@@ -1,0 +1,88 @@
+package app.stremonino.modern
+
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.stremiolite.Addon
+import app.stremiolite.CataloguePages
+import app.stremiolite.Folders
+import app.stremiolite.Http
+import app.stremiolite.Layout
+import app.stremiolite.Meta
+import app.stremiolite.MetaParse
+import app.stremiolite.Stremio
+
+/** One row of posters: an add-on catalogue, loaded when it first comes into view. */
+class PosterRow(val addon: Addon, val catalog: Addon.Catalog, val title: String, val tag: String) {
+    val key = Folders.rowKey(addon, catalog)
+    var items by mutableStateOf<List<Meta>?>(null)
+    var failed by mutableStateOf(false)
+    var loading = false
+    /** Kept here so the row stays where you scrolled it when you come back. */
+    val scroll = LazyListState()
+}
+
+/**
+ * Home's rows: the same front page as Classic (your add-ons' rows, in your order, without the ones
+ * you've hidden), taken from your account and its shared settings.
+ */
+object HomeModel {
+    var status by mutableStateOf("")
+    val rows = mutableStateListOf<PosterRow>()
+    val scroll = LazyListState()
+    var addons: List<Addon> = emptyList()
+        private set
+    private var started = false
+
+    fun loadOnce() {
+        if (started) return
+        started = true
+        load()
+    }
+
+    fun load() {
+        val key = Account.authKey ?: return
+        status = "Loading your add-ons…"
+        ModernPlatform.async({
+            val list = Stremio.parseAddons(Stremio.addonsJson(key))
+            // Your layout and hidden rows from the account; still shows rows if that fails.
+            runCatching { Shared.syncIn() }
+            val layout = Shared.layout()
+            list to Layout.front(Folders.entries(list, Shared.hiddenRows(), layout), layout).distinctBy { Folders.rowKey(it.addon, it.catalog) }
+        }) { r ->
+            r.onSuccess { (list, front) ->
+                addons = list
+                // The add-on with the most rows (AIOMetadata) gets no name tag; others are labelled.
+                val main = front.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
+                rows.clear()
+                front.forEach { e ->
+                    val tag = (if (e.addon === main) "" else e.addon.name.substringBefore('|').trim().take(18) + " · ") + MetaParse.typeLabel(e.catalog.type)
+                    rows += PosterRow(e.addon, e.catalog, e.name, tag)
+                }
+                status = if (front.isEmpty()) "No rows yet: set up your rows in Classic (Set up Stremonino › Rows)." else ""
+            }.onFailure { e ->
+                status = "Couldn't load your add-ons: " + Http.describe(e)
+                started = false
+            }
+        }
+    }
+
+    fun loadRow(r: PosterRow) {
+        if (r.items != null || r.loading) return
+        r.loading = true
+        r.failed = false
+        ModernPlatform.async({ CataloguePages.page(r.addon, r.catalog, 0) }) { res ->
+            r.loading = false
+            res.onSuccess { r.items = it.distinctBy { m -> m.id } }.onFailure { r.failed = true }
+        }
+    }
+
+    fun forget() {
+        rows.clear()
+        addons = emptyList()
+        started = false
+        status = ""
+    }
+}

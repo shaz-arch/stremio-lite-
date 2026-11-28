@@ -2,7 +2,7 @@ name: Android 5 check
 
 # On any branch other than main (main's build runs the same checks): fails if code uses
 # Java or Android that the 2016 Fire Stick (Android 5.1) doesn't have.
-# Also compiles the Linux app, since shared code changes can break it too.
+# Also compiles the Linux app and builds the Modern app, since shared code changes can break them too.
 on:
   push:
     branches-ignore: [main]
@@ -20,4 +20,4 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: |
           chmod +x gradlew
-          ./gradlew :core:animalsnifferMain :app:lintDebug :linux:compileKotlin --no-daemon
+          ./gradlew :core:animalsnifferMain :app:lintDebug :linux:compileKotlin :modern:assembleDebug --no-daemon

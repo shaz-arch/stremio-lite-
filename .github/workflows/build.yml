@@ -51,6 +51,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk stremonino.apk
           cp linux/build/dist/stremonino-linux.jar stremonino-linux.jar
           cp linux/build/dist/stremonino-linux.jar stremio-lean-linux.jar
+          cp modern/build/outputs/apk/release/modern-release.apk stremonino-modern.apk
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
@@ -58,6 +59,7 @@ jobs:
           make_latest: true
           files: |
             stremonino.apk
+            stremonino-modern.apk
             stremio-lite.apk
             stremonino-linux.jar
             stremio-lean-linux.jar
