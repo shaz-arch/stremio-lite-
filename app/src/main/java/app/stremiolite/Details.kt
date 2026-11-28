@@ -136,6 +136,8 @@ object Details {
             rows += Row("Play best", "►", opens = { Streams.playBest(app, f.type, w.videoId, title, f.runtime, w, 0) })
         }
         rows += Row("Choose a stream", opens = { Streams.screen(app, f.type, w.videoId, title, w, at) })
+        // Just see whether a good stream is there (for later), without playing it.
+        rows += Row("Check streams", "don't play  ►", opens = { Streams.playBest(app, f.type, w.videoId, title, f.runtime, w, at, checkOnly = true) })
         TvRemote.sendRow(app, f, v)?.let { rows += it }
         if (app.isPhone) rows += Row("Download", if (Offline.has(app, w.videoId)) "in Downloads  ►" else "►", opens = { if (Offline.has(app, w.videoId)) Offline.screen(app) else Offline.chooseScreen(app, w, title) })
         return rows

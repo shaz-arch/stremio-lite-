@@ -710,6 +710,8 @@ object Details {
             rows += Row("Play best$what", "►", opens = { Play.best(f.type, w.videoId, t, w, 0) })
         }
         rows += Row("Choose a stream", opens = { Play.list(f.type, w.videoId, t, w, at) })
+        // Just see whether a good stream is there (for later), without playing it.
+        rows += Row("Check streams", "don't play  ►", opens = { Play.best(f.type, w.videoId, t, w, at, checkOnly = true) })
         TvRemote.sendRow(f, v)?.let { rows += it }
         rows += Row("Download", if (Offline.has(w.videoId)) "in Downloads  ►" else "►", opens = { if (Offline.has(w.videoId)) Offline.screen() else Offline.chooseScreen(w, t) })
         return rows
@@ -876,7 +878,7 @@ object Details {
                 else {
                     App.toast("Checking what's there now…")
                     Waiting.addBetter(f.id, f.type, f.name, f.year) { have ->
-                        App.toast("Your phone will tell you when something better than $have appears", 8_000)
+                        App.toast("Watching for something better than $have: it'll show in Ready when one turns up", 8_000)
                         better.label = betterLabel(); wait.label = label(); App.refresh()
                     }
                 }

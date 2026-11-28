@@ -50,6 +50,20 @@ object AgeRatings {
         return r.takeIf { now - at < (if (r.isEmpty()) RETRY_MS else KEEP_MS) }
     }
 
+    /**
+     * A rating the title's own details carry (e.g. AIOMetadata's "TV-MA"), kept when TMDB has none for
+     * it (or it hasn't been looked up), so lists show what the details page does.
+     */
+    fun learn(id: String, rating: String) {
+        val r = rating.trim()
+        if (r.isEmpty() || r.uppercase() in UNRATED) return
+        load()
+        if (!of(id).isNullOrEmpty()) return
+        known[id] = r to System.currentTimeMillis()
+        dirty = true
+        save()
+    }
+
     /** Titles in [metas] still to look up. */
     fun missing(metas: List<Meta>): List<Meta> = metas.filter { (it.type == "movie" || it.type == "series") && of(it.id) == null }.distinctBy { it.id }
 

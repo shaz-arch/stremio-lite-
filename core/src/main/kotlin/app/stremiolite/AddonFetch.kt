@@ -37,6 +37,8 @@ object TitleDetails {
                 val m = JSONObject(Http.get(a.base + "/meta/" + enc(type) + "/" + enc(id) + ".json")).optJSONObject("meta") ?: continue
                 val full = MetaParse.full(m, a.name)
                 cache.put(key, full)
+                // Lists show the same age rating as the details page, even where TMDB has none.
+                AgeRatings.learn(id, full.certification)
                 return full
             } catch (e: Exception) {
                 last = e
