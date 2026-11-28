@@ -183,6 +183,7 @@ object Streams {
         var askedAt = 0L
         // Nothing here plays (none found, none suits the device, or every try failed).
         var nothingPlays = false
+        lateinit var start: Runnable
         val minutes = Best.minutes(runtime) ?: if (type == "movie") 110.0 else 45.0
         // Episodes: prefer the same release as the last episode played (steady quality, subtitles in sync).
         val showId = watch?.id?.takeIf { type == "series" }
@@ -227,7 +228,6 @@ object Streams {
         }
 
         lateinit var retry: () -> Boolean
-        lateinit var start: Runnable
         start = Runnable {
             val s = picked
             if (s != null && active && !played) {
