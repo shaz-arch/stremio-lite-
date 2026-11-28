@@ -186,7 +186,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
 }
 
 @Composable
-private fun Later(tv: Boolean, title: String, text: String) {
+fun Later(tv: Boolean, title: String, text: String) {
     Column(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding())
             .padding(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp)

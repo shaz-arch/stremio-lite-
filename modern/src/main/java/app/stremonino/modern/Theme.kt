@@ -30,7 +30,7 @@ object Ink {
 
 /** One weight of a bundled variable font. */
 private fun weight(res: Int, w: Int) =
-    Font(res, FontWeight(w), FontStyle.Normal, FontVariation.Settings(FontVariation.weight(w)))
+    Font(res, FontWeight(w), FontStyle.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 
 /** Inter for reading, Space Grotesk for headings, JetBrains Mono for status marks (✓ ◐ ○). */
 val Body = FontFamily(weight(R.font.inter, 400), weight(R.font.inter, 500), weight(R.font.inter, 600))
