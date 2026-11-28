@@ -16,4 +16,6 @@ rootProject.name = "StremioLite"
 include(":app")
 include(":core")
 include(":linux")
+// The modern-screen app for newer phones and 4K sticks (Android 8+), on the same shared core.
+include(":modern")
 

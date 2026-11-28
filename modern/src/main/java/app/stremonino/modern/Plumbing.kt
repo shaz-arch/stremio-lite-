@@ -1,0 +1,137 @@
+package app.stremonino.modern
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import app.stremiolite.Async
+import app.stremiolite.Http
+import app.stremiolite.Layout
+import app.stremiolite.Platform
+import app.stremiolite.SharedSettings
+import app.stremiolite.Storage
+import app.stremiolite.Stremio
+import app.stremiolite.Sync
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/** The Modern app's side of the shared core's [Platform]: background threads and stored values. */
+object ModernPlatform {
+    private val pool = Executors.newFixedThreadPool(6)
+    private val main = Handler(Looper.getMainLooper())
+    private var installed = false
+
+    fun install(context: Context) {
+        if (installed) return
+        installed = true
+        val c = context.applicationContext
+        Http.userAgent = "Stremonino Modern/${BuildConfig.VERSION_NAME} (Android)"
+        Platform.async = object : Async {
+            override fun <T> background(work: () -> T, done: (Result<T>) -> Unit) = async(work, done)
+            override fun later(delayMs: Long, block: () -> Unit) {
+                main.postDelayed({ block() }, delayMs)
+            }
+        }
+        Platform.storage = object : Storage {
+            private fun prefs(store: String) = c.getSharedPreferences("store-$store", Context.MODE_PRIVATE)
+            override fun get(store: String, key: String): String? = prefs(store).getString(key, null)
+            override fun keys(store: String): List<String> = prefs(store).all.keys.toList()
+            override fun edit(store: String, changes: Map<String, String?>) {
+                val e = prefs(store).edit()
+                for ((k, v) in changes) if (v == null) e.remove(k) else e.putString(k, v)
+                e.apply()
+            }
+        }
+        Account.init(c)
+        Shared.init(c)
+    }
+
+    /** Runs [work] in the background, then [done] on the screen's thread. */
+    fun <T> async(work: () -> T, done: (Result<T>) -> Unit) {
+        pool.execute {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            val result = runCatching(work)
+            main.post { done(result) }
+        }
+    }
+}
+
+/** Your Stremio account on this device (the same account as Classic, signed in separately). */
+object Account {
+    private lateinit var prefs: SharedPreferences
+
+    fun init(c: Context) {
+        prefs = c.getSharedPreferences("account", Context.MODE_PRIVATE)
+    }
+
+    val authKey: String? get() = prefs.getString("authKey", null)
+    val email: String get() = prefs.getString("email", null) ?: ""
+
+    fun signedIn(key: String, email: String) {
+        prefs.edit().putString("authKey", key).putString("email", email).apply()
+    }
+
+    fun signOut() {
+        val key = authKey
+        prefs.edit().clear().apply()
+        Shared.forget()
+        if (key != null) ModernPlatform.async({ Stremio.logout(key) }) {}
+    }
+}
+
+/**
+ * The settings every device shares through your account (row layout, hidden rows, keys and so on),
+ * taken from the account so Modern shows the same rows as Classic. Modern only reads them for now:
+ * changing settings comes with the Settings stage.
+ */
+object Shared {
+    private lateinit var prefs: SharedPreferences
+
+    fun init(c: Context) {
+        prefs = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    }
+
+    fun forget() = prefs.edit().clear().apply()
+
+    fun layout(): Layout.Data = Layout.parse(prefs.getString("layout", null))
+    fun hiddenRows(): Set<String> = prefs.getStringSet("hiddenRows", emptySet()) ?: emptySet()
+
+    /** Takes the account's settings (blocks: call in the background). */
+    fun syncIn() = SharedSettings.syncIn(host)
+
+    private val host = object : SharedSettings.Host {
+        override fun has(key: String) = prefs.contains(key)
+        override fun get(key: String, kind: SharedSettings.Kind): Any? {
+            if (!prefs.contains(key)) return null
+            return runCatching {
+                when (kind) {
+                    SharedSettings.Kind.INT -> prefs.getInt(key, 0)
+                    SharedSettings.Kind.BOOL -> prefs.getBoolean(key, false)
+                    SharedSettings.Kind.LONG -> prefs.getLong(key, 0L)
+                    SharedSettings.Kind.TEXT -> prefs.getString(key, null)
+                    SharedSettings.Kind.LIST -> prefs.getStringSet(key, null)?.toSet()
+                }
+            }.getOrNull()
+        }
+        override fun edit(changes: Map<String, Any?>) {
+            val e = prefs.edit()
+            for ((k, v) in changes) when (v) {
+                null -> e.remove(k)
+                is Int -> e.putInt(k, v)
+                is Boolean -> e.putBoolean(k, v)
+                is Long -> e.putLong(k, v)
+                is String -> e.putString(k, v)
+                is Set<*> -> e.putStringSet(k, v.filterIsInstance<String>().toSet())
+            }
+            e.apply()
+        }
+        override fun profileName(): String? = null
+        override fun takeName(name: String) {}
+        override fun record(): String? {
+            val key = Account.authKey ?: return null
+            return Sync.pullIds(key, listOf(SharedSettings.ID)).optJSONObject(0)?.toString()
+        }
+        // Read-only for now: Modern never changes the account's settings yet.
+        override fun putRecord(item: JSONObject) {}
+    }
+}

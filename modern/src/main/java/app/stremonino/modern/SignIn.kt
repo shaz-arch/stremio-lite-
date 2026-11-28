@@ -1,0 +1,129 @@
+package app.stremonino.modern
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.stremiolite.Http
+import app.stremiolite.Stremio
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** Signing in with your Stremio account: a code to approve on another device, or email and password. */
+@Composable
+fun SignInScreen(tv: Boolean, done: () -> Unit) {
+    var code by remember { mutableStateOf("") }
+    var codeNote by remember { mutableStateOf("Getting a code…") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    // The code: approve it at link.stremio.com while signed in to Stremio there.
+    LaunchedEffect(Unit) {
+        val c = runCatching { withContext(Dispatchers.IO) { Stremio.linkCreate() } }.getOrNull()
+        if (c == null) {
+            codeNote = "Couldn't get a code. Use email and password instead."
+            return@LaunchedEffect
+        }
+        code = c.code
+        codeNote = "Waiting for you to approve it…"
+        repeat(200) {
+            delay(3000)
+            val key = runCatching { withContext(Dispatchers.IO) { Stremio.linkRead(c.code) } }.getOrNull()
+            if (key != null) {
+                val mail = runCatching { withContext(Dispatchers.IO) { Stremio.userEmail(key) } }.getOrDefault("")
+                Account.signedIn(key, mail)
+                done()
+                return@LaunchedEffect
+            }
+        }
+        codeNote = "The code ran out. Come back to this screen for a new one."
+    }
+
+    fun login() {
+        if (busy || email.isBlank() || password.isEmpty()) return
+        busy = true
+        note = "Signing in…"
+        val mail = email.trim()
+        ModernPlatform.async({
+            val key = Stremio.login(mail, password)
+            key to (runCatching { Stremio.userEmail(key) }.getOrNull() ?: mail)
+        }) { r ->
+            busy = false
+            r.onSuccess { (key, m) -> Account.signedIn(key, m); done() }
+                .onFailure { e -> note = "Couldn't sign in: " + (if (e is Stremio.ApiError) e.message else Http.describe(e)) }
+        }
+    }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Ink.text, unfocusedTextColor = Ink.text,
+        focusedBorderColor = Ink.amber, unfocusedBorderColor = Ink.line,
+        focusedLabelColor = Ink.amber, unfocusedLabelColor = Ink.dim, cursorColor = Ink.amber,
+    )
+    Box(Modifier.fillMaxSize().background(Ink.ground), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().statusBarsPadding().imePadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = if (tv) 48.dp else 32.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 34.sp, color = Ink.text)
+            Text("Sign in with your Stremio account: the same one Classic uses.", fontFamily = Body, fontSize = 15.sp, color = Ink.dim)
+
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised)
+                    .border(1.dp, Ink.line, RoundedCornerShape(14.dp)).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("WITH A CODE", fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+                Text("On your phone or computer, open link.stremio.com and enter:", fontFamily = Body, fontSize = 14.sp, color = Ink.text)
+                Text(code.ifEmpty { "· · · ·" }, fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 40.sp, color = Ink.amber)
+                Text(codeNote, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            }
+
+            Text("OR WITH EMAIL AND PASSWORD", fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+            OutlinedTextField(
+                value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), colors = fieldColors,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), colors = fieldColors,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(if (busy) "Signing in…" else "Sign in", Modifier.fillMaxWidth(), primary = true) { login() }
+            if (note.isNotEmpty()) Text(note, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+        }
+    }
+}

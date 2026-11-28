@@ -13,6 +13,9 @@ class Meta(
     val runtime: String,
     val genres: List<String>,
     val description: String,
+    /** Picture links as the add-on gives them ("" if none): the poster, and a wide backdrop. */
+    val poster: String = "",
+    val background: String = "",
 )
 
 class Video(val id: String, val title: String, val season: Int, val episode: Int, val released: String, val overview: String)
@@ -43,6 +46,10 @@ class Full(
     val trailerUrl: String = "",
     /** The release (or first air) date as the add-on gives it, "2026-12-18" ("" if none). */
     val releasedDay: String = "",
+    /** Picture links ("" if none): the poster, a wide backdrop, and the title's logo. */
+    val poster: String = "",
+    val background: String = "",
+    val logo: String = "",
 ) {
     /** The next episode still to air, if the add-on lists one (dates are yyyy-mm-dd). */
     fun nextToAir(today: String): Video? =
@@ -69,9 +76,15 @@ object MetaParse {
                 runtime = m.optString("runtime"),
                 genres = genres?.let { g -> (0 until g.length()).map { g.optString(it) } } ?: emptyList(),
                 description = m.optString("description"),
+                poster = picture(m, "poster"),
+                background = picture(m, "background"),
             )
         }
     }
+
+    /** A picture link from a title's JSON, or "" (some add-ons send "null" or a relative path). */
+    fun picture(m: JSONObject, key: String): String =
+        m.optString(key).trim().takeIf { it.startsWith("http") } ?: ""
 
     fun cleanRating(r: String) = r.trim().takeUnless { it.isEmpty() || it == "null" || it.equals("N/A", true) || it == "0" } ?: ""
 
@@ -225,6 +238,9 @@ object MetaParse {
             imdbUrl = imdbUrl(m),
             trailerUrl = trailerUrl(m),
             releasedDay = m.optString("released").takeUnless { it == "null" }?.take(10)?.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) } ?: "",
+            poster = picture(m, "poster"),
+            background = picture(m, "background"),
+            logo = picture(m, "logo"),
         )
     }
 

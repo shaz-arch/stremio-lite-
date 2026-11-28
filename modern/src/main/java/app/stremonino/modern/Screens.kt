@@ -1,0 +1,229 @@
+package app.stremonino.modern
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.stremiolite.Meta
+import coil.compose.AsyncImage
+
+// ── Tonight (stage 1: your front-page rows as posters) ─────────────────
+
+@Composable
+fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
+    LaunchedEffect(Unit) { HomeModel.loadOnce() }
+    val pad = if (tv) 40.dp else 20.dp
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        state = HomeModel.scroll,
+        contentPadding = PaddingValues(top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tv) 28.dp else 22.dp),
+    ) {
+        item(key = "head") {
+            Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!tv) Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Ink.text)
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised)
+                        .border(1.dp, Ink.line, RoundedCornerShape(14.dp)).padding(14.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("TONIGHT", fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+                        Text("Next up, Ready and Continue arrive here in stage 2. For now, your rows as posters.",
+                            fontFamily = Body, fontSize = if (tv) 15.sp else 13.sp, color = Ink.dim)
+                    }
+                }
+                if (HomeModel.status.isNotEmpty()) Text(HomeModel.status, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            }
+        }
+        items(HomeModel.rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad, onOpen) }
+    }
+}
+
+@Composable
+private fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
+    LaunchedEffect(row.key) { HomeModel.loadRow(row) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(horizontal = pad), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(row.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 17.sp, color = Ink.text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(row.tag, fontFamily = Body, fontSize = 12.sp, color = Ink.dim, maxLines = 1)
+        }
+        val metas = row.items
+        if (metas == null || metas.isEmpty()) {
+            val note = when {
+                row.failed -> "Couldn't load this row."
+                metas == null -> "Loading…"
+                else -> "Nothing in this row right now."
+            }
+            Text(note, fontFamily = Body, fontSize = 12.sp, color = Ink.dim, modifier = Modifier.padding(horizontal = pad))
+        } else {
+            LazyRow(
+                state = row.scroll,
+                contentPadding = PaddingValues(horizontal = pad),
+                horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 10.dp),
+            ) {
+                items(metas, key = { it.id }) { m -> Poster(m, tv) { onOpen(m) } }
+            }
+        }
+    }
+}
+
+/** A poster tile; on a TV the highlighted one gets a cream outline. */
+@Composable
+fun Poster(m: Meta, tv: Boolean, click: () -> Unit) {
+    val w = if (tv) 150.dp else 110.dp
+    val shape = RoundedCornerShape(if (tv) 10.dp else 8.dp)
+    var focused by remember { mutableStateOf(false) }
+    Column(Modifier.width(w), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            Modifier.size(w, w * 1.5f).clip(shape).background(Ink.raised)
+                .then(if (focused) Modifier.border(3.dp, Ink.text, shape) else Modifier)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable(onClick = click),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            // The name shows until (or instead of) the picture.
+            Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Ink.dim,
+                maxLines = 3, modifier = Modifier.padding(8.dp))
+            if (m.poster.isNotEmpty()) {
+                AsyncImage(model = m.poster, contentDescription = m.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+        }
+        Text(m.name, fontFamily = Body, fontSize = if (tv) 13.sp else 12.sp, color = if (focused) Ink.text else Ink.dim,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+// ── A title, for now: picture and details (the full title page is stage 2) ──
+
+@Composable
+fun TitlePreview(m: Meta, tv: Boolean, close: () -> Unit) {
+    val back = remember { FocusRequester() }
+    LaunchedEffect(m.id) { if (tv) runCatching { back.requestFocus() } }
+    Box(Modifier.fillMaxSize().background(Ink.ground)) {
+        val wide = m.background.ifEmpty { m.poster }
+        if (wide.isNotEmpty()) {
+            AsyncImage(model = wide, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(if (tv) 720.dp else 260.dp))
+            Box(Modifier.fillMaxSize().background(Color(0xCC0E0B07)))
+        }
+        Column(
+            Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()).verticalScroll(rememberScrollState())
+                .padding(horizontal = if (tv) 56.dp else 20.dp, vertical = if (tv) 48.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Button("◄ Back", Modifier.focusRequester(back), click = close)
+            if (!tv) Box(Modifier.height(80.dp))
+            Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 52.sp else 30.sp, color = Ink.text,
+                modifier = Modifier.widthIn(max = 640.dp))
+            val facts = listOf(m.year, m.runtime, m.rating.takeIf { it.isNotEmpty() }?.let { "IMDb $it" } ?: "", m.genres.take(3).joinToString(", "))
+                .filter { it.isNotBlank() }.joinToString("  ·  ")
+            if (facts.isNotEmpty()) Text(facts, fontFamily = Body, fontSize = if (tv) 16.sp else 13.sp, color = Ink.dim)
+            if (m.description.isNotBlank()) Text(m.description, fontFamily = Body, fontSize = if (tv) 17.sp else 15.sp, color = Ink.text,
+                lineHeight = if (tv) 26.sp else 22.sp, modifier = Modifier.widthIn(max = 640.dp))
+            Text("Play best, episodes and streams come to this page in stage 2.", fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
+        }
+    }
+}
+
+// ── Settings (stage 1: the account) ───────────────────────────────────
+
+@Composable
+fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding())
+            .padding(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Heading("Settings", tv)
+        Info("Account", Account.email.ifEmpty { "signed in" })
+        Info("Version", BuildConfig.VERSION_NAME)
+        Info("Rows", "${HomeModel.rows.size} on Home, from your account's layout")
+        Text("Modern uses the same Stremio account, rows and settings as Classic; keep Classic installed alongside it.",
+            fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
+        Button("Sign out of Modern", click = onSignOut)
+    }
+}
+
+@Composable
+private fun Later(tv: Boolean, title: String, text: String) {
+    Column(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding())
+            .padding(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp)
+            .focusable(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Heading(title, tv)
+        Text(text, fontFamily = Body, fontSize = if (tv) 17.sp else 15.sp, color = Ink.dim)
+    }
+}
+
+@Composable
+fun Heading(text: String, tv: Boolean) =
+    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 34.sp else 26.sp, color = Ink.text)
+
+@Composable
+private fun Info(label: String, value: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, fontFamily = Body, fontSize = 14.sp, color = Ink.dim, modifier = Modifier.width(90.dp))
+        Text(value, fontFamily = Body, fontSize = 14.sp, color = Ink.text)
+    }
+}
+
+/** An outlined button that shows the remote's highlight. */
+@Composable
+fun Button(label: String, modifier: Modifier = Modifier, primary: Boolean = false, click: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier.heightIn(min = 46.dp).clip(shape)
+            .background(if (primary) Ink.amber else if (focused) Ink.raised else Color.Transparent)
+            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = click)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = if (primary) Ink.onAmber else Ink.text)
+    }
+}
