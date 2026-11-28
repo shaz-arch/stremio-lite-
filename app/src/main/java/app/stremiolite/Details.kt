@@ -486,6 +486,14 @@ object Details {
                 rows += Row("────────────────────")
                 Catalogs.wrap(v.overview, app.columns()).forEach { rows += Row(it) }
             }
+            // Step through the episodes from here, instead of going back to the list.
+            val list = ordered(f)
+            val i = list.indexOfFirst { it.id == v.id }
+            val prev = if (i > 0) list[i - 1] else null
+            val next = if (i >= 0) list.getOrNull(i + 1) else null
+            if (prev != null || next != null) rows += Row("────────────────────")
+            next?.let { n -> rows += Row("Next episode: ${(epLabel(n) + "  " + n.title).trim()}", "►", action = { app.replaceTop(episodeScreen(app, f, n)) }) }
+            prev?.let { p -> rows += Row("Previous episode: ${(epLabel(p) + "  " + p.title).trim()}", "◄", action = { app.replaceTop(episodeScreen(app, f, p)) }) }
             return rows
         }
         val screen = Screen("${f.name} › $label  ${v.title}", build())
