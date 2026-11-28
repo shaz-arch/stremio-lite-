@@ -6,17 +6,13 @@ package app.stremiolite
  * nothing already set up is replaced without asking. One password for rows and streams.
  */
 object SetupWizard {
-    /** The one password for rows and streams while setting up (kept in memory only). */
-    var password: String? = null
-        private set
-    private var active = false
     private var currentStep: Screen? = null
     private var currentIndex = 0
 
     /** On a "Done" page reached from a setup step: back to that step, then on to the next. */
     fun continueRow(app: MainActivity): Row? {
         val step = currentStep ?: return null
-        if (!active || !app.inStack(step)) return null
+        if (!SetupFlow.active || !app.inStack(step)) return null
         return Row("Continue setting up", "►", action = {
             while (!app.isTop(step) && app.inStack(step)) app.back()
             next(app, currentIndex)
@@ -29,14 +25,11 @@ object SetupWizard {
         app.push(if (i + 1 < STEPS.size) step(app, i + 1) else finished(app))
     }
 
-    /** A password just chosen for rows or streams: the other uses it too. */
-    fun offer(v: String) { if (active && password == null) password = v }
 
-    private val STEPS = listOf("account" to "Account", "keys" to "Keys", "rows" to "Rows", "streams" to "Streams", "home" to "Home & extras", "check" to "Check")
+    private val STEPS = SetupFlow.STEPS
 
-    private fun aioRows() = Home.allAddons().filter { AioRows.isAio(it) }
-    private fun stickFirst() = aioRows().let { l -> l.firstOrNull { it.stickRows } ?: l.firstOrNull() }
-    private fun newRows(): List<String> = stickFirst()?.let { a -> RowSetup.newRowsFromIds(a.catalogs.map { it.id }.toSet()) } ?: emptyList()
+    private fun aioRows() = SetupFlow.aioRows(Home.allAddons())
+    private fun newRows(): List<String> = SetupFlow.newRows(Home.allAddons())
 
     /** One line of where each step stands, worked out from what's there now. */
     private fun status(app: MainActivity, step: String): String {
@@ -44,20 +37,14 @@ object SetupWizard {
         return when (step) {
             "account" -> "✓ " + (Profiles.current(app)?.name ?: "signed in")
             "keys" -> Settings.keysOf(Profiles.prefsFor(app, "settings")).names.let { if (it.isEmpty()) "○ none yet" else "✓ " + it.joinToString(", ") }
-            "rows" -> when {
-                aioRows().isEmpty() -> "○ none yet"
-                newRows().isNotEmpty() -> "◐ ${newRows().size} new rows to add"
-                else -> "✓ up to date"
-            }
-            "streams" -> if (Home.allAddons().none { StreamSetup.isAioStreams(it) }) "○ none yet"
-                else "✓ " + StreamSetup.names(Settings.debridKeys(app)).joinToString(", then ").ifEmpty { "on your account" }
+            "rows" -> SetupFlow.rowsStatus(Home.allAddons())
+            "streams" -> SetupFlow.streamsStatus(Home.allAddons(), Settings.debridKeys(app))
             else -> if (done) "✓ done" else "○ not yet"
         }
     }
 
     fun screen(app: MainActivity): Screen {
-        active = true
-        password = null
+        SetupFlow.begin()
         lateinit var s: Screen
         fun build() {
             val rows = mutableListOf(
@@ -132,7 +119,7 @@ object SetupWizard {
                 Row("Change my categories", "►", opens = { RowsSetup.screen(app) }),
             )
         }
-        "streams" -> if (Home.allAddons().any { StreamSetup.isAioStreams(it) }) listOf(
+        "streams" -> if (SetupFlow.hasStreams(Home.allAddons())) listOf(
             Row("You have streams. To use the keys from step 2, update them:"),
             Row("Update my streams with my keys", "►", opens = { StreamsSetup.screen(app) }),
             Row("   (It's the first button there. 'Create' makes a second install: not needed.)"),
@@ -140,7 +127,7 @@ object SetupWizard {
             Row("Your streams come from AIOStreams with your debrid services (step 2)."),
             Row("Create my streams", "►", opens = { StreamsSetup.screen(app) }),
         ) + listOf(
-            Row("Fail-safe: Torrentio, used only if AIOStreams fails", if (Home.allAddons().any { Failsafe.isTorrentio(it) }) "✓ added  ►" else "add  ►", opens = { StreamsSetup.screen(app) }),
+            Row("Fail-safe: Torrentio, used only if AIOStreams fails", if (SetupFlow.hasFailsafe(Home.allAddons())) "✓ added  ►" else "add  ►", opens = { StreamsSetup.screen(app) }),
         )
         "home" -> listOf(
             Row("Live TV on Home", if (Settings.liveTv(app)) "◄ Shown ►" else "◄ Hidden ►", action = { Settings.flip(app, "liveTv", true); Home.redraw(); refresh() }),
@@ -162,10 +149,10 @@ object SetupWizard {
     private fun update(app: MainActivity): Screen = RowPicker.entry(app) { _, l, pw ->
         val status = Row("Updating your rows…")
         val s = Screen("Bring my rows up to date", listOf(status))
-        val added = RowSetup.bringUpToDate(l.config, Settings.tmdbKey(app), Settings.mdblistKey(app), Settings.geminiKey(app))
-        Net.async({ AioRows.save(l, pw) }) { r ->
-            status.label = r.fold({ (if (added > 0) "Done: $added new rows added and switched on." else "Done: your rows were already complete.") + " Keys and settings updated." }) { e ->
-                "Couldn't save: " + (if (e is AioRows.Failed) e.message else Net.describe(e))
+        val tmdb = Settings.tmdbKey(app); val mdb = Settings.mdblistKey(app); val gem = Settings.geminiKey(app)
+        Net.async({ SetupFlow.updateRows(l, pw, tmdb, mdb, gem) }) { r ->
+            status.label = r.fold({ added -> (if (added > 0) "Done: $added new rows added and switched on." else "Done: your rows were already complete.") + " Keys and settings updated." }) { e ->
+                "Couldn't save: " + SetupFlow.errorText(e)
             }
             if (r.isSuccess) continueRow(app)?.let { s.rows = s.rows + it }
             if (r.isSuccess) Home.refreshAddons(app)
@@ -175,8 +162,7 @@ object SetupWizard {
     }
 
     private fun finished(app: MainActivity): Screen {
-        active = false
-        password = null
+        SetupFlow.end()
         val rows = mutableListOf(Row("All done. Where everything lives:"), Row("────────────────────"))
         STEPS.forEach { (id, name) -> rows += Row(info(name, status(app, id))) }
         rows += Row("────────────────────")
