@@ -39,6 +39,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Settings
 import app.stremiolite.Meta
 
 /** The tabs, as Classic's Home sections: Watching, Browse, Index, App, then Settings. */
@@ -135,22 +140,16 @@ private fun RailItem(label: String, on: Boolean, click: () -> Unit) {
     }
 }
 
-/** Plain line icons, drawn in the tab's colour (no icon set needed). */
+/** The tab's icon, from the one outline set. */
 @Composable
 private fun TabIcon(t: Tab, color: Color) {
-    Canvas(Modifier.size(22.dp)) {
-        val s = Stroke(width = 1.8.dp.toPx())
-        val u = size.width / 24f
-        fun p(x: Float, y: Float) = Offset(x * u, y * u)
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(color, p(x1, y1), p(x2, y2), s.width)
+    Glyph(
         when (t) {
-            Tab.Watching -> { line(4f, 5f, 4f, 19f); line(4f, 5f, 19f, 12f); line(19f, 12f, 4f, 19f) }
-            Tab.Browse -> { rect(this, color, s, p(3f, 4f), Size(8f * u, 7f * u)); rect(this, color, s, p(13f, 4f), Size(8f * u, 7f * u)); rect(this, color, s, p(3f, 13f), Size(8f * u, 7f * u)); rect(this, color, s, p(13f, 13f), Size(8f * u, 7f * u)) }
-            Tab.Index -> { line(4f, 6f, 20f, 6f); line(4f, 12f, 20f, 12f); line(4f, 18f, 14f, 18f) }
-            Tab.App -> { rect(this, color, s, p(4f, 4f), Size(16f * u, 16f * u)); line(4f, 9f, 20f, 9f) }
-            Tab.Settings -> { drawCircle(color, 3f * u, p(12f, 12f), style = s); drawCircle(color, 8f * u, p(12f, 12f), style = s) }
-        }
-    }
+            Tab.Watching -> androidx.compose.material.icons.Icons.Outlined.PlayCircle
+            Tab.Browse -> androidx.compose.material.icons.Icons.Outlined.GridView
+            Tab.Index -> androidx.compose.material.icons.Icons.Outlined.FolderOpen
+            Tab.App -> androidx.compose.material.icons.Icons.Outlined.Apps
+            Tab.Settings -> androidx.compose.material.icons.Icons.Outlined.Settings
+        }, color, 22.dp,
+    )
 }
-
-private fun rect(d: DrawScope, color: Color, s: Stroke, at: Offset, size: Size) = d.drawRect(color, at, size, style = s)

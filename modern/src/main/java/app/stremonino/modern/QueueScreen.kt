@@ -46,6 +46,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.ShoppingBasket
+import androidx.compose.material.icons.outlined.Visibility
 import app.stremiolite.AccountLibrary
 import app.stremiolite.Basket
 import app.stremiolite.Following
@@ -165,16 +177,16 @@ object MyQueue {
 }
 
 /** Watching's folders, in Classic's order. [queue]: the queue folder it shows (each title in one of those only). */
-enum class WFolder(val title: String, val queue: Queue.Folder? = null, val later: String = "") {
-    SEARCH("Search", later = "Search comes next, as its own step."),
-    CONTINUE("Continue watching", Queue.Folder.CONTINUE),
-    NEXT("Next watch", Queue.Folder.NEXT),
-    READY("Ready", Queue.Folder.READY),
-    WAITING("Waiting", Queue.Folder.WAITING),
-    CALENDAR("Calendar", later = "The Calendar (and following shows) comes as its own step."),
-    WATCHED("Watched"),
-    FAVOURITES("Favourites"),
-    BASKET("Basket", Queue.Folder.BASKET),
+enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Folder? = null, val later: String = "") {
+    SEARCH("Search", Icons.Outlined.Search, later = "Search comes next, as its own step."),
+    CONTINUE("Continue watching", Icons.Outlined.History, Queue.Folder.CONTINUE),
+    NEXT("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, Queue.Folder.NEXT),
+    READY("Ready", Icons.Outlined.CheckCircle, Queue.Folder.READY),
+    WAITING("Waiting", Icons.Outlined.Schedule, Queue.Folder.WAITING),
+    CALENDAR("Calendar", Icons.Outlined.CalendarMonth, later = "The Calendar (and following shows) comes as its own step."),
+    WATCHED("Watched", Icons.Outlined.Visibility),
+    FAVOURITES("Favourites", Icons.Outlined.FavoriteBorder),
+    BASKET("Basket", Icons.Outlined.ShoppingBasket, Queue.Folder.BASKET),
 }
 
 /** Which Watching folder is open, and which title in it is picked (kept while a title's page is open on top). */
@@ -271,7 +283,8 @@ private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: 
             .clickable(onClick = click).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Glyph(f.icon, if (lit) Ink.amber else Ink.text, 22.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(f.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 20.sp else 17.sp, color = if (lit) Ink.amber else Ink.text)
                 val st = status(f, items)
@@ -306,7 +319,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     ) {
         item(key = "head") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button("◄ Watching") { QueueNav.folder = null; QueueNav.note = "" }
+                Button("Watching", icon = Icons.AutoMirrored.Outlined.ArrowBack) { QueueNav.folder = null; QueueNav.note = "" }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Heading(f.title, tv)
                     Spacer(Modifier.weight(1f))
@@ -373,7 +386,7 @@ private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, click: () -> Unit)
         SmallPoster(i.titleId, if (tv) 44.dp else 38.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (mark.isNotEmpty()) Text(mark, fontFamily = Mono, fontSize = if (tv) 16.sp else 14.sp, color = Ink.amber)
+                Glyphs.forMark(mark)?.let { Glyph(it, Ink.amber, 16.dp) }
                 Text(i.name + if (i.year.isNotEmpty()) " (${i.year})" else "", fontFamily = Body, fontWeight = FontWeight.SemiBold,
                     fontSize = if (tv) 17.sp else 15.sp, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

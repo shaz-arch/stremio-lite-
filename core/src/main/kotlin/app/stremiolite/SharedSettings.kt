@@ -56,6 +56,8 @@ object SharedSettings {
         Key("newsHide", Kind.TEXT, private = true),
         Key("watchRegion", Kind.TEXT, private = true),
         Key("tmdbKey", Kind.TEXT, private = true),
+        // Ratings on title pages (and the rows' MDBList lists): on all your own devices, never shared.
+        Key("mdblistKey", Kind.TEXT, private = true),
         Key("geminiKey", Kind.TEXT, private = true),
     )
 
