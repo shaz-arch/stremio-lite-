@@ -435,6 +435,7 @@ private fun StreamRow(text: String, detail: String, picked: Boolean, click: () -
  */
 @Composable
 private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     @Suppress("UNUSED_VARIABLE") val version = Library.version
     val id = f?.id ?: m.id
     val type = f?.type ?: m.type
