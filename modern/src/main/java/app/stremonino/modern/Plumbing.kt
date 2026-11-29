@@ -98,6 +98,8 @@ object Shared {
 
     fun layout(): Layout.Data = Layout.parse(prefs.getString("layout", null))
     fun hiddenRows(): Set<String> = prefs.getStringSet("hiddenRows", emptySet()) ?: emptySet()
+    /** A text setting from the account ("" if not set), e.g. "tmdbKey", "watchRegion". */
+    fun text(key: String): String = runCatching { prefs.getString(key, null) }.getOrNull() ?: ""
 
     /** Takes the account's settings (blocks: call in the background). */
     fun syncIn() = SharedSettings.syncIn(host)

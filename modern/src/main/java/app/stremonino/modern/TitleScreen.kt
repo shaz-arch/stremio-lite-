@@ -54,6 +54,7 @@ import app.stremiolite.LibraryItems
 import app.stremiolite.Meta
 import app.stremiolite.MetaParse
 import app.stremiolite.PlayOutcome
+import app.stremiolite.Queue
 import app.stremiolite.TitleDetails
 import app.stremiolite.Video
 import app.stremiolite.WatchState
@@ -207,6 +208,7 @@ private fun Heads(
         if (target?.kind == WatchState.Kind.RESUME) Button("From the start", Modifier.weight(1f), click = onFromStart)
         Button("Streams & why", Modifier.weight(1f), click = onStreams)
     }
+    QueueButtons(m, f)
     val about = f?.description?.ifBlank { null } ?: m.description
     if (about.isNotBlank()) Text(about, fontFamily = Body, fontSize = if (tv) 16.sp else 15.sp, lineHeight = if (tv) 24.sp else 22.sp,
         color = Ink.text, maxLines = if (tv) 6 else 10, overflow = TextOverflow.Ellipsis)
@@ -365,4 +367,45 @@ private fun StreamRow(text: String, detail: String, picked: Boolean, click: () -
         Text(text, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = Ink.text)
         if (detail.isNotEmpty()) Text(detail, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
     }
+}
+
+/**
+ * Where this title sits in your queue, with one tap to change it: Next watch, the basket, and
+ * waiting (for a first stream, or for a better version once there is one).
+ */
+@Composable
+private fun QueueButtons(m: Meta, f: Full?) {
+    @Suppress("UNUSED_VARIABLE") val version = Library.version
+    val id = f?.id ?: m.id
+    val type = f?.type ?: m.type
+    val name = f?.name ?: m.name
+    val year = f?.year ?: m.year
+    val next = MyQueue.inNext(id)
+    val basket = MyQueue.inBasket(id)
+    val wait = MyQueue.waitingFor(id)
+    var note by remember(id) { mutableStateOf("") }
+    // Streams already found for this title: waiting is then for a better version.
+    val fetch = Playback.fetch
+    val found = Playback.titleId == id && fetch != null && fetch.done && fetch.found.isNotEmpty()
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(if (next) "✓ Next watch" else "+ Next watch", Modifier.weight(1f)) { MyQueue.toggleNext(id, type, name, year) }
+        Button(if (basket) "✓ Basket" else "+ Basket", Modifier.weight(1f)) { MyQueue.toggleBasket(id, type, name, year) }
+    }
+    if (type == "movie") {
+        val label = when {
+            wait != null && wait.better -> "◇ Waiting for better ✓"
+            wait != null -> "◷ Waiting ✓"
+            found -> "◇ Tell me about a better version"
+            else -> "◷ Tell me when it's available"
+        }
+        Button(label, Modifier.fillMaxWidth()) {
+            when {
+                wait != null -> { MyQueue.removeWaiting(id); note = "No longer waiting" }
+                found -> { note = "Noting what plays now…"; MyQueue.waitForBetter(id, type, name, year) { note = it } }
+                else -> { MyQueue.waitForStream(id, type, name, year); note = "Waiting: you'll see it in Ready when a stream turns up" }
+            }
+        }
+        wait?.let { Text(Queue.waitingLine(it), fontFamily = Mono, fontSize = 11.sp, color = Ink.dim) }
+    }
+    if (note.isNotEmpty()) Text(note, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
 }
