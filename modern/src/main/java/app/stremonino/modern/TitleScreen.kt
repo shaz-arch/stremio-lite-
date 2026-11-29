@@ -237,7 +237,12 @@ private fun Heads(
         }
         // The other ways to play, as tiles like the rest of the page.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (target?.kind == WatchState.Kind.RESUME) Tile("From start", Icons.Outlined.Replay, false, Modifier.weight(1f), click = onFromStart)
+            if (target?.kind == WatchState.Kind.RESUME) {
+                var sure by remember(target.resumeAt) { mutableStateOf(false) }
+                Tile(if (sure) "Yes, start" else "From start", Icons.Outlined.Replay, sure, Modifier.weight(1f)) {
+                    if (!sure) sure = true else { sure = false; onFromStart() }
+                }
+            }
             Tile("Choose stream", Icons.AutoMirrored.Outlined.List, false, Modifier.weight(1f), click = onStreams)
             Tile("Check streams", Icons.Outlined.FactCheck, false, Modifier.weight(1f), click = onCheck)
         }
@@ -427,6 +432,7 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
     // A confirmed "Remove from watched" hides the button straight away.
     var unwatched by remember(id) { mutableStateOf(false) }
     var confirmUnwatch by remember(id) { mutableStateOf(false) }
+    var confirmOff by remember(id) { mutableStateOf(false) }
     // Your lists as icon tiles: amber with a tick once it's on that list.
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Tile("Basket", Icons.Outlined.ShoppingBasket, basket, Modifier.weight(1f)) {
@@ -452,7 +458,7 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
                 else { note = "Checking what's there now…"; MyQueue.waitForBetter(id, type, name, year) { note = if (it.startsWith("Waiting")) "Added to Waiting: it moves to Ready when a better stream turns up" else it } }
             }
         }
-        wait?.let { Text(Queue.waitingLine(it).substringAfter(' '), fontFamily = Mono, fontSize = 11.sp, color = Ink.dim) }
+        wait?.let { Text(Queue.waitingLine(it).substringAfter(' '), fontFamily = Mono, fontSize = 12.sp, color = Ink.dim) }
     }
     val watchedFilm = type == "movie" && item?.filmWatched == true && !unwatched
     val going = item?.continuing == true && item.offset > 1
@@ -464,11 +470,12 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
                 MyQueue.removeWatched(Queue.Item(id, type, name, year, "", id)) { note = it }
             }
         }
-        if (going) Tile("Off Continue", Icons.Outlined.RemoveCircleOutline, false, Modifier.weight(1f)) {
-            MyQueue.removeFromContinue(id); note = "Removed from Continue watching"
+        if (going) Tile(if (confirmOff) "Yes, remove" else "Off Continue", Icons.Outlined.RemoveCircleOutline, confirmOff, Modifier.weight(1f)) {
+            if (!confirmOff) { confirmOff = true; note = "Take ${name} off Continue watching? Press again to confirm." }
+            else { confirmOff = false; MyQueue.removeFromContinue(id); note = "Removed from Continue watching" }
         }
     }
-    if (note.isNotEmpty()) Text(note, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+    if (note.isNotEmpty()) Text(note, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
 }
 
 // ── Details: your history with it, then everything about it (Classic's lines below the lists) ──
