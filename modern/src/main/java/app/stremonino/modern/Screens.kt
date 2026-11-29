@@ -150,7 +150,7 @@ private fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String
                 contentPadding = PaddingValues(horizontal = pad),
                 horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 10.dp),
             ) {
-                items(metas, key = { it.id }) { m -> Poster(m, tv, mark = Queue.word(marks[m.id])) { onOpen(m) } }
+                items(metas, key = { it.id }) { m -> Poster(m, tv, mark = marks[m.id] ?: "") { onOpen(m) } }
             }
         }
     }
@@ -178,9 +178,14 @@ fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mar
             }
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
             // Where it is in your queue (watched, ready, waiting…), as a plain mark.
-            if (mark.isNotEmpty()) Text(mark, fontFamily = Mono, fontSize = 10.sp, color = Ink.text,
-                modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xE60E0B07))
-                    .padding(horizontal = 5.dp, vertical = 2.dp))
+            if (mark.isNotEmpty()) Row(
+                Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xE60E0B07))
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Glyphs.forMark(mark)?.let { Glyph(it, Ink.text, 12.dp) }
+                Text(Glyphs.word(mark), fontFamily = Mono, fontSize = 10.sp, color = Ink.text)
+            }
         }
         Text(m.name, fontFamily = Body, fontSize = if (tv) 13.sp else 12.sp, color = if (focused) Ink.text else Ink.dim,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -232,20 +237,23 @@ private fun Info(label: String, value: String) {
     }
 }
 
-/** An outlined button that shows the remote's highlight. */
+/** An outlined button that shows the remote's highlight, with an optional icon from the one set. */
 @Composable
-fun Button(label: String, modifier: Modifier = Modifier, primary: Boolean = false, click: () -> Unit) {
+fun Button(label: String, modifier: Modifier = Modifier, primary: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
-    Box(
+    val color = if (primary) Ink.onAmber else Ink.text
+    Row(
         modifier.heightIn(min = 46.dp).clip(shape)
             .background(if (primary) Ink.amber else if (focused) Ink.raised else Color.Transparent)
             .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = click)
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = if (primary) Ink.onAmber else Ink.text)
+        if (icon != null) Glyph(icon, color)
+        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

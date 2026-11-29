@@ -66,6 +66,21 @@ import app.stremiolite.TitleDetails
 import app.stremiolite.Video
 import app.stremiolite.WatchState
 import coil.compose.AsyncImage
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.HighQuality
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.VisibilityOff
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -205,7 +220,7 @@ private fun Heads(
     play: FocusRequester, w: Watch?,
     onPlay: () -> Unit, onFromStart: () -> Unit, onStreams: () -> Unit, onCheck: () -> Unit, close: () -> Unit,
 ) {
-    Button("◄ Back", click = close)
+    Button("Back", icon = Icons.AutoMirrored.Outlined.ArrowBack, click = close)
     if (!tv) Spacer(Modifier.height(110.dp))
     target?.let { t -> Badge(if (picked) "PICKED" + (t.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, t)) }
     Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 50.sp else 32.sp,
@@ -220,13 +235,13 @@ private fun Heads(
 
     // Playing (Classic's first lines): Resume / Play best, from the start, Choose a stream, Check streams.
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item), Modifier.fillMaxWidth().focusRequester(play), primary = true) {
+        Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item), Modifier.fillMaxWidth().focusRequester(play), primary = true, icon = Icons.Outlined.PlayArrow) {
             if (f != null) onPlay()
         }
-        if (target?.kind == WatchState.Kind.RESUME) Button("Play best from the start", Modifier.fillMaxWidth(), click = onFromStart)
+        if (target?.kind == WatchState.Kind.RESUME) Button("Play best from the start", Modifier.fillMaxWidth(), icon = Icons.Outlined.Replay, click = onFromStart)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button("Choose a stream", Modifier.weight(1f), click = onStreams)
-            Button("Check streams", Modifier.weight(1f), click = onCheck)
+            Button("Choose a stream", Modifier.weight(1f), icon = Icons.AutoMirrored.Outlined.List, click = onStreams)
+            Button("Check streams", Modifier.weight(1f), icon = Icons.Outlined.FactCheck, click = onCheck)
         }
         // What's happening with this title (finding, playing, "Watched ✓"), even once Play best has moved on to the next episode.
         val mine = Playback.titleId == m.id && Playback.status.isNotEmpty()
@@ -256,9 +271,9 @@ private fun playLabel(f: Full, t: WatchState.Target, item: LibraryItems.Info?): 
     val ep = t.video?.let { " · " + WatchState.label(it) } ?: ""
     val of = item?.duration?.takeIf { it > 0 && t.kind == WatchState.Kind.RESUME }?.let { " of " + PlayOutcome.clock(it) } ?: ""
     return when (t.kind) {
-        WatchState.Kind.RESUME -> "► Resume$ep from ${PlayOutcome.clock(t.resumeAt)}$of"
-        WatchState.Kind.WATCHED -> "► Play again$ep"
-        else -> "► Play best$ep"
+        WatchState.Kind.RESUME -> "Resume$ep from ${PlayOutcome.clock(t.resumeAt)}$of"
+        WatchState.Kind.WATCHED -> "Play again$ep"
+        else -> "Play best$ep"
     }
 }
 
@@ -371,7 +386,7 @@ private fun StreamPanel(w: Watch, startAt: Long, tv: Boolean, close: () -> Unit)
                     StreamRow(s.summary, Best.whyOut(s), false) { close(); Playback.play(w, s, startAt) }
                 }
             }
-            Button("Close", Modifier.fillMaxWidth(), click = close)
+            Button("Close", Modifier.fillMaxWidth(), icon = Icons.Outlined.Close, click = close)
         }
     }
 }
@@ -411,37 +426,44 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
     val fav = MyQueue.isFavourite(id)
     val wait = MyQueue.waitingFor(id)
     var note by remember(id) { mutableStateOf("") }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(if (basket) "✓ Basket" else "+ Basket", Modifier.weight(1f)) {
-            MyQueue.toggleBasket(id, type, name, year); note = if (basket) "Taken out of the basket" else "In the basket: decide later"
+    // A confirmed "Remove from watched" hides the button straight away.
+    var unwatched by remember(id) { mutableStateOf(false) }
+    var confirmUnwatch by remember(id) { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Button("Basket", Modifier.weight(1f), icon = if (basket) Icons.Outlined.Check else Icons.Outlined.Add) {
+            MyQueue.toggleBasket(id, type, name, year); note = if (basket) "Removed from basket" else "Added to basket"
         }
-        Button(if (fav) "♡ Favourite ✓" else "♡ Favourite", Modifier.weight(1f)) {
+        Button("Favourites", Modifier.weight(1.25f), icon = if (fav) Icons.Outlined.Check else Icons.Outlined.Add) {
             MyQueue.toggleFavourite(id, type, name); note = if (fav) "Removed from Favourites" else "Added to Favourites"
         }
-        Button(if (next) "✓ Next watch" else "+ Next watch", Modifier.weight(1f)) {
-            MyQueue.toggleNext(id, type, name, year); note = if (next) "Taken out of Next watch" else "In Next watch"
+        Button("Next watch", Modifier.weight(1.25f), icon = if (next) Icons.Outlined.Check else Icons.Outlined.Add) {
+            MyQueue.toggleNext(id, type, name, year); note = if (next) "Removed from Next watch" else "Added to Next watch"
         }
     }
     if (type == "movie") {
         val waiting = wait != null && !wait.better
         val better = wait != null && wait.better
-        Button(if (waiting) "◷ Stop waiting for a stream" else "◷ Tell me when a stream is available", Modifier.fillMaxWidth()) {
+        Button(if (waiting) "Waiting for a stream (stop)" else "Wait for a stream", Modifier.fillMaxWidth(), icon = if (waiting) Icons.Outlined.Check else Icons.Outlined.Schedule) {
             if (waiting) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
-            else { MyQueue.waitForStream(id, type, name, year); note = "Added to Waiting: it comes to Ready when a stream turns up" }
+            else { MyQueue.waitForStream(id, type, name, year); note = "Added to Waiting: it moves to Ready when a stream turns up" }
         }
-        Button(if (better) "◇ Watching for a better version ✓ (stop)" else "◇ Tell me when a better version appears", Modifier.fillMaxWidth()) {
-            if (better) { MyQueue.removeWaiting(id); note = "Stopped watching for a better version" }
-            else { note = "Checking what's there now…"; MyQueue.waitForBetter(id, type, name, year) { note = it } }
+        Button(if (better) "Waiting for a better stream (stop)" else "Wait for a better stream", Modifier.fillMaxWidth(), icon = if (better) Icons.Outlined.Check else Icons.Outlined.HighQuality) {
+            if (better) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
+            else { note = "Checking what's there now…"; MyQueue.waitForBetter(id, type, name, year) { note = if (it.startsWith("Waiting")) "Added to Waiting: it moves to Ready when a better stream turns up" else it } }
         }
-        wait?.let { Text(Queue.waitingLine(it), fontFamily = Mono, fontSize = 11.sp, color = Ink.dim) }
+        wait?.let { Text(Queue.waitingLine(it).substringAfter(' '), fontFamily = Mono, fontSize = 11.sp, color = Ink.dim) }
     }
-    val watchedFilm = type == "movie" && item?.filmWatched == true
+    val watchedFilm = type == "movie" && item?.filmWatched == true && !unwatched
     val going = item?.continuing == true && item.offset > 1
     if (watchedFilm || going) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (watchedFilm) Button("Remove from watched", Modifier.weight(1f)) {
-            MyQueue.removeWatched(Queue.Item(id, type, name, year, "", id)) { note = it }
+        if (watchedFilm) Button(if (confirmUnwatch) "Yes, remove" else "Remove from watched", Modifier.weight(1f), primary = confirmUnwatch, icon = Icons.Outlined.VisibilityOff) {
+            if (!confirmUnwatch) { confirmUnwatch = true; note = "Remove ${name} from watched? Press again to confirm." }
+            else {
+                confirmUnwatch = false; unwatched = true
+                MyQueue.removeWatched(Queue.Item(id, type, name, year, "", id)) { note = it }
+            }
         }
-        if (going) Button("Remove from Continue watching", Modifier.weight(1f)) {
+        if (going) Button("Remove from Continue watching", Modifier.weight(1f), icon = Icons.Outlined.RemoveCircleOutline) {
             MyQueue.removeFromContinue(id); note = "Removed from Continue watching"
         }
     }
@@ -491,8 +513,8 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
     if (f.cast.isNotEmpty()) InfoLine("Cast", f.cast.take(4).joinToString(", "))
     DetailExtras.facts(f, DetailExtras.today()).filter { it.first != "Age rating" }.forEach { (k, v) -> InfoLine(k, v) }
     if (f.imdbUrl.isNotBlank() || f.trailerUrl.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (f.imdbUrl.isNotBlank()) Button("IMDb page", Modifier.weight(1f)) { browse(f.imdbUrl) }
-        if (f.trailerUrl.isNotBlank()) Button("► Trailer", Modifier.weight(1f)) { browse(f.trailerUrl) }
+        if (f.imdbUrl.isNotBlank()) Button("IMDb page", Modifier.weight(1f), icon = Icons.AutoMirrored.Outlined.OpenInNew) { browse(f.imdbUrl) }
+        if (f.trailerUrl.isNotBlank()) Button("Trailer", Modifier.weight(1f), icon = Icons.Outlined.Movie) { browse(f.trailerUrl) }
     }
 
     if (f.type == "movie" || f.type == "series") {
@@ -508,7 +530,7 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
                 }
                 if (w.included.isEmpty() && w.free.isEmpty() && w.rent.isEmpty() && w.buy.isEmpty())
                     Text("Not on any ${WhereToWatch.regionName(region)} service just now.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
-                if (w.link.isNotBlank()) Button("All the options", Modifier.fillMaxWidth()) { browse(w.link) }
+                if (w.link.isNotBlank()) Button("All the options", Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Outlined.OpenInNew) { browse(w.link) }
                 Text("Where-to-watch data from JustWatch, via TMDB.", fontFamily = Body, fontSize = 11.sp, color = Ink.dim)
             }
         }
