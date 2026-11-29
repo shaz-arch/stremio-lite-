@@ -100,6 +100,14 @@ object AccountLibrary {
 
     fun put(authKey: String?, item: JSONObject) = put(authKey, listOf(item))
 
+    /** A record just read from the account (already there: nothing to send), in place of the copy here. */
+    fun took(item: JSONObject) {
+        val id = item.optString("_id")
+        if (id.isEmpty() || id in unsent) return
+        records[id] = item.toString()
+        changed()
+    }
+
     /**
      * Files a play on the title's record, the way Stremio's own player does it.
      * [alsoDone]: episodes this device knows are finished, to keep in the watched marks.

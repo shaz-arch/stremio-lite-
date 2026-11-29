@@ -13,7 +13,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -34,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.stremiolite.AccountLibrary
 import app.stremiolite.Basket
+import app.stremiolite.Following
+import app.stremiolite.Sync
 import app.stremiolite.Http
 import app.stremiolite.Meta
 import app.stremiolite.NextWatch
@@ -67,6 +82,12 @@ object MyQueue {
 
     fun removeWaiting(id: String) = put(Queue.withoutWaiting(AccountLibrary.raw(WaitingList.ID), id))
 
+    /** Out of the queue altogether: off Waiting, the basket and Next watch. */
+    fun dismiss(id: String) = Queue.dismissed({ AccountLibrary.raw(it) }, id).forEach { put(it) }
+
+    /** Off Continue watching (the account's record stays, with its watched marks). */
+    fun removeFromContinue(id: String) = AccountLibrary.removeFromContinue(Account.authKey, listOf(id))
+
     /** "Tell me when a stream is available". */
     fun waitForStream(id: String, type: String, name: String, year: String) =
         put(Queue.withWaiting(AccountLibrary.raw(WaitingList.ID), WaitingList.Entry(id, type, name, year, 0)))
@@ -91,129 +112,179 @@ object MyQueue {
         checking = true
         checkNote = "Checking…"
         ModernPlatform.async({
-            WaitingList.check(key, HomeModel.addonsNow(), Shared.text("tmdbKey"), Shared.text("watchRegion").ifEmpty { "GB" })
+            val got = WaitingList.check(key, HomeModel.addonsNow(), Shared.text("tmdbKey"), Shared.text("watchRegion").ifEmpty { "GB" })
+            // The check saved its results on the account: take that list straight back, so Ready shows them now.
+            val fresh = runCatching { Sync.pullIds(key, listOf(WaitingList.ID, Following.ID)) }.getOrNull()
+            got to fresh
         }) { r ->
             checking = false
-            checkNote = r.fold({ got -> if (got.isEmpty()) "Checked: nothing new yet." else "Checked: ${got.size} ready ✓" }) { "Couldn't check: " + Http.describe(it) }
-            Library.pull(force = true)
+            r.onSuccess { (got, fresh) ->
+                fresh?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.forEach { AccountLibrary.took(it) } }
+                checkNote = if (got.isEmpty()) "Checked: nothing new yet." else "Checked: ${got.size} ready ✓ (see Ready)"
+            }.onFailure { checkNote = "Couldn't check: " + Http.describe(it) }
         }
     }
 }
 
-/** My queue: where everything you mean to watch is up to, from Basket to Continue. */
+/** Which folder of My queue is open (kept while a title's page is open on top). */
+object QueueNav {
+    var folder by mutableStateOf<Queue.Folder?>(null)
+    var picked by mutableStateOf<Queue.Item?>(null)
+}
+
+/**
+ * My queue, as folders (like Classic): each shows how many it holds and a few posters; open one
+ * for its titles, and pick a title for what you can do with it there.
+ */
 @Composable
 fun QueueScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val version = Library.version
     val q = remember(version) { MyQueue.lists() }
-    val going = remember(version) { Library.continuing() }
+    val folders = q.folders
+    val open = QueueNav.folder
+    BackHandler(enabled = QueueNav.picked != null) { QueueNav.picked = null }
+    BackHandler(enabled = QueueNav.picked == null && open != null) { QueueNav.folder = null }
     val pad = if (tv) 40.dp else 20.dp
-    LazyColumn(
-        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-        contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item(key = "head") { Heading("My queue", tv) }
-        item(key = "stages") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Basket" to q.basket.size, "Waiting" to q.waiting.count { it.ready == 0L }, "Ready" to q.ready.size,
-                    "Next" to q.next.size, "Continue" to going.size).forEach { (name, n) ->
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (name == "Ready" && n > 0) Color(0xFF2A1F0C) else Ink.raised)
-                            .border(1.dp, Ink.line, RoundedCornerShape(8.dp)).padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("$n", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = if (name == "Ready" && n > 0) Ink.amber else Ink.text)
-                        Text(name, fontFamily = Body, fontSize = 10.sp, color = Ink.dim)
+    Box(Modifier.fillMaxSize()) {
+        if (open == null) {
+            LazyColumn(
+                Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+                contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "head") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Heading("My queue", tv)
+                        Text("Basket → Waiting → Ready → Next watch → Continue", fontFamily = Mono, fontSize = 10.sp, color = Ink.dim)
                     }
                 }
-            }
-        }
-        item(key = "flow") {
-            Text("Basket → Waiting → Ready → Next watch → Continue", fontFamily = Mono, fontSize = 10.sp, color = Ink.dim,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
-        }
-
-        section("ready", "Ready", "a stream turned up", q.ready.isEmpty(), "Nothing ready yet.")
-        items(q.ready.distinctBy { it.id }, key = { "r" + it.id }) { e ->
-            QueueRow(e.id, e.name, e.year, Queue.waitingLine(e), tv,
-                actions = listOf("► Next watch" to { MyQueue.toggleNext(e.id, e.type, e.name, e.year) }, "Dismiss" to { MyQueue.removeWaiting(e.id) }),
-            ) { onOpen(meta(e.id, e.type, e.name, e.year)) }
-        }
-
-        section("next", "Next watch", "lined up", q.next.isEmpty(), "Nothing lined up. Add from a title's page or from Ready.")
-        items(q.next, key = { "n" + it.id }) { e ->
-            val showId = if (e.isEpisode) e.show else e.id
-            QueueRow(showId, e.name, e.year, if (e.isEpisode) "episode lined up" else "lined up", tv,
-                actions = listOf("Remove" to { MyQueue.toggleNext(e.id, e.type, e.name, e.year, e.show) }),
-            ) { onOpen(meta(showId, if (e.isEpisode) "series" else e.type, e.name, e.year)) }
-        }
-
-        section("continue", "Continue", "stopped part-way", going.isEmpty(), "Nothing part-watched.")
-        items(going, key = { "c" + it.id }) { i ->
-            QueueRow(i.id, i.name, "", continueLine(i), tv, actions = emptyList()) { onOpen(metaOf(i)) }
-        }
-
-        item(key = "waitingHead") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Waiting", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 17.sp, color = Ink.text, modifier = Modifier.weight(1f))
-                    Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
+                items(Queue.Folder.entries.toList(), key = { it.name }) { f ->
+                    FolderCard(f, folders[f].orEmpty(), tv) { QueueNav.folder = f }
                 }
-                if (MyQueue.checkNote.isNotEmpty()) Text(MyQueue.checkNote, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
-                if (q.waiting.none { it.ready == 0L }) Text("Nothing waiting.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
             }
+        } else {
+            FolderView(open, folders[open].orEmpty(), tv, pad)
         }
-        items(q.waiting.filter { it.ready == 0L }.distinctBy { it.id }, key = { "w" + it.id }) { e ->
-            QueueRow(e.id, e.name, e.year, Queue.waitingLine(e), tv,
-                actions = listOf("Remove" to { MyQueue.removeWaiting(e.id) }),
-            ) { onOpen(meta(e.id, e.type, e.name, e.year)) }
-        }
-
-        section("basket", "Basket", "to decide on", q.basket.isEmpty(), "Empty. Add titles from their page while browsing.")
-        items(q.basket, key = { "b" + it.id }) { e ->
-            QueueRow(e.id, e.name, e.year, "open to check streams or decide", tv,
-                actions = listOf("Remove" to { MyQueue.toggleBasket(e.id, e.type, e.name, e.year) }),
-            ) { onOpen(meta(e.id, e.type, e.name, e.year)) }
-        }
-    }
-}
-
-private fun meta(id: String, type: String, name: String, year: String) =
-    Meta(id, type, name, year, "", "", emptyList(), "", poster = Library.poster(id))
-
-private fun androidx.compose.foundation.lazy.LazyListScope.section(key: String, title: String, note: String, empty: Boolean, emptyText: String) {
-    item(key = "h$key") {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 14.dp)) {
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Ink.text)
-                Text(note, fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
-            }
-            if (empty) Text(emptyText, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+        QueueNav.picked?.let { item ->
+            TitleOptions(open ?: Queue.Folder.BASKET, item, tv, onOpen)
         }
     }
 }
 
 @Composable
-private fun QueueRow(posterId: String, name: String, year: String, line: String, tv: Boolean, actions: List<Pair<String, () -> Unit>>, open: () -> Unit) {
+private fun FolderCard(f: Queue.Folder, items: List<Queue.Item>, tv: Boolean, click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        Modifier.fillMaxWidth().clip(shape).background(Ink.raised)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
+    val shape = RoundedCornerShape(14.dp)
+    val lit = f == Queue.Folder.READY && items.isNotEmpty()
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(if (lit) Color(0xFF2A1F0C) else Ink.raised)
+            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (lit) Ink.amber else Ink.line, shape)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = open).padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .clickable(onClick = click).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(if (tv) 48.dp else 40.dp, if (tv) 72.dp else 60.dp).clip(RoundedCornerShape(6.dp)).background(Ink.line)) {
-            val p = Library.poster(posterId)
-            if (p.isNotEmpty()) AsyncImage(model = p, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(f.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 18.sp, color = if (lit) Ink.amber else Ink.text)
+                Text(f.about, fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+            }
+            Text(if (items.isEmpty()) "empty" else "${items.size}  ►", fontFamily = Mono, fontSize = 13.sp, color = if (lit) Ink.amber else Ink.dim)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(name + if (year.isNotEmpty()) " ($year)" else "", fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = if (tv) 16.sp else 14.sp,
-                color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = 10.sp, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (items.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.take(if (tv) 8 else 5).forEach { i -> SmallPoster(i.titleId, if (tv) 60.dp else 52.dp) }
+            }
         }
-        actions.forEach { (label, act) -> Button(label, click = act) }
+    }
+}
+
+@Composable
+private fun SmallPoster(titleId: String, w: androidx.compose.ui.unit.Dp) {
+    Box(Modifier.size(w, w * 1.5f).clip(RoundedCornerShape(6.dp)).background(Ink.line)) {
+        val p = Library.poster(titleId)
+        if (p.isNotEmpty()) AsyncImage(model = p, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** A folder's titles as a poster grid; pick one for its options. */
+@Composable
+private fun FolderView(f: Queue.Folder, items: List<Queue.Item>, tv: Boolean, pad: androidx.compose.ui.unit.Dp) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(if (tv) 150.dp else 104.dp),
+        modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button("◄ My queue") { QueueNav.folder = null }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Heading(f.title, tv)
+                        Text(f.about, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+                    }
+                    if (f == Queue.Folder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
+                }
+                if (f == Queue.Folder.WAITING && MyQueue.checkNote.isNotEmpty()) Text(MyQueue.checkNote, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+                if (items.isEmpty()) Text("Nothing here.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+            }
+        }
+        items(items, key = { it.id }) { i ->
+            Poster(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)), tv, caption = i.line) {
+                QueueNav.picked = i
+            }
+        }
+    }
+}
+
+/** What you can do with a title in its folder, as a panel over the folder. */
+@Composable
+private fun TitleOptions(f: Queue.Folder, i: Queue.Item, tv: Boolean, onOpen: (Meta) -> Unit) {
+    val close = { QueueNav.picked = null }
+    fun open() { QueueNav.picked = null; onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId))) }
+    val film = i.type == "movie"
+    val choices = buildList<Pair<String, () -> Unit>> {
+        add((if (f == Queue.Folder.CONTINUE) "► Carry on" else if (f == Queue.Folder.NEXT || f == Queue.Folder.READY) "► Play" else "Open its page") to { open() })
+        when (f) {
+            Queue.Folder.READY -> {
+                add("► Move to Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year); close() })
+                add("Dismiss (out of the queue)" to { MyQueue.dismiss(i.id); close() })
+            }
+            Queue.Folder.NEXT -> add("Take out of Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year, i.show); close() })
+            Queue.Folder.CONTINUE -> add("Remove from Continue" to { MyQueue.removeFromContinue(i.id); close() })
+            Queue.Folder.WAITING -> add("Stop waiting (out of the queue)" to { MyQueue.dismiss(i.id); close() })
+            Queue.Folder.BASKET -> {
+                add("► Move to Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year); close() })
+                if (film) add("◷ Wait for a stream" to { MyQueue.waitForStream(i.id, i.type, i.name, i.year); close() })
+                add("Take out of the basket" to { MyQueue.dismiss(i.id); close() })
+            }
+        }
+        add("Close" to close)
+    }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(i.id) { if (tv) runCatching { first.requestFocus() } }
+    // Tapping outside the panel closes it; taps inside stay in it.
+    Box(Modifier.fillMaxSize().background(Color(0xB3000000)).pointerInput(Unit) { detectTapGestures { close() } }) {
+        Column(
+            Modifier.align(if (tv) Alignment.CenterEnd else Alignment.BottomCenter)
+                .then(if (tv) Modifier.width(520.dp).fillMaxHeight() else Modifier.fillMaxWidth())
+                .clip(if (tv) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .background(Color(0xFF15110B)).pointerInput(Unit) { detectTapGestures { } }
+                .navigationBarsPadding().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                SmallPoster(i.titleId, 64.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(i.name + if (i.year.isNotEmpty()) " (${i.year})" else "", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 19.sp,
+                        color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(f.title + "  ·  " + i.line, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim, maxLines = 2)
+                }
+            }
+            choices.forEachIndexed { n, (label, act) ->
+                Button(label, Modifier.fillMaxWidth().then(if (n == 0) Modifier.focusRequester(first) else Modifier), primary = n == 0, click = act)
+            }
+        }
     }
 }

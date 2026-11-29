@@ -24,6 +24,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -73,6 +76,10 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit) {
     var error by remember(m.id) { mutableStateOf("") }
     var panel by remember(m.id) { mutableStateOf(false) }
     var season by remember(m.id) { mutableStateOf<Int?>(null) }
+    // An episode picked from the list: Play best plays that one (tapping an episode never plays it straight away).
+    var chosen by remember(m.id) { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     LaunchedEffect(m.id) {
         Library.pull()
         ModernPlatform.async({ TitleDetails.load(HomeModel.addonsNow(), null, m.type, m.id) }) { r ->
@@ -83,9 +90,15 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit) {
     val item = remember(version, m.id) { Library.info(m.id) }
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
     val f = full
-    val target = f?.let { WatchState.target(it, item, today) }
     val watched = f?.let { WatchState.watched(it, item) } ?: emptySet()
     val episodes = f?.let { WatchState.episodes(it) } ?: emptyList()
+    val pick = chosen?.let { id -> episodes.firstOrNull { it.id == id } }
+    val target = if (pick != null) {
+        val at = WatchState.resumeAt(item, pick.id)
+        WatchState.Target(pick, when { at > 0 -> WatchState.Kind.RESUME; pick.id in watched -> WatchState.Kind.WATCHED; else -> WatchState.Kind.NEXT }, at)
+    } else f?.let { WatchState.target(it, item, today) }
+    // Once the picked episode is watched, Play best goes back to choosing the next one itself.
+    LaunchedEffect(Playback.status) { if (Playback.titleId == m.id && Playback.status.startsWith("Watched")) chosen = null }
     val shown = season ?: target?.video?.season ?: episodes.firstOrNull()?.season
 
     fun watchFor(v: Video?): Watch? {
@@ -109,7 +122,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit) {
         Backdrop(f?.background?.ifEmpty { null } ?: m.background.ifEmpty { f?.poster ?: m.poster }, tv)
 
         val head: @Composable () -> Unit = {
-            Heads(m, f, item, target, error, tv, play, targetWatch,
+            Heads(m, f, item, target, pick != null, error, tv, play, targetWatch,
                 onPlay = { targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) } },
                 onFromStart = { targetWatch?.let { Playback.playBest(it, 0) } },
                 onStreams = { targetWatch?.let { Playback.look(it); panel = true } },
@@ -125,7 +138,9 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit) {
                 }
                 items(episodes.filter { it.season == shown }, key = { it.id }) { v ->
                     EpisodeRow(v, tv, today, watched, item, target?.video?.id == v.id) {
-                        watchFor(v)?.let { Playback.playBest(it, WatchState.resumeAt(item, v.id)) }
+                        // Picks it: Play best (at the top) now says this episode. Press it to play.
+                        chosen = v.id
+                        if (tv) runCatching { play.requestFocus() } else scope.launch { listState.animateScrollToItem(0) }
                     }
                 }
             }
@@ -139,6 +154,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit) {
         } else {
             LazyColumn(
                 Modifier.fillMaxSize().statusBarsPadding(),
+                state = listState,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -172,13 +188,13 @@ private fun Backdrop(url: String?, tv: Boolean) {
 
 @Composable
 private fun Heads(
-    m: Meta, f: Full?, item: LibraryItems.Info?, target: WatchState.Target?, error: String, tv: Boolean,
+    m: Meta, f: Full?, item: LibraryItems.Info?, target: WatchState.Target?, picked: Boolean, error: String, tv: Boolean,
     play: FocusRequester, w: Watch?,
     onPlay: () -> Unit, onFromStart: () -> Unit, onStreams: () -> Unit, close: () -> Unit,
 ) {
     Button("◄ Back", click = close)
     if (!tv) Spacer(Modifier.height(110.dp))
-    target?.let { t -> Badge(badge(f!!, t)) }
+    target?.let { t -> Badge(if (picked) "PICKED" + (t.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, t)) }
     Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 50.sp else 32.sp,
         lineHeight = if (tv) 54.sp else 36.sp, color = Ink.text)
     val facts = listOf(
