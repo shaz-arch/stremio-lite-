@@ -244,7 +244,7 @@ fun Button(label: String, modifier: Modifier = Modifier, primary: Boolean = fals
     val shape = RoundedCornerShape(10.dp)
     val color = if (primary) Ink.onAmber else Ink.text
     Row(
-        modifier.heightIn(min = 46.dp).clip(shape)
+        modifier.heightIn(min = if (primary) 56.dp else 46.dp).clip(shape)
             .background(if (primary) Ink.amber else if (focused) Ink.raised else Color.Transparent)
             .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
             .onFocusChanged { focused = it.isFocused }
@@ -253,7 +253,8 @@ fun Button(label: String, modifier: Modifier = Modifier, primary: Boolean = fals
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        if (icon != null) Glyph(icon, color)
-        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (icon != null) Glyph(icon, color, if (primary) 22.dp else 18.dp)
+        Text(label, fontFamily = Body, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium, fontSize = if (primary) 17.sp else 15.sp,
+            color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

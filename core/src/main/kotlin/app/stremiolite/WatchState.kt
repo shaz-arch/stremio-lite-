@@ -18,8 +18,11 @@ object WatchState {
 
     class Target(val video: Video?, val kind: Kind, val resumeAt: Long)
 
-    /** Below this, a stopped position isn't worth resuming from (ms). */
-    private const val RESUME_FROM_MS = 60_000L
+    /**
+     * Below this, a stopped position isn't worth resuming from (ms). Low enough that anything in
+     * Continue watching offers Resume (every front-end uses this one).
+     */
+    const val RESUME_FROM_MS = 10_000L
 
     /** A show's regular episodes (no specials), in order. */
     fun episodes(f: Full): List<Video> = MetaParse.ordered(f)
