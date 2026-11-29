@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import app.stremiolite.LibraryItems
 import app.stremiolite.Meta
 import app.stremiolite.PlayOutcome
+import app.stremiolite.Queue
 import app.stremiolite.WatchState
 import coil.compose.AsyncImage
 
@@ -59,6 +60,7 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val pad = if (tv) 40.dp else 20.dp
     val version = Library.version
     val going = remember(version) { Library.continuing().take(20) }
+    val marks = remember(version) { MyQueue.lists().marks }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = HomeModel.scroll,
@@ -76,7 +78,7 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             // The rest of Continue (the first one is Tonight's lead, just above).
             if (going.size > 1) item(key = "continue") { ContinueRow(going.drop(1), tv, pad, onOpen) }
         }
-        items(HomeModel.rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad, onOpen) }
+        items(HomeModel.rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
     }
 }
 
@@ -131,7 +133,7 @@ private fun ContinueRow(list: List<LibraryItems.Info>, tv: Boolean, pad: Dp, onO
 }
 
 @Composable
-private fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
+private fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String>, onOpen: (Meta) -> Unit) {
     LaunchedEffect(row.key) { HomeModel.loadRow(row) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.padding(horizontal = pad), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -153,7 +155,7 @@ private fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, onOpen: (Meta) ->
                 contentPadding = PaddingValues(horizontal = pad),
                 horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 10.dp),
             ) {
-                items(metas, key = { it.id }) { m -> Poster(m, tv) { onOpen(m) } }
+                items(metas, key = { it.id }) { m -> Poster(m, tv, mark = Queue.word(marks[m.id])) { onOpen(m) } }
             }
         }
     }
@@ -161,7 +163,7 @@ private fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, onOpen: (Meta) ->
 
 /** A poster tile; on a TV the highlighted one gets a cream outline. */
 @Composable
-fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, click: () -> Unit) {
+fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mark: String = "", click: () -> Unit) {
     val w = if (tv) 150.dp else 110.dp
     val shape = RoundedCornerShape(if (tv) 10.dp else 8.dp)
     var focused by remember { mutableStateOf(false) }
@@ -180,6 +182,10 @@ fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, cli
                 AsyncImage(model = m.poster, contentDescription = m.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
+            // Where it is in your queue (watched, ready, waiting…), as a plain mark.
+            if (mark.isNotEmpty()) Text(mark, fontFamily = Mono, fontSize = 10.sp, color = Ink.text,
+                modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xE60E0B07))
+                    .padding(horizontal = 5.dp, vertical = 2.dp))
         }
         Text(m.name, fontFamily = Body, fontSize = if (tv) 13.sp else 12.sp, color = if (focused) Ink.text else Ink.dim,
             maxLines = 1, overflow = TextOverflow.Ellipsis)

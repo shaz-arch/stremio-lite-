@@ -75,7 +75,7 @@ private fun Content(tab: Tab, tv: Boolean, onOpen: (Meta) -> Unit, onSignOut: ()
     when (tab) {
         Tab.Tonight -> HomeScreen(tv, onOpen)
         Tab.Browse -> Later(tv, "Browse", "Your Index folders, search and sort come in stage 4.")
-        Tab.Queue -> Later(tv, "My queue", "Basket → Waiting → Ready → Next watch → Continue comes in stage 3.")
+        Tab.Queue -> QueueScreen(tv, onOpen)
         Tab.Calendar -> Later(tv, "Calendar", "Episodes and films coming up come in stage 4.")
         Tab.Settings -> SettingsScreen(tv, onSignOut)
     }
