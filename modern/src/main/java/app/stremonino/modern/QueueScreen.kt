@@ -67,6 +67,9 @@ import app.stremiolite.Meta
 import app.stremiolite.MetaParse
 import app.stremiolite.TitleDetails
 import app.stremiolite.Marks
+import app.stremiolite.NextStatus
+import app.stremiolite.WatchStats
+import androidx.compose.material.icons.outlined.BarChart
 import app.stremiolite.WatchState
 import app.stremiolite.NextWatch
 import app.stremiolite.Queue
@@ -195,6 +198,33 @@ object QueueNav {
     var folder by mutableStateOf<WFolder?>(null)
     var picked by mutableStateOf<Queue.Item?>(null)
     var note by mutableStateOf("")
+    /** Goes up as Next watch's titles are checked, so the list redraws with their status. */
+    var checked by mutableStateOf(0)
+}
+
+/**
+ * Next watch's status for a title, as Classic's: ready, coming soon (with the date), or waiting
+ * for streams; Waiting's own word comes first. An episode lined up is a new episode, ready.
+ */
+private fun nextStatus(id: String, waits: Map<String, Pair<Boolean, Long>>): NextStatus.Status? =
+    if (':' in id) NextStatus.Status(NextStatus.Group.READY, "new episode") else NextStatus.effective(id) { waits[it] }
+
+private fun waits(): Map<String, Pair<Boolean, Long>> =
+    WaitingList.parse(AccountLibrary.raw(WaitingList.ID)).associate { it.id to (it.better to it.ready) }
+
+/** Checks Next watch's films one at a time while the list is open (as Classic does). */
+private fun checkNext(stillOpen: () -> Boolean) {
+    val todo = NextStatus.missing(NextWatch.parse(AccountLibrary.raw(NextWatch.ID)).filter { !it.isEpisode })
+    val tmdb = Shared.text("tmdbKey")
+    val region = Shared.text("watchRegion").ifEmpty { "GB" }
+    fun step(i: Int) {
+        if (i >= todo.size || !stillOpen()) return
+        ModernPlatform.async({ NextStatus.check(HomeModel.addonsNow(), todo[i], System.currentTimeMillis(), tmdb, region) }) { _ ->
+            QueueNav.checked++
+            step(i + 1)
+        }
+    }
+    step(0)
 }
 
 private val day = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK)
@@ -202,8 +232,12 @@ private val day = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK)
 /** Each Watching folder's titles, with Classic's detail for each. */
 private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
     val infos = AccountLibrary.infos().filter { it.type == "movie" || it.type == "series" }
+    val w = waits()
     return WFolder.entries.associateWith { f ->
         when {
+            f == WFolder.NEXT -> q.folders[Queue.Folder.NEXT].orEmpty().map { i ->
+                Queue.Item(i.id, i.type, i.name, i.year, nextStatus(i.id, w)?.detail ?: "checking…", i.titleId, i.show)
+            }
             f.queue != null -> q.folders[f.queue].orEmpty()
             f == WFolder.WATCHED -> infos.filter { it.filmWatched || (it.type == "series" && (it.timesWatched > 0 || it.watchedField.isNotEmpty())) }
                 .sortedByDescending { maxOf(it.lastWatched, it.updated) }
@@ -226,6 +260,14 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
     WFolder.CONTINUE, WFolder.READY -> if (items.isEmpty()) "nothing yet" else "${items.size}"
     WFolder.WATCHED -> if (items.isEmpty()) "" else "${items.size}"
     WFolder.WAITING -> if (items.isEmpty()) "empty" else items.size.let { n -> "$n film" + if (n == 1) "" else "s" }
+    WFolder.NEXT -> if (items.isEmpty()) "empty" else {
+        // As Classic: "2 ready · 1 on the way" once known.
+        val w = waits()
+        val ready = items.count { nextStatus(it.id, w)?.group == NextStatus.Group.READY }
+        val known = items.count { nextStatus(it.id, w) != null }
+        if (known < items.size && ready == 0) "${items.size}"
+        else listOfNotNull("$ready ready", (items.size - ready).takeIf { it > 0 }?.let { "$it on the way" }).joinToString(" · ")
+    }
     else -> if (items.isEmpty()) "empty" else "${items.size}"
 }
 
@@ -250,7 +292,8 @@ private fun markFor(f: WFolder, marks: Map<String, String>, i: Queue.Item): Stri
 fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val version = Library.version
     val q = remember(version) { MyQueue.lists() }
-    val all = remember(version) { contents(q) }
+    val checked = QueueNav.checked
+    val all = remember(version, checked) { contents(q) }
     val open = QueueNav.folder
     BackHandler(enabled = open != null) { QueueNav.folder = null; QueueNav.note = "" }
     val pad = if (tv) 40.dp else 20.dp
@@ -313,6 +356,24 @@ private fun SmallPoster(titleId: String, w: androidx.compose.ui.unit.Dp) {
 @Composable
 private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, String>, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
     var confirm by remember(f) { mutableStateOf(false) }
+    var query by remember(f) { mutableStateOf("") }
+    var stats by remember(f) { mutableStateOf(false) }
+    if (f == WFolder.NEXT) LaunchedEffect(f) { checkNext { QueueNav.folder == WFolder.NEXT } }
+    val w = remember(Library.version, QueueNav.checked) { waits() }
+    // Next watch, as Classic: what plays now first, then what's on its way (coming soon, waiting, still checking).
+    val groups: List<Pair<String, List<Queue.Item>>> = when (f) {
+        WFolder.NEXT -> {
+            val by = items.groupBy { nextStatus(it.id, w)?.group }
+            listOfNotNull(
+                by[NextStatus.Group.READY]?.let { "" to it },
+                by[NextStatus.Group.SOON]?.let { "Coming soon" to it.sortedBy { i -> nextStatus(i.id, w)?.key ?: Long.MAX_VALUE } },
+                by[NextStatus.Group.WAITING]?.let { "Waiting for streams" to it },
+                by[null]?.let { "Checking…" to it },
+            )
+        }
+        WFolder.WATCHED -> listOf("" to items.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) })
+        else -> listOf("" to items)
+    }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
@@ -332,12 +393,35 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     f.later.isNotEmpty() -> Text(f.later, fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
                     items.isEmpty() -> Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
                 }
+                if (f == WFolder.WATCHED) {
+                    // Classic's "Search my history" and "Your stats", at the top of Watched.
+                    androidx.compose.material3.OutlinedTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        label = { Text("Search my history") }, modifier = Modifier.fillMaxWidth(),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ink.text, unfocusedTextColor = Ink.text, focusedBorderColor = Ink.amber,
+                            unfocusedBorderColor = Ink.line, focusedLabelColor = Ink.amber, unfocusedLabelColor = Ink.dim, cursorColor = Ink.amber,
+                        ),
+                    )
+                    Button(if (stats) "Hide your stats" else "Your stats", Modifier.fillMaxWidth(), icon = Icons.Outlined.BarChart) { stats = !stats }
+                    if (stats) {
+                        val st = remember(Library.version) { WatchStats.compute(AccountLibrary.infos().filter { it.type != "other" }) }
+                        st.lines.forEach { (k, v) -> StatLine(k, v) }
+                        if (st.shows.isNotEmpty()) { Text("Most-watched shows", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.text); st.shows.forEach { StatLine(it.name, it.detail) } }
+                        if (st.films.isNotEmpty()) { Text("Films watched again", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.text); st.films.forEach { StatLine(it.name, it.detail) } }
+                    }
+                }
             }
         }
-        items(items, key = { it.id }) { i ->
+        groups.forEach { (heading, list) ->
+            if (heading.isNotEmpty()) item(key = "g$heading") {
+                Text(heading, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
+            }
+            items(list, key = { it.id }) { i ->
             // Straight to its page: everything you can do with it is there.
             ListRow(markFor(f, marks, i), i, tv) {
                 onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)))
+            }
             }
         }
         // Classic's "Clear …" at the end of the list, asked twice.
@@ -400,3 +484,11 @@ private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, click: () -> Unit)
     }
 }
 
+
+@Composable
+private fun StatLine(label: String, value: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, fontFamily = Body, fontSize = 13.sp, color = Ink.text)
+    }
+}
