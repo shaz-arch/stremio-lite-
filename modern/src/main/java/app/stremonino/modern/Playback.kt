@@ -147,8 +147,13 @@ object Playback {
 
     private fun summary(): String {
         val f = fetch ?: return ""
-        return if (!f.done) "Finding streams… ${f.found.size} so far"
-        else "${f.found.size} streams found" + (f.failsafeLine()?.let { " · fail-safe used" } ?: "")
+        if (!f.done) return "Finding streams… ${f.found.size} so far"
+        val best = Best.pick(f.found, minutes, prefer)
+        return when {
+            f.found.isEmpty() -> "No streams yet. Tell me when one is available, below."
+            best == null -> "${f.found.size} found, none Play best would pick (see Choose a stream)"
+            else -> "${f.found.size} streams found · Play best would play: ${best.summary}"
+        } + (f.failsafeLine()?.let { " · fail-safe used" } ?: "")
     }
 
     private fun next(w: Watch, startAt: Long) {
