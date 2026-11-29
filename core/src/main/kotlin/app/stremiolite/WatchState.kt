@@ -39,6 +39,13 @@ object WatchState {
         return item.offset
     }
 
+    /** Where to carry on a film from (ms), or 0: its record's stopped position, whatever video id it names. */
+    fun filmResumeAt(item: LibraryItems.Info?): Long {
+        if (item == null || item.upNext || item.offset < RESUME_FROM_MS) return 0
+        if (item.duration > 0 && LibraryItems.finished(item.offset, item.duration)) return 0
+        return item.offset
+    }
+
     /** How far through [videoId] you are (0..1), or null if not started. */
     fun progress(item: LibraryItems.Info?, videoId: String): Float? {
         val at = resumeAt(item, videoId)
@@ -59,7 +66,8 @@ object WatchState {
     /** What Play best should play for this title now. */
     fun target(f: Full, item: LibraryItems.Info?, today: String): Target {
         if (f.type == "movie" || f.videos.isEmpty()) {
-            val at = resumeAt(item, f.id)
+            // A film's record may not name a video (or names it differently): its stopped position is the film's.
+            val at = filmResumeAt(item)
             return when {
                 at > 0 -> Target(null, Kind.RESUME, at)
                 item?.filmWatched == true -> Target(null, Kind.WATCHED, 0)

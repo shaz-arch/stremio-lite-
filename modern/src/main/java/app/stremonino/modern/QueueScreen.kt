@@ -239,8 +239,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val q = remember(version) { MyQueue.lists() }
     val all = remember(version) { contents(q) }
     val open = QueueNav.folder
-    BackHandler(enabled = QueueNav.picked != null) { QueueNav.picked = null }
-    BackHandler(enabled = QueueNav.picked == null && open != null) { QueueNav.folder = null; QueueNav.note = "" }
+    BackHandler(enabled = open != null) { QueueNav.folder = null; QueueNav.note = "" }
     val pad = if (tv) 40.dp else 20.dp
     Box(Modifier.fillMaxSize()) {
         if (open == null) {
@@ -255,9 +254,8 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 }
             }
         } else {
-            FolderList(open, all[open].orEmpty(), q.marks, tv, pad)
+            FolderList(open, all[open].orEmpty(), q.marks, tv, pad, onOpen)
         }
-        QueueNav.picked?.let { item -> TitleOptions(open ?: WFolder.BASKET, item, tv, onOpen) }
     }
 }
 
@@ -299,7 +297,7 @@ private fun SmallPoster(titleId: String, w: androidx.compose.ui.unit.Dp) {
 
 /** A folder as Classic's list: each title with its mark and details, and a small poster beside it. */
 @Composable
-private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, String>, tv: Boolean, pad: androidx.compose.ui.unit.Dp) {
+private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, String>, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
     var confirm by remember(f) { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -323,7 +321,10 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             }
         }
         items(items, key = { it.id }) { i ->
-            ListRow(markFor(f, marks, i), i, tv) { QueueNav.picked = i }
+            // Straight to its page: everything you can do with it is there.
+            ListRow(markFor(f, marks, i), i, tv) {
+                onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)))
+            }
         }
         // Classic's "Clear …" at the end of the list, asked twice.
         val clear = when (f) {
@@ -382,57 +383,3 @@ private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, click: () -> Unit)
     }
 }
 
-/** A title's options in its folder: Open, then its Remove (and Classic's moves where it has them). */
-@Composable
-private fun TitleOptions(f: WFolder, i: Queue.Item, tv: Boolean, onOpen: (Meta) -> Unit) {
-    val close = { QueueNav.picked = null }
-    fun done(note: String) { QueueNav.note = note; QueueNav.picked = null }
-    fun open() { QueueNav.picked = null; onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId))) }
-    val film = i.type == "movie"
-    val choices = buildList<Pair<String, () -> Unit>> {
-        add("Open" to { open() })
-        when (f) {
-            WFolder.CONTINUE -> add("Remove from Continue watching" to { MyQueue.removeFromContinue(i.id); done("Removed from Continue watching") })
-            WFolder.NEXT -> add("Remove from Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year, i.show); done("Removed from Next watch") })
-            WFolder.READY -> {
-                add("Move to Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year); done("Moved to Next watch") })
-                add("Remove from Ready (dismiss)" to { MyQueue.dismiss(i.id); done("Dismissed") })
-            }
-            WFolder.WAITING -> add("Remove from Waiting" to { MyQueue.dismiss(i.id); done("Removed from Waiting") })
-            WFolder.WATCHED -> add("Remove from watched" to { QueueNav.picked = null; QueueNav.note = "Removing…"; MyQueue.removeWatched(i) { QueueNav.note = it } })
-            WFolder.FAVOURITES -> add("Remove from Favourites" to { MyQueue.removeFavourite(i.id, i.type, i.name); done("Removed from Favourites") })
-            WFolder.BASKET -> {
-                add("Move to Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year); done("Moved to Next watch") })
-                if (film) add("Wait for a stream" to { MyQueue.waitForStream(i.id, i.type, i.name, i.year); done("Waiting for a stream") })
-                add("Remove from the basket" to { MyQueue.dismiss(i.id); done("Removed from the basket") })
-            }
-            else -> {}
-        }
-        add("Close" to close)
-    }
-    val first = remember { FocusRequester() }
-    LaunchedEffect(i.id) { if (tv) runCatching { first.requestFocus() } }
-    // Tapping outside the panel closes it; taps inside stay in it.
-    Box(Modifier.fillMaxSize().background(Color(0xB3000000)).pointerInput(Unit) { detectTapGestures { close() } }) {
-        Column(
-            Modifier.align(if (tv) Alignment.CenterEnd else Alignment.BottomCenter)
-                .then(if (tv) Modifier.width(520.dp).fillMaxHeight() else Modifier.fillMaxWidth())
-                .clip(if (tv) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .background(Color(0xFF15110B)).pointerInput(Unit) { detectTapGestures { } }
-                .navigationBarsPadding().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                SmallPoster(i.titleId, 64.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(i.name + if (i.year.isNotEmpty()) " (${i.year})" else "", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 19.sp,
-                        color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (i.line.isNotEmpty()) Text(i.line, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim, maxLines = 2)
-                }
-            }
-            choices.forEachIndexed { n, (label, act) ->
-                Button(label, Modifier.fillMaxWidth().then(if (n == 0) Modifier.focusRequester(first) else Modifier), primary = n == 0, click = act)
-            }
-        }
-    }
-}

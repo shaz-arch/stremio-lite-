@@ -55,7 +55,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
     val title = open
     if (title != null) {
         // A title on its own, so the remote can't wander onto the rows behind it.
-        TitleScreen(title, tv) { open = null }
+        TitleScreen(title, tv, close = { open = null }, openTitle = { open = it })
         return
     }
     if (tv) {
