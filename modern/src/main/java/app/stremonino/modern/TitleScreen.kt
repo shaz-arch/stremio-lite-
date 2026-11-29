@@ -235,10 +235,11 @@ private fun Heads(
         Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item), Modifier.fillMaxWidth().focusRequester(play), primary = true, icon = Icons.Outlined.PlayArrow) {
             if (f != null) onPlay()
         }
-        if (target?.kind == WatchState.Kind.RESUME) Button("Play best from the start", Modifier.fillMaxWidth(), icon = Icons.Outlined.Replay, click = onFromStart)
+        // The other ways to play, as tiles like the rest of the page.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button("Choose a stream", Modifier.weight(1f), icon = Icons.AutoMirrored.Outlined.List, click = onStreams)
-            Button("Check streams", Modifier.weight(1f), icon = Icons.Outlined.FactCheck, click = onCheck)
+            if (target?.kind == WatchState.Kind.RESUME) Tile("From start", Icons.Outlined.Replay, false, Modifier.weight(1f), click = onFromStart)
+            Tile("Choose stream", Icons.AutoMirrored.Outlined.List, false, Modifier.weight(1f), click = onStreams)
+            Tile("Check streams", Icons.Outlined.FactCheck, false, Modifier.weight(1f), click = onCheck)
         }
         // What's happening with this title (finding, playing, "Watched ✓"), even once Play best has moved on to the next episode.
         val mine = Playback.titleId == m.id && Playback.status.isNotEmpty()
@@ -456,14 +457,14 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
     val watchedFilm = type == "movie" && item?.filmWatched == true && !unwatched
     val going = item?.continuing == true && item.offset > 1
     if (watchedFilm || going) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (watchedFilm) Button(if (confirmUnwatch) "Yes, remove" else "Remove from watched", Modifier.weight(1f), primary = confirmUnwatch, icon = Icons.Outlined.VisibilityOff) {
-            if (!confirmUnwatch) { confirmUnwatch = true; note = "Remove ${name} from watched? Press again to confirm." }
+        if (watchedFilm) Tile(if (confirmUnwatch) "Yes, remove" else "Not watched", Icons.Outlined.VisibilityOff, confirmUnwatch, Modifier.weight(1f)) {
+            if (!confirmUnwatch) { confirmUnwatch = true; note = "Take ${name} off watched? Press again to confirm." }
             else {
                 confirmUnwatch = false; unwatched = true
                 MyQueue.removeWatched(Queue.Item(id, type, name, year, "", id)) { note = it }
             }
         }
-        if (going) Button("Remove from Continue watching", Modifier.weight(1f), icon = Icons.Outlined.RemoveCircleOutline) {
+        if (going) Tile("Off Continue", Icons.Outlined.RemoveCircleOutline, false, Modifier.weight(1f)) {
             MyQueue.removeFromContinue(id); note = "Removed from Continue watching"
         }
     }
@@ -513,8 +514,8 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
     if (f.cast.isNotEmpty()) InfoLine("Cast", f.cast.take(4).joinToString(", "))
     DetailExtras.facts(f, DetailExtras.today()).filter { it.first != "Age rating" }.forEach { (k, v) -> InfoLine(k, v) }
     if (f.imdbUrl.isNotBlank() || f.trailerUrl.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (f.imdbUrl.isNotBlank()) Button("IMDb page", Modifier.weight(1f), icon = Icons.AutoMirrored.Outlined.OpenInNew) { browse(f.imdbUrl) }
-        if (f.trailerUrl.isNotBlank()) Button("Trailer", Modifier.weight(1f), icon = Icons.Outlined.Movie) { browse(f.trailerUrl) }
+        if (f.imdbUrl.isNotBlank()) Tile("IMDb page", Icons.AutoMirrored.Outlined.OpenInNew, false, Modifier.weight(1f)) { browse(f.imdbUrl) }
+        if (f.trailerUrl.isNotBlank()) Tile("Trailer", Icons.Outlined.Movie, false, Modifier.weight(1f)) { browse(f.trailerUrl) }
     }
 
     if (f.type == "movie" || f.type == "series") {

@@ -246,7 +246,7 @@ object History {
     /** Where to start this film or episode, or 0 to start from the beginning. */
     fun resumeAt(c: Context, videoId: String): Long {
         val p = progress(c, videoId) ?: return 0
-        return if (!p.done && p.position > 60_000) p.position else 0
+        return if (!p.done && p.position > WatchState.RESUME_FROM_MS) p.position else 0
     }
 
     fun item(c: Context, id: String): Item? {
