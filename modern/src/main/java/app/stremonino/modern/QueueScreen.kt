@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -51,6 +52,10 @@ import app.stremiolite.Following
 import app.stremiolite.Sync
 import app.stremiolite.Http
 import app.stremiolite.Meta
+import app.stremiolite.MetaParse
+import app.stremiolite.TitleDetails
+import app.stremiolite.Marks
+import app.stremiolite.WatchState
 import app.stremiolite.NextWatch
 import app.stremiolite.Queue
 import app.stremiolite.WaitingList
@@ -94,6 +99,30 @@ object MyQueue {
     fun toggleFavourite(id: String, type: String, name: String) =
         AccountLibrary.setInLibrary(Account.authKey, listOf(AccountLibrary.Title(id, type, name)), !isFavourite(id))
 
+    /**
+     * Off the watched list: a film's watched mark, or a show's last-watched episode (its episode
+     * list is fetched first, to find that episode's mark), as Classic does.
+     */
+    fun removeWatched(i: Queue.Item, done: (String) -> Unit) {
+        if (i.type == "movie") {
+            AccountLibrary.unwatch(Account.authKey, i.id, i.type, i.id, emptyList())
+            done("Removed from watched")
+            return
+        }
+        val last = Library.info(i.id)?.videoId ?: i.id
+        ModernPlatform.async({ TitleDetails.load(HomeModel.addonsNow(), null, "series", i.id) }) { r ->
+            r.onSuccess { show ->
+                AccountLibrary.unwatch(Account.authKey, i.id, i.type, last, MetaParse.stremioOrder(show))
+                done("Removed from watched")
+            }.onFailure { done("Couldn't remove: " + Http.describe(it)) }
+        }
+    }
+
+    fun clearContinue(ids: List<String>) = AccountLibrary.removeFromContinue(Account.authKey, ids)
+    fun clearFavourites(items: List<Queue.Item>) =
+        AccountLibrary.setInLibrary(Account.authKey, items.map { AccountLibrary.Title(it.id, it.type, it.name) }, false)
+    fun clearBasket() = put(Basket.record(AccountLibrary.raw(Basket.ID), emptyList()))
+
     /** Off Continue watching (the account's record stays, with its watched marks). */
     fun removeFromContinue(id: String) = AccountLibrary.removeFromContinue(Account.authKey, listOf(id))
 
@@ -136,52 +165,82 @@ object MyQueue {
 }
 
 /** Watching's folders, in Classic's order. [queue]: the queue folder it shows (each title in one of those only). */
-enum class WFolder(val title: String, val about: String, val queue: Queue.Folder? = null, val later: String = "") {
-    SEARCH("Search", "find a film or show", later = "Search comes next, as its own step."),
-    CONTINUE("Continue watching", "stopped part-way", Queue.Folder.CONTINUE),
-    NEXT("Next watch", "lined up to watch", Queue.Folder.NEXT),
-    READY("Ready", "a stream turned up", Queue.Folder.READY),
-    WAITING("Waiting", "for a stream or a better version", Queue.Folder.WAITING),
-    CALENDAR("Calendar", "what's coming out", later = "The Calendar (and following shows) comes as its own step."),
-    WATCHED("Watched", "films and shows you've finished"),
-    FAVOURITES("Favourites", "saved to your library"),
-    BASKET("Basket", "put aside to decide on", Queue.Folder.BASKET),
+enum class WFolder(val title: String, val queue: Queue.Folder? = null, val later: String = "") {
+    SEARCH("Search", later = "Search comes next, as its own step."),
+    CONTINUE("Continue watching", Queue.Folder.CONTINUE),
+    NEXT("Next watch", Queue.Folder.NEXT),
+    READY("Ready", Queue.Folder.READY),
+    WAITING("Waiting", Queue.Folder.WAITING),
+    CALENDAR("Calendar", later = "The Calendar (and following shows) comes as its own step."),
+    WATCHED("Watched"),
+    FAVOURITES("Favourites"),
+    BASKET("Basket", Queue.Folder.BASKET),
 }
 
 /** Which Watching folder is open, and which title in it is picked (kept while a title's page is open on top). */
 object QueueNav {
     var folder by mutableStateOf<WFolder?>(null)
     var picked by mutableStateOf<Queue.Item?>(null)
+    var note by mutableStateOf("")
 }
 
-/** Each Watching folder's titles. */
+private val day = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK)
+
+/** Each Watching folder's titles, with Classic's detail for each. */
 private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
     val infos = AccountLibrary.infos().filter { it.type == "movie" || it.type == "series" }
     return WFolder.entries.associateWith { f ->
         when {
             f.queue != null -> q.folders[f.queue].orEmpty()
-            f == WFolder.WATCHED -> infos.filter { it.filmWatched || (it.type == "series" && it.timesWatched > 0) }
+            f == WFolder.WATCHED -> infos.filter { it.filmWatched || (it.type == "series" && (it.timesWatched > 0 || it.watchedField.isNotEmpty())) }
                 .sortedByDescending { maxOf(it.lastWatched, it.updated) }
-                .map { Queue.Item(it.id, it.type, it.name, "", if (it.type == "movie") "watched" else "show watched", it.id) }
+                .map { i ->
+                    val ep = if (i.type == "series") WatchState.label(i.videoId) else ""
+                    val at = maxOf(i.lastWatched, i.updated)
+                    Queue.Item(i.id, i.type, i.name, "", listOf(ep, if (at > 0) day.format(java.util.Date(at)) else "").filter { it.isNotEmpty() }.joinToString("   "), i.id)
+                }
             f == WFolder.FAVOURITES -> infos.filter { it.inLibrary }.sortedByDescending { maxOf(it.added, it.updated) }
-                .map { Queue.Item(it.id, it.type, it.name, "", if (it.type == "movie") "film" else "show", it.id) }
+                .map { Queue.Item(it.id, it.type, it.name, "", if (it.type == "movie") "Film" else "Show", it.id) }
             else -> emptyList()
         }
     }
 }
 
+/** The folder's status, as Classic shows it under each Watching line. */
+private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
+    WFolder.SEARCH -> "find a film or show"
+    WFolder.CALENDAR -> "coming as its own step"
+    WFolder.CONTINUE, WFolder.READY -> if (items.isEmpty()) "nothing yet" else "${items.size}"
+    WFolder.WATCHED -> if (items.isEmpty()) "" else "${items.size}"
+    WFolder.WAITING -> if (items.isEmpty()) "empty" else items.size.let { n -> "$n film" + if (n == 1) "" else "s" }
+    else -> if (items.isEmpty()) "empty" else "${items.size}"
+}
+
+/** The mark in front of a title in a list, as Classic's (● watched, ◐ watching, ♡ favourite, □ basket…). */
+private fun markFor(f: WFolder, marks: Map<String, String>, i: Queue.Item): String = when (f) {
+    WFolder.FAVOURITES -> marks[i.titleId] ?: Marks.FAVOURITE
+    WFolder.WATCHED -> Marks.WATCHED
+    WFolder.BASKET -> Marks.BASKET
+    WFolder.WAITING -> Marks.WAITING
+    WFolder.READY -> Marks.READY
+    WFolder.NEXT -> Marks.NEXT
+    WFolder.CONTINUE -> Marks.CONTINUE
+    else -> marks[i.titleId] ?: ""
+}
+
 /**
  * Watching: Classic's Watching section as folders (Search, Continue watching, Next watch, Ready,
- * Waiting, Calendar, Watched, Favourites, Basket). Open one for its titles as posters; pick a title
- * for what you can do with it there.
+ * Waiting, Calendar, Watched, Favourites, Basket), each with its status and a few posters. A folder
+ * opens as Classic's list (with posters); picking a title gives Open and its Remove.
  */
 @Composable
 fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val version = Library.version
-    val all = remember(version) { contents(MyQueue.lists()) }
+    val q = remember(version) { MyQueue.lists() }
+    val all = remember(version) { contents(q) }
     val open = QueueNav.folder
     BackHandler(enabled = QueueNav.picked != null) { QueueNav.picked = null }
-    BackHandler(enabled = QueueNav.picked == null && open != null) { QueueNav.folder = null }
+    BackHandler(enabled = QueueNav.picked == null && open != null) { QueueNav.folder = null; QueueNav.note = "" }
     val pad = if (tv) 40.dp else 20.dp
     Box(Modifier.fillMaxSize()) {
         if (open == null) {
@@ -196,7 +255,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 }
             }
         } else {
-            FolderView(open, all[open].orEmpty(), tv, pad)
+            FolderList(open, all[open].orEmpty(), q.marks, tv, pad)
         }
         QueueNav.picked?.let { item -> TitleOptions(open ?: WFolder.BASKET, item, tv, onOpen) }
     }
@@ -217,14 +276,10 @@ private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(f.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 20.sp else 17.sp, color = if (lit) Ink.amber else Ink.text)
-                Text(f.about, fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+                val st = status(f, items)
+                if (st.isNotEmpty()) Text(st, fontFamily = Mono, fontSize = 13.sp, color = if (lit) Ink.amber else Ink.dim)
             }
-            val detail = when {
-                f.later.isNotEmpty() -> "next  ►"
-                items.isEmpty() -> "empty"
-                else -> "${items.size}  ►"
-            }
-            Text(detail, fontFamily = Mono, fontSize = 13.sp, color = if (lit) Ink.amber else Ink.dim)
+            Text("►", fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
         }
         if (items.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -242,63 +297,115 @@ private fun SmallPoster(titleId: String, w: androidx.compose.ui.unit.Dp) {
     }
 }
 
-/** A folder's titles as a poster grid; pick one for its options. */
+/** A folder as Classic's list: each title with its mark and details, and a small poster beside it. */
 @Composable
-private fun FolderView(f: WFolder, items: List<Queue.Item>, tv: Boolean, pad: androidx.compose.ui.unit.Dp) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(if (tv) 150.dp else 104.dp),
-        modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, String>, tv: Boolean, pad: androidx.compose.ui.unit.Dp) {
+    var confirm by remember(f) { mutableStateOf(false) }
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
+        item(key = "head") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button("◄ Watching") { QueueNav.folder = null }
+                Button("◄ Watching") { QueueNav.folder = null; QueueNav.note = "" }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Heading(f.title, tv)
-                        Text(f.about, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
-                    }
+                    Heading(f.title, tv)
+                    Spacer(Modifier.weight(1f))
                     if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
                 }
                 if (f == WFolder.WAITING && MyQueue.checkNote.isNotEmpty()) Text(MyQueue.checkNote, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+                if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
                 when {
                     f.later.isNotEmpty() -> Text(f.later, fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
-                    items.isEmpty() -> Text("Nothing here.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                    items.isEmpty() -> Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
                 }
             }
         }
         items(items, key = { it.id }) { i ->
-            Poster(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)), tv, caption = i.line) {
-                QueueNav.picked = i
+            ListRow(markFor(f, marks, i), i, tv) { QueueNav.picked = i }
+        }
+        // Classic's "Clear …" at the end of the list, asked twice.
+        val clear = when (f) {
+            WFolder.CONTINUE -> "Clear Continue watching"
+            WFolder.FAVOURITES -> "Clear Favourites"
+            WFolder.BASKET -> "Clear the basket"
+            else -> null
+        }
+        if (clear != null && items.isNotEmpty()) item(key = "clear") {
+            Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(if (confirm) "Yes, clear all ${items.size}" else clear, Modifier.fillMaxWidth(), primary = confirm) {
+                    if (!confirm) { confirm = true; return@Button }
+                    when (f) {
+                        WFolder.CONTINUE -> MyQueue.clearContinue(items.map { it.id })
+                        WFolder.FAVOURITES -> MyQueue.clearFavourites(items)
+                        WFolder.BASKET -> MyQueue.clearBasket()
+                        else -> {}
+                    }
+                    confirm = false
+                    QueueNav.note = "Cleared"
+                }
+                if (confirm) Text(
+                    when (f) {
+                        WFolder.CONTINUE -> "Removes all ${items.size} from Continue watching on every device. Watched marks stay."
+                        WFolder.FAVOURITES -> "Removes all ${items.size} from your Favourites on every device. History and watched marks stay."
+                        else -> "Takes all ${items.size} out, on every device. Whatever you chose for them (Next watch, Waiting) stays."
+                    }, fontFamily = Body, fontSize = 12.sp, color = Ink.dim,
+                )
             }
         }
     }
 }
 
-/** What you can do with a title in its folder, as a panel over the folder. */
+@Composable
+private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, click: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(if (focused) Ink.raised else Color.Transparent)
+            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = click).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SmallPoster(i.titleId, if (tv) 44.dp else 38.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (mark.isNotEmpty()) Text(mark, fontFamily = Mono, fontSize = if (tv) 16.sp else 14.sp, color = Ink.amber)
+                Text(i.name + if (i.year.isNotEmpty()) " (${i.year})" else "", fontFamily = Body, fontWeight = FontWeight.SemiBold,
+                    fontSize = if (tv) 17.sp else 15.sp, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (i.line.isNotEmpty()) Text(i.line, fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Text("►", fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
+    }
+}
+
+/** A title's options in its folder: Open, then its Remove (and Classic's moves where it has them). */
 @Composable
 private fun TitleOptions(f: WFolder, i: Queue.Item, tv: Boolean, onOpen: (Meta) -> Unit) {
     val close = { QueueNav.picked = null }
+    fun done(note: String) { QueueNav.note = note; QueueNav.picked = null }
     fun open() { QueueNav.picked = null; onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId))) }
     val film = i.type == "movie"
     val choices = buildList<Pair<String, () -> Unit>> {
-        add((when (f) { WFolder.CONTINUE -> "► Carry on"; WFolder.NEXT, WFolder.READY -> "► Play"; else -> "Open its page" }) to { open() })
+        add("Open" to { open() })
         when (f) {
+            WFolder.CONTINUE -> add("Remove from Continue watching" to { MyQueue.removeFromContinue(i.id); done("Removed from Continue watching") })
+            WFolder.NEXT -> add("Remove from Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year, i.show); done("Removed from Next watch") })
             WFolder.READY -> {
-                add("► Move to Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year); close() })
-                add("Dismiss (out of the queue)" to { MyQueue.dismiss(i.id); close() })
+                add("Move to Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year); done("Moved to Next watch") })
+                add("Remove from Ready (dismiss)" to { MyQueue.dismiss(i.id); done("Dismissed") })
             }
-            WFolder.NEXT -> add("Take out of Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year, i.show); close() })
-            WFolder.CONTINUE -> add("Remove from Continue watching" to { MyQueue.removeFromContinue(i.id); close() })
-            WFolder.WAITING -> add("Stop waiting (out of the queue)" to { MyQueue.dismiss(i.id); close() })
+            WFolder.WAITING -> add("Remove from Waiting" to { MyQueue.dismiss(i.id); done("Removed from Waiting") })
+            WFolder.WATCHED -> add("Remove from watched" to { QueueNav.picked = null; QueueNav.note = "Removing…"; MyQueue.removeWatched(i) { QueueNav.note = it } })
+            WFolder.FAVOURITES -> add("Remove from Favourites" to { MyQueue.removeFavourite(i.id, i.type, i.name); done("Removed from Favourites") })
             WFolder.BASKET -> {
-                add("► Move to Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year); close() })
-                if (film) add("◷ Wait for a stream" to { MyQueue.waitForStream(i.id, i.type, i.name, i.year); close() })
-                add("Take out of the basket" to { MyQueue.dismiss(i.id); close() })
+                add("Move to Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year); done("Moved to Next watch") })
+                if (film) add("Wait for a stream" to { MyQueue.waitForStream(i.id, i.type, i.name, i.year); done("Waiting for a stream") })
+                add("Remove from the basket" to { MyQueue.dismiss(i.id); done("Removed from the basket") })
             }
-            WFolder.FAVOURITES -> add("Remove from Favourites" to { MyQueue.removeFavourite(i.id, i.type, i.name); close() })
             else -> {}
         }
         add("Close" to close)
@@ -320,7 +427,7 @@ private fun TitleOptions(f: WFolder, i: Queue.Item, tv: Boolean, onOpen: (Meta) 
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(i.name + if (i.year.isNotEmpty()) " (${i.year})" else "", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 19.sp,
                         color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(f.title + "  ·  " + i.line, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim, maxLines = 2)
+                    if (i.line.isNotEmpty()) Text(i.line, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim, maxLines = 2)
                 }
             }
             choices.forEachIndexed { n, (label, act) ->
