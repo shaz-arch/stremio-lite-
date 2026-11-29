@@ -90,10 +90,11 @@ object Playback {
     }
 
     /** The streams for [w] (fetching them if they aren't here yet), without playing. */
-    fun look(w: Watch) {
-        if (videoId == w.videoId && fetch != null) return
+    fun look(w: Watch, fresh: Boolean = false) {
+        if (!fresh && videoId == w.videoId && fetch != null) { status = summary(); return }
         begin(w)
-        status = "Finding streams…"
+        titleId = w.id
+        status = "Checking streams…"
         fetch?.listen { if (videoId == w.videoId) status = summary() }
     }
 

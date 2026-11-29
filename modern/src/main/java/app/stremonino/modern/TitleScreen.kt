@@ -71,6 +71,9 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ShoppingBasket
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FactCheck
@@ -145,7 +148,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 onPlay = { targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) } },
                 onFromStart = { targetWatch?.let { Playback.playBest(it, 0) } },
                 onStreams = { targetWatch?.let { Playback.look(it); panel = true } },
-                onCheck = { targetWatch?.let { Playback.look(it) } },
+                onCheck = { targetWatch?.let { Playback.look(it, fresh = true) } },
                 close = close)
         }
         val details: @Composable () -> Unit = { if (f != null) DetailsSection(f, item, tv, openTitle) }
@@ -225,12 +228,6 @@ private fun Heads(
     target?.let { t -> Badge(if (picked) "PICKED" + (t.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, t)) }
     Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 50.sp else 32.sp,
         lineHeight = if (tv) 54.sp else 36.sp, color = Ink.text)
-    val facts = listOf(
-        f?.year ?: m.year, f?.runtime ?: m.runtime, f?.certification ?: "",
-        (f?.rating ?: m.rating).takeIf { it.isNotEmpty() }?.let { "IMDb $it" } ?: "",
-        (f?.genres ?: m.genres).take(3).joinToString(", "), f?.statusText ?: "",
-    ).filter { it.isNotBlank() }.joinToString("  ·  ")
-    if (facts.isNotEmpty()) Text(facts, fontFamily = Body, fontSize = if (tv) 16.sp else 13.sp, color = Ink.dim)
     if (error.isNotEmpty()) Text(error, fontFamily = Body, fontSize = 14.sp, color = Ink.amber)
 
     // Playing (Classic's first lines): Resume / Play best, from the start, Choose a stream, Check streams.
@@ -429,27 +426,30 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
     // A confirmed "Remove from watched" hides the button straight away.
     var unwatched by remember(id) { mutableStateOf(false) }
     var confirmUnwatch by remember(id) { mutableStateOf(false) }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Button("Basket", Modifier.weight(1f), icon = if (basket) Icons.Outlined.Check else Icons.Outlined.Add) {
+    // Your lists as icon tiles: amber with a tick once it's on that list.
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Tile("Basket", Icons.Outlined.ShoppingBasket, basket, Modifier.weight(1f)) {
             MyQueue.toggleBasket(id, type, name, year); note = if (basket) "Removed from basket" else "Added to basket"
         }
-        Button("Favourites", Modifier.weight(1.25f), icon = if (fav) Icons.Outlined.Check else Icons.Outlined.Add) {
+        Tile("Favourites", Icons.Outlined.FavoriteBorder, fav, Modifier.weight(1f)) {
             MyQueue.toggleFavourite(id, type, name); note = if (fav) "Removed from Favourites" else "Added to Favourites"
         }
-        Button("Next watch", Modifier.weight(1.25f), icon = if (next) Icons.Outlined.Check else Icons.Outlined.Add) {
+        Tile("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, next, Modifier.weight(1f)) {
             MyQueue.toggleNext(id, type, name, year); note = if (next) "Removed from Next watch" else "Added to Next watch"
         }
     }
     if (type == "movie") {
         val waiting = wait != null && !wait.better
         val better = wait != null && wait.better
-        Button(if (waiting) "Waiting for a stream (stop)" else "Wait for a stream", Modifier.fillMaxWidth(), icon = if (waiting) Icons.Outlined.Check else Icons.Outlined.Schedule) {
-            if (waiting) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
-            else { MyQueue.waitForStream(id, type, name, year); note = "Added to Waiting: it moves to Ready when a stream turns up" }
-        }
-        Button(if (better) "Waiting for a better stream (stop)" else "Wait for a better stream", Modifier.fillMaxWidth(), icon = if (better) Icons.Outlined.Check else Icons.Outlined.HighQuality) {
-            if (better) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
-            else { note = "Checking what's there now…"; MyQueue.waitForBetter(id, type, name, year) { note = if (it.startsWith("Waiting")) "Added to Waiting: it moves to Ready when a better stream turns up" else it } }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Tile("Wait: stream", Icons.Outlined.Schedule, waiting, Modifier.weight(1f)) {
+                if (waiting) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
+                else { MyQueue.waitForStream(id, type, name, year); note = "Added to Waiting: it moves to Ready when a stream turns up" }
+            }
+            Tile("Wait: better", Icons.Outlined.HighQuality, better, Modifier.weight(1f)) {
+                if (better) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
+                else { note = "Checking what's there now…"; MyQueue.waitForBetter(id, type, name, year) { note = if (it.startsWith("Waiting")) "Added to Waiting: it moves to Ready when a better stream turns up" else it } }
+            }
         }
         wait?.let { Text(Queue.waitingLine(it).substringAfter(' '), fontFamily = Mono, fontSize = 11.sp, color = Ink.dim) }
     }
@@ -569,5 +569,31 @@ private fun InfoLine(label: String, value: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.width(110.dp))
         Text(value, fontFamily = Body, fontSize = 13.sp, color = Ink.text, modifier = Modifier.weight(1f))
+    }
+}
+
+/** An icon above a short word; filled amber with a tick once it's on (on a list, waiting). */
+@Composable
+private fun Tile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, modifier: Modifier, click: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    val color = if (on) Ink.onAmber else Ink.text
+    Column(
+        modifier.heightIn(min = 64.dp).clip(shape)
+            .background(if (on) Ink.amber else if (focused) Ink.raised else Color.Transparent)
+            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (on) Ink.amber else Ink.line, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = click)
+            .padding(horizontal = 6.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+    ) {
+        Box {
+            Glyph(icon, color, 22.dp)
+            if (on) Box(Modifier.align(Alignment.TopEnd).padding(start = 18.dp).clip(RoundedCornerShape(8.dp)).background(Ink.onAmber)) {
+                Glyph(Icons.Outlined.Check, Ink.amber, 11.dp)
+            }
+        }
+        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
