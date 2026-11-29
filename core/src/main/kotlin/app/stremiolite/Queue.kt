@@ -21,12 +21,12 @@ object Queue {
         val continuing: List<LibraryItems.Info> = emptyList(),
     ) {
         /**
-         * The queue as folders: each title in one only, the furthest along it has got
-         * (Continue, then Next watch, Ready, Waiting, Basket).
+         * The queue as folders, by Classic's rules: each list holds what you put in it (a title can be
+         * in the basket and waiting at once; the basket keeps it until you take it out). Ready leaves
+         * out what's lined up in Next watch, and Waiting what's already turned up (it's in Ready).
          */
         val folders: Map<Folder, List<Item>> by lazy {
-            val seen = HashSet<String>()
-            fun <T> take(list: List<T>, key: (T) -> String, item: (T) -> Item) = list.filter { seen.add(key(it)) }.map(item)
+            fun <T> take(list: List<T>, key: (T) -> String, item: (T) -> Item) = list.distinctBy(key).map(item)
             val out = LinkedHashMap<Folder, List<Item>>()
             out[Folder.CONTINUE] = take(continuing, { it.id }) { Item(it.id, it.type, it.name, "", continueLine(it), it.id) }
             out[Folder.NEXT] = take(next, { if (it.isEpisode) it.show else it.id }) {
