@@ -56,12 +56,18 @@ object Library {
 
     fun info(id: String): LibraryItems.Info? = AccountLibrary.get(id)?.let { runCatching { LibraryItems.read(it) }.getOrNull() }
 
-    /** The poster saved on the title's record (Stremio keeps one), or "". */
-    fun poster(id: String): String = AccountLibrary.get(id)?.optString("poster")?.takeIf { it.startsWith("http") } ?: ""
+    /**
+     * The poster saved on the title's record (Stremio keeps one); when it has none, the poster
+     * Stremio's own picture service keeps for IMDb titles; else "".
+     */
+    fun poster(id: String): String =
+        AccountLibrary.get(id)?.optString("poster")?.takeIf { it.startsWith("http") }
+            ?: if (id.startsWith("tt")) "https://images.metahub.space/poster/medium/$id/img" else ""
 
-    /** Continue watching: titles stopped part-way or with a next episode, most recent first. */
+    /** Continue watching: films and shows stopped part-way or with a next episode, most recent first (not TV channels). */
     fun continuing(): List<LibraryItems.Info> =
-        AccountLibrary.infos().filter { it.continuing }.sortedByDescending { maxOf(it.lastWatched, it.updated) }
+        AccountLibrary.infos().filter { it.continuing && (it.type == "movie" || it.type == "series") }
+            .sortedByDescending { maxOf(it.lastWatched, it.updated) }
 
     fun forget() {
         AccountLibrary.clear()

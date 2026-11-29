@@ -321,7 +321,7 @@ private fun StreamPanel(w: Watch, startAt: Long, tv: Boolean, close: () -> Unit)
             val head = when {
                 f == null -> "Not looked yet."
                 !f.done -> "Finding… ${f.found.size} so far"
-                else -> "${f.found.size} found from ${f.addons.size} add-on${if (f.addons.size == 1) "" else "s"} in ${(System.currentTimeMillis() - f.started) / 1000} s"
+                else -> "${f.found.size} found from ${f.addons.size} add-on${if (f.addons.size == 1) "" else "s"} in ${Playback.seconds()} s"
             }
             Text(head, fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
             f?.failsafeLine()?.let { Text(it, fontFamily = Body, fontSize = 13.sp, color = Ink.amber) }

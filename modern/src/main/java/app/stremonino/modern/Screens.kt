@@ -73,7 +73,8 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         }
         if (going.isNotEmpty()) {
             item(key = "next") { NextUp(going.first(), tv, pad, onOpen) }
-            item(key = "continue") { ContinueRow(going, tv, pad, onOpen) }
+            // The rest of Continue (the first one is Tonight's lead, just above).
+            if (going.size > 1) item(key = "continue") { ContinueRow(going.drop(1), tv, pad, onOpen) }
         }
         items(HomeModel.rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad, onOpen) }
     }
