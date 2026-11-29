@@ -125,6 +125,14 @@ object LibraryItems {
         return item
     }
 
+    /** Every watched mark off a title: a film's count, or all of a show's episode marks. */
+    fun unwatchAll(item: JSONObject, now: Long = System.currentTimeMillis()): JSONObject {
+        val st = item.optJSONObject("state") ?: JSONObject().also { item.put("state", it) }
+        st.put("timesWatched", 0).put("flaggedWatched", 0).put("watched", "")
+        item.put("_mtime", Sync.iso(now))
+        return item
+    }
+
     /** Counts as finished near the end: the last 8%, or the last 2 minutes (Stremio uses 90%). */
     fun finished(pos: Long, dur: Long) = dur > 0 && (pos >= dur * 0.92 || dur - pos < 120_000)
 }
