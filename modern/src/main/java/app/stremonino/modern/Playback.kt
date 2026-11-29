@@ -128,7 +128,21 @@ object Playback {
         retry = null
         prefer = if (w.type == "series") StreamMemory.lastFor(w.id) else null
         minutes = Best.minutes(w.runtime) ?: if (w.type == "movie") 110.0 else 45.0
-        fetch = StreamFetch(w.type, w.videoId, HomeModel.addons).listen { answers++ }
+        doneAt = 0L
+        val f = StreamFetch(w.type, w.videoId, HomeModel.addons)
+        fetch = f.listen {
+            answers++
+            if (f.done && doneAt == 0L) doneAt = System.currentTimeMillis()
+        }
+    }
+
+    /** When every add-on had answered (0 = still finding). */
+    private var doneAt = 0L
+
+    /** How long finding the streams took, in seconds (so far, while still finding). */
+    fun seconds(): Long {
+        val f = fetch ?: return 0
+        return ((if (doneAt > 0) doneAt else System.currentTimeMillis()) - f.started) / 1000
     }
 
     private fun summary(): String {
