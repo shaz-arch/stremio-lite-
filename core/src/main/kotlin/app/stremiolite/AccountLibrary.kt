@@ -135,6 +135,11 @@ object AccountLibrary {
         put(authKey, LibraryItems.unwatch(item, videoId, if (type == "movie") emptyList() else videoIds))
     }
 
+    /** Clears every watched mark of [ids] (the Watched list emptied); where you stopped stays. */
+    fun unwatchAll(authKey: String?, ids: Collection<String>) {
+        put(authKey, ids.mapNotNull { id -> get(id)?.let { LibraryItems.unwatchAll(it) } })
+    }
+
     /** Clears the resume points of [ids] (off Continue watching); watched marks stay. */
     fun removeFromContinue(authKey: String?, ids: Collection<String>) {
         val now = Sync.iso(System.currentTimeMillis())

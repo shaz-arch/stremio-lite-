@@ -131,6 +131,7 @@ object MyQueue {
     }
 
     fun clearContinue(ids: List<String>) = AccountLibrary.removeFromContinue(Account.authKey, ids)
+    fun clearWatched(ids: List<String>) = AccountLibrary.unwatchAll(Account.authKey, ids)
     fun clearFavourites(items: List<Queue.Item>) =
         AccountLibrary.setInLibrary(Account.authKey, items.map { AccountLibrary.Title(it.id, it.type, it.name) }, false)
     fun clearBasket() = put(Basket.record(AccountLibrary.raw(Basket.ID), emptyList()))
@@ -342,6 +343,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
         // Classic's "Clear …" at the end of the list, asked twice.
         val clear = when (f) {
             WFolder.CONTINUE -> "Clear Continue watching"
+            WFolder.WATCHED -> "Clear watched"
             WFolder.FAVOURITES -> "Clear Favourites"
             WFolder.BASKET -> "Clear the basket"
             else -> null
@@ -352,6 +354,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     if (!confirm) { confirm = true; return@Button }
                     when (f) {
                         WFolder.CONTINUE -> MyQueue.clearContinue(items.map { it.id })
+                        WFolder.WATCHED -> MyQueue.clearWatched(items.map { it.id })
                         WFolder.FAVOURITES -> MyQueue.clearFavourites(items)
                         WFolder.BASKET -> MyQueue.clearBasket()
                         else -> {}
@@ -362,6 +365,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                 if (confirm) Text(
                     when (f) {
                         WFolder.CONTINUE -> "Removes all ${items.size} from Continue watching on every device. Watched marks stay."
+                        WFolder.WATCHED -> "Takes the watched marks off all ${items.size} (films, and every episode of the shows) on every device. Continue watching stays."
                         WFolder.FAVOURITES -> "Removes all ${items.size} from your Favourites on every device. History and watched marks stay."
                         else -> "Takes all ${items.size} out, on every device. Whatever you chose for them (Next watch, Waiting) stays."
                     }, fontFamily = Body, fontSize = 12.sp, color = Ink.dim,
