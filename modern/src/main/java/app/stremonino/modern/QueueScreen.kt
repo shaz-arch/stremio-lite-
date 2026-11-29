@@ -70,6 +70,8 @@ import app.stremiolite.Marks
 import app.stremiolite.NextStatus
 import app.stremiolite.WatchStats
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Refresh
 import app.stremiolite.WatchState
 import app.stremiolite.NextWatch
 import app.stremiolite.Queue
@@ -191,6 +193,7 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     WATCHED("Watched", Icons.Outlined.Visibility),
     FAVOURITES("Favourites", Icons.Outlined.FavoriteBorder),
     BASKET("Basket", Icons.Outlined.ShoppingBasket, Queue.Folder.BASKET),
+    FOR_YOU("For you", Icons.Outlined.AutoAwesome),
 }
 
 /** Which Watching folder is open, and which title in it is picked (kept while a title's page is open on top). */
@@ -235,6 +238,7 @@ private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
     val w = waits()
     return WFolder.entries.associateWith { f ->
         when {
+            f == WFolder.FOR_YOU -> ForYouModel.result?.top.orEmpty().map { ForYouModel.item(it) }
             f == WFolder.NEXT -> q.folders[Queue.Folder.NEXT].orEmpty().map { i ->
                 Queue.Item(i.id, i.type, i.name, i.year, nextStatus(i.id, w)?.detail ?: "checking…", i.titleId, i.show)
             }
@@ -260,6 +264,12 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
     WFolder.CONTINUE, WFolder.READY -> if (items.isEmpty()) "nothing yet" else "${items.size}"
     WFolder.WATCHED -> if (items.isEmpty()) "" else "${items.size}"
     WFolder.WAITING -> if (items.isEmpty()) "empty" else items.size.let { n -> "$n film" + if (n == 1) "" else "s" }
+    WFolder.FOR_YOU -> when {
+        !ForYouModel.hasKey() -> "needs a TMDB key (Settings)"
+        items.isEmpty() && ForYouModel.building -> "finding suggestions…"
+        items.isEmpty() -> "nothing yet"
+        else -> "${items.size} top picks"
+    }
     WFolder.NEXT -> if (items.isEmpty()) "empty" else {
         // As Classic: "2 ready · 1 on the way" once known.
         val w = waits()
@@ -293,7 +303,9 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val version = Library.version
     val q = remember(version) { MyQueue.lists() }
     val checked = QueueNav.checked
-    val all = remember(version, checked) { contents(q) }
+    val picks = ForYouModel.result
+    LaunchedEffect(version) { ForYouModel.refresh() }
+    val all = remember(version, checked, picks) { contents(q) }
     val open = QueueNav.folder
     BackHandler(enabled = open != null) { QueueNav.folder = null; QueueNav.note = "" }
     val pad = if (tv) 40.dp else 20.dp
@@ -371,6 +383,12 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                 by[null]?.let { "Checking…" to it },
             )
         }
+        // As Classic's For you rows: Top picks, Because you watched…, More like your favourites.
+        WFolder.FOR_YOU -> ForYouModel.result?.let { r ->
+            listOf("Top picks for you" to r.top.map { ForYouModel.item(it) }) +
+                r.because.map { (seed, l) -> "Because you watched ${seed.name}" to l.map { ForYouModel.item(it) } } +
+                listOf("More like your favourites" to r.favourites.map { ForYouModel.item(it) })
+        }.orEmpty().filter { it.second.isNotEmpty() }
         WFolder.WATCHED -> listOf("" to items.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) })
         else -> listOf("" to items)
     }
@@ -392,6 +410,13 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                 when {
                     f.later.isNotEmpty() -> Text(f.later, fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
                     items.isEmpty() -> Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                }
+                if (f == WFolder.FOR_YOU) {
+                    if (!ForYouModel.hasKey()) Text("For you needs a TMDB key: add it in Classic's Settings (it syncs here).", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                    else Button(if (ForYouModel.building) "Finding suggestions…" else "Refresh suggestions", Modifier.fillMaxWidth(), icon = Icons.Outlined.Refresh) {
+                        ForYouModel.refresh(force = true)
+                    }
+                    if (ForYouModel.note.isNotEmpty()) Text(ForYouModel.note, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
                 }
                 if (f == WFolder.WATCHED) {
                     // Classic's "Search my history" and "Your stats", at the top of Watched.
@@ -417,7 +442,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             if (heading.isNotEmpty()) item(key = "g$heading") {
                 Text(heading, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
             }
-            items(list, key = { it.id }) { i ->
+            items(list, key = { heading + "/" + it.id }) { i ->
             // Straight to its page: everything you can do with it is there.
             ListRow(markFor(f, marks, i), i, tv) {
                 onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)))

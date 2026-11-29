@@ -467,11 +467,11 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Tile("Wait: stream", Icons.Outlined.Schedule, waiting, Modifier.weight(1f)) {
                 if (waiting) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
-                else { MyQueue.waitForStream(id, type, name, year); note = "Added to Waiting: it moves to Ready when a stream turns up" }
+                else { MyQueue.waitForStream(id, type, name, year); (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }; note = "Added to Waiting: it moves to Ready when a stream turns up" }
             }
             Tile("Wait: better", Icons.Outlined.HighQuality, better, Modifier.weight(1f)) {
                 if (better) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
-                else { note = "Checking what's there now…"; MyQueue.waitForBetter(id, type, name, year) { note = if (it.startsWith("Waiting")) "Added to Waiting: it moves to Ready when a better stream turns up" else it } }
+                else { note = "Checking what's there now…"; (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }; MyQueue.waitForBetter(id, type, name, year) { note = if (it.startsWith("Waiting")) "Added to Waiting: it moves to Ready when a better stream turns up" else it } }
             }
         }
         wait?.let { Text(Queue.waitingLine(it).substringAfter(' '), fontFamily = Mono, fontSize = 12.sp, color = Ink.dim) }

@@ -19,6 +19,9 @@ import app.stremiolite.Sleep
 import app.stremiolite.Stream
 import app.stremiolite.StreamFetch
 import app.stremiolite.StreamMemory
+import app.stremiolite.SubtitleFetch
+import app.stremiolite.Languages
+import app.stremiolite.Sub
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -130,11 +133,24 @@ object Playback {
         prefer = if (w.type == "series") StreamMemory.lastFor(w.id) else null
         minutes = Best.minutes(w.runtime) ?: if (w.type == "movie") 110.0 else 45.0
         doneAt = 0L
+        // Subtitles in your language (Settings › Subtitles, from Classic), found while the streams are.
+        subs = if (language().codes.isEmpty()) null else SubtitleFetch.get(w.type, w.videoId, HomeModel.addons)
         val f = StreamFetch(w.type, w.videoId, HomeModel.addons)
         fetch = f.listen {
             answers++
             if (f.done && doneAt == 0L) doneAt = System.currentTimeMillis()
         }
+    }
+
+    private var subs: SubtitleFetch? = null
+
+    private fun language() = Languages.all.getOrElse(Shared.int("subLang", 1)) { Languages.all[1] }
+
+    /** The subtitle VLC gets: the first found in your language (as Classic). */
+    private fun subtitle(): Sub? {
+        val lang = language()
+        if (lang.codes.isEmpty()) return null
+        return subs?.found?.toList()?.firstOrNull { Languages.matches(it, lang) }
     }
 
     /** When every add-on had answered (0 = still finding). */
@@ -175,9 +191,10 @@ object Playback {
         start(s, w, startAt)
     }
 
-    private fun vlcIntent(url: String, title: String, startAt: Long, direct: Boolean) = Intent(Intent.ACTION_VIEW).apply {
+    private fun vlcIntent(url: String, title: String, startAt: Long, direct: Boolean, sub: Sub?) = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(Uri.parse(url), "video/*")
         putExtra("title", title)
+        if (sub != null) putExtra("subtitles_location", sub.url)
         // VLC reports where playback stopped when it's started for a result.
         putExtra("return_result", true)
         if (direct) setComponent(ComponentName(VLC, "org.videolan.vlc.gui.video.VideoPlayerActivity")) else setPackage(VLC)
@@ -187,7 +204,10 @@ object Playback {
     private fun start(s: Stream, w: Watch, startAt: Long) {
         prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
             .putLong("launched", System.currentTimeMillis()).apply()
-        val tries = listOf(vlcIntent(s.url, w.title, startAt, true), vlcIntent(s.url, w.title, startAt, false))
+        val sub = subtitle()
+        if (sub != null) status += " · ${Languages.name(sub.lang)} subtitles"
+        else if (language().codes.isNotEmpty() && subs?.done == true) status += " · no ${language().name} subtitles found"
+        val tries = listOf(vlcIntent(s.url, w.title, startAt, true, sub), vlcIntent(s.url, w.title, startAt, false, sub))
         for (i in tries) {
             try {
                 launcher.launch(i)

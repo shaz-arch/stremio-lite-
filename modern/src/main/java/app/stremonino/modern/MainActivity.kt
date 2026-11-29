@@ -3,6 +3,7 @@ package app.stremonino.modern
 import android.app.UiModeManager
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -22,6 +23,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         ModernPlatform.install(this)
+        // Waiting is checked in the background on a phone; a notification opens Ready.
+        WaitingCheck.schedule(this)
+        openFrom(intent)
         // VLC reports back here when it closes: where it got to, so the play is filed.
         Playback.launcher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> Playback.returned(r.data) }
         val tv = isTv()
@@ -53,5 +57,14 @@ class MainActivity : ComponentActivity() {
         val ui = getSystemService(UI_MODE_SERVICE) as? UiModeManager
         return ui?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
             packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openFrom(intent)
+    }
+
+    private fun openFrom(i: Intent?) {
+        if (i?.getBooleanExtra(WaitingCheck.OPEN_READY, false) == true) { QueueNav.folder = WFolder.READY; i.removeExtra(WaitingCheck.OPEN_READY) }
     }
 }

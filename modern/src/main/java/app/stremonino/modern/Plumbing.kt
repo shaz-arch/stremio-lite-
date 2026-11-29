@@ -46,6 +46,7 @@ object ModernPlatform {
         Shared.init(c)
         Library.init(c)
         Playback.init(c)
+        ForYouModel.init(c)
     }
 
     /** Runs [work] in the background, then [done] on the screen's thread. */
@@ -78,6 +79,7 @@ object Account {
         prefs.edit().clear().apply()
         Shared.forget()
         Library.forget()
+        ForYouModel.forget()
         if (key != null) ModernPlatform.async({ Stremio.logout(key) }) {}
     }
 }
@@ -100,6 +102,7 @@ object Shared {
     fun hiddenRows(): Set<String> = prefs.getStringSet("hiddenRows", emptySet()) ?: emptySet()
     /** A text setting from the account ("" if not set), e.g. "tmdbKey", "watchRegion". */
     fun text(key: String): String = runCatching { prefs.getString(key, null) }.getOrNull() ?: ""
+    fun int(key: String, default: Int): Int = runCatching { prefs.getInt(key, default) }.getOrNull() ?: default
     fun flag(key: String): Boolean = runCatching { prefs.getBoolean(key, false) }.getOrNull() ?: false
 
     /** Takes the account's settings (blocks: call in the background). */
