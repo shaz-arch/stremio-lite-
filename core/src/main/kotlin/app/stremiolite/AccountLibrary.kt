@@ -23,6 +23,11 @@ object AccountLibrary {
 
     private val records = LinkedHashMap<String, String>()
     private val unsent = LinkedHashSet<String>()
+    /**
+     * Records changed here since the pull now running began. Its copy of them is older than ours
+     * (even once ours is sent), so they're kept as they are here when it lands.
+     */
+    private val touched = HashSet<String>()
     private var pulling = false
     /** False until a full pull has happened since the app started (or the profile changed). */
     private var fullDone = false
@@ -59,6 +64,7 @@ object AccountLibrary {
     /** Forgets what's in memory, and when it last synced (another profile, or signing out). */
     fun forget() {
         records.clear(); unsent.clear()
+        touched.clear()
         lastPull = 0; fullDone = false; pulling = false
         generation++
         version++
@@ -93,7 +99,7 @@ object AccountLibrary {
     /** Stores [items] exactly as given and sends them to the account in one go. */
     fun put(authKey: String?, items: List<JSONObject>) {
         if (items.isEmpty()) return
-        items.forEach { val id = it.optString("_id"); records[id] = it.toString(); unsent += id }
+        items.forEach { val id = it.optString("_id"); records[id] = it.toString(); unsent += id; touched += id }
         changed()
         send(authKey)
     }
@@ -105,6 +111,7 @@ object AccountLibrary {
         val id = item.optString("_id")
         if (id.isEmpty() || id in unsent) return
         records[id] = item.toString()
+        touched += id
         changed()
     }
 
@@ -187,6 +194,7 @@ object AccountLibrary {
         val key = authKey ?: return
         if (pulling || (!force && !full && System.currentTimeMillis() - lastPull < PULL_EVERY_MS)) return
         pulling = true
+        touched.clear()
         val started = System.currentTimeMillis()
         send(key)
         val skip = unsent.toSet()
@@ -247,7 +255,8 @@ object AccountLibrary {
 
     /** Takes a pull's records, keeping anything changed here meanwhile (not sent yet). */
     private fun apply(now: Map<String, String>) {
-        val mine = unsent.mapNotNull { id -> records[id]?.let { id to it } }
+        // Not sent yet, or changed while this pull ran: ours is newer than what the pull brought.
+        val mine = (unsent + touched).mapNotNull { id -> records[id]?.let { id to it } }
         records.clear()
         records.putAll(now)
         mine.forEach { (id, raw) -> records[id] = raw }
