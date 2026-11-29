@@ -100,6 +100,7 @@ object Shared {
     fun hiddenRows(): Set<String> = prefs.getStringSet("hiddenRows", emptySet()) ?: emptySet()
     /** A text setting from the account ("" if not set), e.g. "tmdbKey", "watchRegion". */
     fun text(key: String): String = runCatching { prefs.getString(key, null) }.getOrNull() ?: ""
+    fun flag(key: String): Boolean = runCatching { prefs.getBoolean(key, false) }.getOrNull() ?: false
 
     /** Takes the account's settings (blocks: call in the background). */
     fun syncIn() = SharedSettings.syncIn(host)

@@ -59,6 +59,9 @@ import app.stremiolite.MetaParse
 import app.stremiolite.PlayOutcome
 import app.stremiolite.Queue
 import app.stremiolite.DetailExtras
+import app.stremiolite.Trailer
+import app.stremiolite.SearchRank
+import androidx.compose.material.icons.outlined.EventAvailable
 import app.stremiolite.ForYou
 import app.stremiolite.Ratings
 import app.stremiolite.WhereToWatch
@@ -149,7 +152,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 onFromStart = { targetWatch?.let { Playback.playBest(it, 0) } },
                 onStreams = { targetWatch?.let { Playback.look(it); panel = true } },
                 onCheck = { targetWatch?.let { Playback.look(it, fresh = true) } },
-                close = close)
+                close = close, onPart = openTitle)
         }
         val details: @Composable () -> Unit = { if (f != null) DetailsSection(f, item, tv, openTitle) }
         val epList: LazyListScope.() -> Unit = {
@@ -222,6 +225,7 @@ private fun Heads(
     m: Meta, f: Full?, item: LibraryItems.Info?, target: WatchState.Target?, picked: Boolean, error: String, tv: Boolean,
     play: FocusRequester, w: Watch?,
     onPlay: () -> Unit, onFromStart: () -> Unit, onStreams: () -> Unit, onCheck: () -> Unit, close: () -> Unit,
+    onPart: (Meta) -> Unit = {},
 ) {
     Button("Back", icon = Icons.AutoMirrored.Outlined.ArrowBack, click = close)
     if (!tv) Spacer(Modifier.height(110.dp))
@@ -230,6 +234,18 @@ private fun Heads(
         lineHeight = if (tv) 54.sp else 36.sp, color = Ink.text)
     if (error.isNotEmpty()) Text(error, fontFamily = Body, fontSize = 14.sp, color = Ink.amber)
 
+    // A film collection: each part is a film of its own, in release order, with its watched mark (as Classic).
+    val collection = f != null && f.videos.isNotEmpty() && f.videos.none { it.season > 0 || it.episode > 0 }
+    if (collection && f != null) {
+        Text("Films in this collection: ${f.videos.size}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Ink.text)
+        SearchRank.parts(f.videos).forEach { v ->
+            val name = v.title.ifEmpty { v.id }
+            val seen = Library.info(v.id)?.filmWatched == true
+            Button((if (seen) "✓ " else "") + name + (v.released.take(4).takeIf { it.isNotBlank() }?.let { "  ($it)" } ?: ""), Modifier.fillMaxWidth(),
+                icon = Icons.Outlined.Movie) { onPart(Meta(v.id, "movie", name, v.released.take(4), "", "", emptyList(), "", poster = Library.poster(v.id))) }
+        }
+        return
+    }
     // Playing (Classic's first lines): Resume / Play best, from the start, Choose a stream, Check streams.
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item), Modifier.fillMaxWidth().focusRequester(play), primary = true, icon = Icons.Outlined.PlayArrow) {
@@ -512,7 +528,9 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
     InfoLine("Type", if (isShow) "Series" else if (f.type == "movie") "Film" else f.type)
     if (f.year.isNotBlank()) InfoLine("Year", f.year)
     val sc = scores
-    if (sc != null && (sc.scores.isNotEmpty() || sc.overall > 0)) Ratings.lines(sc, Ratings.Config(), 60).forEachIndexed { n, l -> InfoLine(if (n == 0) "Ratings" else "", l) }
+    // In the order (and style) you chose in Settings › Ratings.
+    val cfg = Ratings.Config(Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null }), Shared.flag("ratingsVotes"), Shared.flag("ratingsPercent"))
+    if (sc != null && (sc.scores.isNotEmpty() || sc.overall > 0)) Ratings.lines(sc, cfg, 60).forEachIndexed { n, l -> InfoLine(if (n == 0) "Ratings" else "", l) }
     else if (f.rating.isNotBlank()) InfoLine("IMDb rating", "★ ${f.rating}")
     Ratings.ageLine(f.certification, sc).takeIf { it.isNotEmpty() }?.let { InfoLine("Age rating", it) }
     if (f.runtime.isNotBlank()) InfoLine("Runtime", f.runtime)
@@ -520,10 +538,39 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
     if (f.director.isNotEmpty()) InfoLine("Director", f.director.take(3).joinToString(", "))
     if (f.cast.isNotEmpty()) InfoLine("Cast", f.cast.take(4).joinToString(", "))
     DetailExtras.facts(f, DetailExtras.today()).filter { it.first != "Age rating" }.forEach { (k, v) -> InfoLine(k, v) }
-    if (f.imdbUrl.isNotBlank() || f.trailerUrl.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    var trailerNote by remember(f.id) { mutableStateOf("") }
+    val canTrailer = f.trailerUrl.isNotBlank() || tmdb.isNotBlank()
+    // Not out yet: put its release day in the phone's calendar (as Classic).
+    val outDay = f.releasedDay.takeIf { f.type == "movie" && it.length >= 10 && it > DetailExtras.today() }
+    if (f.imdbUrl.isNotBlank() || canTrailer || outDay != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (f.imdbUrl.isNotBlank()) Tile("IMDb page", Icons.AutoMirrored.Outlined.OpenInNew, false, Modifier.weight(1f)) { browse(f.imdbUrl) }
-        if (f.trailerUrl.isNotBlank()) Tile("Trailer", Icons.Outlined.Movie, false, Modifier.weight(1f)) { browse(f.trailerUrl) }
+        if (canTrailer) Tile("Trailer", Icons.Outlined.Movie, false, Modifier.weight(1f)) {
+            fun open(url: String) = browse(Trailer.youtubeId(url)?.let { "https://www.youtube.com/watch?v=$it" } ?: url)
+            if (f.trailerUrl.isNotBlank()) open(f.trailerUrl)
+            else {
+                // The add-on has none: look it up (TMDB), as Classic does.
+                trailerNote = "Finding the trailer…"
+                ModernPlatform.async({ Trailer.fromTmdb(tmdb, f.type, f.id) }) { r ->
+                    val url = r.getOrNull()
+                    if (url == null) trailerNote = "No trailer found for ${f.name}" else { trailerNote = ""; open(url) }
+                }
+            }
+        }
+        if (outDay != null) Tile("Add to calendar", Icons.Outlined.EventAvailable, false, Modifier.weight(1f)) {
+            runCatching {
+                val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(outDay.take(10))!!.time
+                ctx.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+                        .putExtra(android.provider.CalendarContract.Events.TITLE, "${f.name} out")
+                        .putExtra(android.provider.CalendarContract.Events.DESCRIPTION, "Stremonino: ${f.name}")
+                        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+                        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, day)
+                        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, day + 86_400_000L),
+                )
+            }.onFailure { trailerNote = "No calendar app to add it to" }
+        }
     }
+    if (trailerNote.isNotEmpty()) Text(trailerNote, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
 
     if (f.type == "movie" || f.type == "series") {
         Section("Where to watch (${WhereToWatch.regionName(region)})")
