@@ -17,7 +17,49 @@ object Queue {
         val next: List<NextWatch.Entry>,
         /** Each title's mark (see [Marks]). */
         val marks: Map<String, String>,
-    )
+        /** Films and shows stopped part-way (or with a next episode), most recent first. */
+        val continuing: List<LibraryItems.Info> = emptyList(),
+    ) {
+        /**
+         * The queue as folders: each title in one only, the furthest along it has got
+         * (Continue, then Next watch, Ready, Waiting, Basket).
+         */
+        val folders: Map<Folder, List<Item>> by lazy {
+            val seen = HashSet<String>()
+            fun <T> take(list: List<T>, key: (T) -> String, item: (T) -> Item) = list.filter { seen.add(key(it)) }.map(item)
+            val out = LinkedHashMap<Folder, List<Item>>()
+            out[Folder.CONTINUE] = take(continuing, { it.id }) { Item(it.id, it.type, it.name, "", continueLine(it), it.id) }
+            out[Folder.NEXT] = take(next, { if (it.isEpisode) it.show else it.id }) {
+                Item(it.id, if (it.isEpisode) "series" else it.type, it.name, it.year, if (it.isEpisode) "episode lined up" else "lined up",
+                    if (it.isEpisode) it.show else it.id, it.show)
+            }
+            out[Folder.READY] = take(ready, { it.id }) { Item(it.id, it.type, it.name, it.year, waitingLine(it), it.id) }
+            out[Folder.WAITING] = take(waiting.filter { it.ready == 0L }, { it.id }) { Item(it.id, it.type, it.name, it.year, waitingLine(it), it.id) }
+            out[Folder.BASKET] = take(basket, { it.id }) { Item(it.id, it.type, it.name, it.year, "to decide on", it.id) }
+            out
+        }
+    }
+
+    enum class Folder(val title: String, val about: String) {
+        READY("Ready", "a stream turned up"),
+        NEXT("Next watch", "lined up to watch"),
+        CONTINUE("Continue", "stopped part-way"),
+        WAITING("Waiting", "for a stream or a better version"),
+        BASKET("Basket", "put aside to decide on"),
+    }
+
+    /** One title in a folder. [titleId]: the film or show (for an episode lined up, its show). */
+    class Item(val id: String, val type: String, val name: String, val year: String, val line: String, val titleId: String, val show: String = "")
+
+    /** "S01E02 · 12:09 left", "Next: S01E08", or "58:12 left". */
+    fun continueLine(i: LibraryItems.Info): String {
+        val ep = WatchState.label(i.videoId)
+        return when {
+            i.upNext -> if (ep.isNotEmpty()) "Next: $ep" else "Next episode"
+            i.duration > 0 && i.offset > 0 -> (if (ep.isNotEmpty()) "$ep · " else "") + PlayOutcome.clock((i.duration - i.offset).coerceAtLeast(0)) + " left"
+            else -> ep
+        }
+    }
 
     /**
      * [raw]: the account's record for an id (JSON text) or null; [infos]: the library's records.
@@ -55,7 +97,9 @@ object Queue {
                 library = id in saved, next = id in nextIds, basket = id in basketIds,
             )?.let { marks[id] = it }
         }
-        return Lists(basket, waiting, ready, next, marks)
+        val going = infos.filter { it.continuing && (it.type == "movie" || it.type == "series") }
+            .sortedByDescending { maxOf(it.lastWatched, it.updated) }
+        return Lists(basket, waiting, ready, next, marks, going)
     }
 
     /** A plain word for a mark, for a badge on a poster. */
@@ -88,4 +132,16 @@ object Queue {
     fun withoutNext(base: String?, id: String): org.json.JSONObject = NextWatch.record(base, NextWatch.removed(NextWatch.parse(base), id))
     fun withWaiting(base: String?, e: WaitingList.Entry): org.json.JSONObject = WaitingList.record(base, WaitingList.with(WaitingList.parse(base), e))
     fun withoutWaiting(base: String?, id: String): org.json.JSONObject = WaitingList.record(base, WaitingList.parse(base).filter { it.id != id })
+
+    /**
+     * Dismissing a title from the queue: it leaves every list it's on (Waiting, Basket, Next watch).
+     * [raw] reads the account's record for a list; returns the records to send (only the lists it was on).
+     */
+    fun dismissed(raw: (String) -> String?, id: String): List<org.json.JSONObject> {
+        val out = ArrayList<org.json.JSONObject>()
+        if (WaitingList.parse(raw(WaitingList.ID)).any { it.id == id }) out += withoutWaiting(raw(WaitingList.ID), id)
+        if (Basket.parse(raw(Basket.ID)).any { it.id == id }) out += withoutBasket(raw(Basket.ID), id)
+        if (NextWatch.parse(raw(NextWatch.ID)).any { it.id == id }) out += withoutNext(raw(NextWatch.ID), id)
+        return out
+    }
 }
