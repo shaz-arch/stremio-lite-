@@ -85,6 +85,15 @@ object MyQueue {
     /** Out of the queue altogether: off Waiting, the basket and Next watch. */
     fun dismiss(id: String) = Queue.dismissed({ AccountLibrary.raw(it) }, id).forEach { put(it) }
 
+    /** Out of Favourites (your library on the account). */
+    fun removeFavourite(id: String, type: String, name: String) =
+        AccountLibrary.setInLibrary(Account.authKey, listOf(AccountLibrary.Title(id, type, name)), false)
+
+    fun isFavourite(id: String) = Library.info(id)?.inLibrary == true
+
+    fun toggleFavourite(id: String, type: String, name: String) =
+        AccountLibrary.setInLibrary(Account.authKey, listOf(AccountLibrary.Title(id, type, name)), !isFavourite(id))
+
     /** Off Continue watching (the account's record stays, with its watched marks). */
     fun removeFromContinue(id: String) = AccountLibrary.removeFromContinue(Account.authKey, listOf(id))
 
@@ -126,21 +135,50 @@ object MyQueue {
     }
 }
 
-/** Which folder of My queue is open (kept while a title's page is open on top). */
+/** Watching's folders, in Classic's order. [queue]: the queue folder it shows (each title in one of those only). */
+enum class WFolder(val title: String, val about: String, val queue: Queue.Folder? = null, val later: String = "") {
+    SEARCH("Search", "find a film or show", later = "Search comes next, as its own step."),
+    CONTINUE("Continue watching", "stopped part-way", Queue.Folder.CONTINUE),
+    NEXT("Next watch", "lined up to watch", Queue.Folder.NEXT),
+    READY("Ready", "a stream turned up", Queue.Folder.READY),
+    WAITING("Waiting", "for a stream or a better version", Queue.Folder.WAITING),
+    CALENDAR("Calendar", "what's coming out", later = "The Calendar (and following shows) comes as its own step."),
+    WATCHED("Watched", "films and shows you've finished"),
+    FAVOURITES("Favourites", "saved to your library"),
+    BASKET("Basket", "put aside to decide on", Queue.Folder.BASKET),
+}
+
+/** Which Watching folder is open, and which title in it is picked (kept while a title's page is open on top). */
 object QueueNav {
-    var folder by mutableStateOf<Queue.Folder?>(null)
+    var folder by mutableStateOf<WFolder?>(null)
     var picked by mutableStateOf<Queue.Item?>(null)
 }
 
+/** Each Watching folder's titles. */
+private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
+    val infos = AccountLibrary.infos().filter { it.type == "movie" || it.type == "series" }
+    return WFolder.entries.associateWith { f ->
+        when {
+            f.queue != null -> q.folders[f.queue].orEmpty()
+            f == WFolder.WATCHED -> infos.filter { it.filmWatched || (it.type == "series" && it.timesWatched > 0) }
+                .sortedByDescending { maxOf(it.lastWatched, it.updated) }
+                .map { Queue.Item(it.id, it.type, it.name, "", if (it.type == "movie") "watched" else "show watched", it.id) }
+            f == WFolder.FAVOURITES -> infos.filter { it.inLibrary }.sortedByDescending { maxOf(it.added, it.updated) }
+                .map { Queue.Item(it.id, it.type, it.name, "", if (it.type == "movie") "film" else "show", it.id) }
+            else -> emptyList()
+        }
+    }
+}
+
 /**
- * My queue, as folders (like Classic): each shows how many it holds and a few posters; open one
- * for its titles, and pick a title for what you can do with it there.
+ * Watching: Classic's Watching section as folders (Search, Continue watching, Next watch, Ready,
+ * Waiting, Calendar, Watched, Favourites, Basket). Open one for its titles as posters; pick a title
+ * for what you can do with it there.
  */
 @Composable
-fun QueueScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
+fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val version = Library.version
-    val q = remember(version) { MyQueue.lists() }
-    val folders = q.folders
+    val all = remember(version) { contents(MyQueue.lists()) }
     val open = QueueNav.folder
     BackHandler(enabled = QueueNav.picked != null) { QueueNav.picked = null }
     BackHandler(enabled = QueueNav.picked == null && open != null) { QueueNav.folder = null }
@@ -150,49 +188,47 @@ fun QueueScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             LazyColumn(
                 Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
                 contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item(key = "head") {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Heading("My queue", tv)
-                        Text("Basket → Waiting → Ready → Next watch → Continue", fontFamily = Mono, fontSize = 10.sp, color = Ink.dim)
-                    }
-                }
-                items(Queue.Folder.entries.toList(), key = { it.name }) { f ->
-                    FolderCard(f, folders[f].orEmpty(), tv) { QueueNav.folder = f }
+                item(key = "head") { Heading("Watching", tv) }
+                items(WFolder.entries.toList(), key = { it.name }) { f ->
+                    FolderCard(f, all[f].orEmpty(), tv) { QueueNav.folder = f }
                 }
             }
         } else {
-            FolderView(open, folders[open].orEmpty(), tv, pad)
+            FolderView(open, all[open].orEmpty(), tv, pad)
         }
-        QueueNav.picked?.let { item ->
-            TitleOptions(open ?: Queue.Folder.BASKET, item, tv, onOpen)
-        }
+        QueueNav.picked?.let { item -> TitleOptions(open ?: WFolder.BASKET, item, tv, onOpen) }
     }
 }
 
 @Composable
-private fun FolderCard(f: Queue.Folder, items: List<Queue.Item>, tv: Boolean, click: () -> Unit) {
+private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
-    val lit = f == Queue.Folder.READY && items.isNotEmpty()
+    val shape = RoundedCornerShape(12.dp)
+    val lit = f == WFolder.READY && items.isNotEmpty()
     Column(
         Modifier.fillMaxWidth().clip(shape).background(if (lit) Color(0xFF2A1F0C) else Ink.raised)
             .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (lit) Ink.amber else Ink.line, shape)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = click).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .clickable(onClick = click).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(f.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 18.sp, color = if (lit) Ink.amber else Ink.text)
+                Text(f.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 20.sp else 17.sp, color = if (lit) Ink.amber else Ink.text)
                 Text(f.about, fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
             }
-            Text(if (items.isEmpty()) "empty" else "${items.size}  ►", fontFamily = Mono, fontSize = 13.sp, color = if (lit) Ink.amber else Ink.dim)
+            val detail = when {
+                f.later.isNotEmpty() -> "next  ►"
+                items.isEmpty() -> "empty"
+                else -> "${items.size}  ►"
+            }
+            Text(detail, fontFamily = Mono, fontSize = 13.sp, color = if (lit) Ink.amber else Ink.dim)
         }
         if (items.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items.take(if (tv) 8 else 5).forEach { i -> SmallPoster(i.titleId, if (tv) 60.dp else 52.dp) }
+                items.take(if (tv) 8 else 5).forEach { i -> SmallPoster(i.titleId, if (tv) 56.dp else 48.dp) }
             }
         }
     }
@@ -208,7 +244,7 @@ private fun SmallPoster(titleId: String, w: androidx.compose.ui.unit.Dp) {
 
 /** A folder's titles as a poster grid; pick one for its options. */
 @Composable
-private fun FolderView(f: Queue.Folder, items: List<Queue.Item>, tv: Boolean, pad: androidx.compose.ui.unit.Dp) {
+private fun FolderView(f: WFolder, items: List<Queue.Item>, tv: Boolean, pad: androidx.compose.ui.unit.Dp) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(if (tv) 150.dp else 104.dp),
         modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -218,16 +254,19 @@ private fun FolderView(f: Queue.Folder, items: List<Queue.Item>, tv: Boolean, pa
     ) {
         item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button("◄ My queue") { QueueNav.folder = null }
+                Button("◄ Watching") { QueueNav.folder = null }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f)) {
                         Heading(f.title, tv)
                         Text(f.about, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
                     }
-                    if (f == Queue.Folder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
+                    if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
                 }
-                if (f == Queue.Folder.WAITING && MyQueue.checkNote.isNotEmpty()) Text(MyQueue.checkNote, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
-                if (items.isEmpty()) Text("Nothing here.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                if (f == WFolder.WAITING && MyQueue.checkNote.isNotEmpty()) Text(MyQueue.checkNote, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+                when {
+                    f.later.isNotEmpty() -> Text(f.later, fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                    items.isEmpty() -> Text("Nothing here.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                }
             }
         }
         items(items, key = { it.id }) { i ->
@@ -240,25 +279,27 @@ private fun FolderView(f: Queue.Folder, items: List<Queue.Item>, tv: Boolean, pa
 
 /** What you can do with a title in its folder, as a panel over the folder. */
 @Composable
-private fun TitleOptions(f: Queue.Folder, i: Queue.Item, tv: Boolean, onOpen: (Meta) -> Unit) {
+private fun TitleOptions(f: WFolder, i: Queue.Item, tv: Boolean, onOpen: (Meta) -> Unit) {
     val close = { QueueNav.picked = null }
     fun open() { QueueNav.picked = null; onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId))) }
     val film = i.type == "movie"
     val choices = buildList<Pair<String, () -> Unit>> {
-        add((if (f == Queue.Folder.CONTINUE) "► Carry on" else if (f == Queue.Folder.NEXT || f == Queue.Folder.READY) "► Play" else "Open its page") to { open() })
+        add((when (f) { WFolder.CONTINUE -> "► Carry on"; WFolder.NEXT, WFolder.READY -> "► Play"; else -> "Open its page" }) to { open() })
         when (f) {
-            Queue.Folder.READY -> {
+            WFolder.READY -> {
                 add("► Move to Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year); close() })
                 add("Dismiss (out of the queue)" to { MyQueue.dismiss(i.id); close() })
             }
-            Queue.Folder.NEXT -> add("Take out of Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year, i.show); close() })
-            Queue.Folder.CONTINUE -> add("Remove from Continue" to { MyQueue.removeFromContinue(i.id); close() })
-            Queue.Folder.WAITING -> add("Stop waiting (out of the queue)" to { MyQueue.dismiss(i.id); close() })
-            Queue.Folder.BASKET -> {
+            WFolder.NEXT -> add("Take out of Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year, i.show); close() })
+            WFolder.CONTINUE -> add("Remove from Continue watching" to { MyQueue.removeFromContinue(i.id); close() })
+            WFolder.WAITING -> add("Stop waiting (out of the queue)" to { MyQueue.dismiss(i.id); close() })
+            WFolder.BASKET -> {
                 add("► Move to Next watch" to { MyQueue.toggleNext(i.id, i.type, i.name, i.year); close() })
                 if (film) add("◷ Wait for a stream" to { MyQueue.waitForStream(i.id, i.type, i.name, i.year); close() })
                 add("Take out of the basket" to { MyQueue.dismiss(i.id); close() })
             }
+            WFolder.FAVOURITES -> add("Remove from Favourites" to { MyQueue.removeFavourite(i.id, i.type, i.name); close() })
+            else -> {}
         }
         add("Close" to close)
     }

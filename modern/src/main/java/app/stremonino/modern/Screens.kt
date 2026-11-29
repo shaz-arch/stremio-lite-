@@ -69,14 +69,9 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     ) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!tv) Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Ink.text)
+                Heading("Browse", tv)
                 if (HomeModel.status.isNotEmpty()) Text(HomeModel.status, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
             }
-        }
-        if (going.isNotEmpty()) {
-            item(key = "next") { NextUp(going.first(), tv, pad, onOpen) }
-            // The rest of Continue (the first one is Tonight's lead, just above).
-            if (going.size > 1) item(key = "continue") { ContinueRow(going.drop(1), tv, pad, onOpen) }
         }
         items(HomeModel.rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
     }

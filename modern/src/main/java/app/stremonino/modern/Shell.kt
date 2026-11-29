@@ -41,15 +41,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.stremiolite.Meta
 
-enum class Tab(val label: String) { Tonight("Tonight"), Queue("My queue"), Browse("Browse"), Calendar("Calendar"), Settings("Settings") }
+/** The tabs, as Classic's Home sections: Watching, Browse, Index, App, then Settings. */
+enum class Tab(val label: String) { Watching("Watching"), Browse("Browse"), Index("Index"), App("App"), Settings("Settings") }
 
 /** The frame around every screen: tabs along the bottom on a phone, a menu down the left on a TV. */
 @Composable
 fun Shell(tv: Boolean, onSignOut: () -> Unit) {
-    var tab by rememberSaveable { mutableStateOf(Tab.Tonight) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Watching) }
     var open by remember { mutableStateOf<Meta?>(null) }
     BackHandler(enabled = open != null) { open = null }
-    BackHandler(enabled = open == null && tab != Tab.Tonight) { tab = Tab.Tonight }
+    BackHandler(enabled = open == null && tab != Tab.Watching) { tab = Tab.Watching }
 
     val title = open
     if (title != null) {
@@ -73,10 +74,10 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
 @Composable
 private fun Content(tab: Tab, tv: Boolean, onOpen: (Meta) -> Unit, onSignOut: () -> Unit) {
     when (tab) {
-        Tab.Tonight -> HomeScreen(tv, onOpen)
-        Tab.Browse -> Later(tv, "Browse", "Your Index folders, search and sort come in stage 4.")
-        Tab.Queue -> QueueScreen(tv, onOpen)
-        Tab.Calendar -> Later(tv, "Calendar", "Episodes and films coming up come in stage 4.")
+        Tab.Watching -> WatchingScreen(tv, onOpen)
+        Tab.Browse -> HomeScreen(tv, onOpen)
+        Tab.Index -> Later(tv, "Index", "Your Index folders come after Browse, as their own step.")
+        Tab.App -> Later(tv, "App", "Live TV, News, the sleep timer and your profile come after the Index.")
         Tab.Settings -> SettingsScreen(tv, onSignOut)
     }
 }
@@ -143,10 +144,10 @@ private fun TabIcon(t: Tab, color: Color) {
         fun p(x: Float, y: Float) = Offset(x * u, y * u)
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(color, p(x1, y1), p(x2, y2), s.width)
         when (t) {
-            Tab.Tonight -> { line(3f, 11f, 12f, 4f); line(12f, 4f, 21f, 11f); line(5f, 10f, 5f, 20f); line(19f, 10f, 19f, 20f); line(5f, 20f, 19f, 20f) }
-            Tab.Browse -> { drawCircle(color, 7f * u, p(11f, 11f), style = s); line(16f, 16f, 20f, 20f) }
-            Tab.Queue -> { line(4f, 6f, 20f, 6f); line(4f, 12f, 20f, 12f); line(4f, 18f, 14f, 18f) }
-            Tab.Calendar -> { rect(this, color, s, p(3f, 5f), Size(18f * u, 16f * u)); line(3f, 10f, 21f, 10f); line(8f, 3f, 8f, 7f); line(16f, 3f, 16f, 7f) }
+            Tab.Watching -> { line(4f, 5f, 4f, 19f); line(4f, 5f, 19f, 12f); line(19f, 12f, 4f, 19f) }
+            Tab.Browse -> { rect(this, color, s, p(3f, 4f), Size(8f * u, 7f * u)); rect(this, color, s, p(13f, 4f), Size(8f * u, 7f * u)); rect(this, color, s, p(3f, 13f), Size(8f * u, 7f * u)); rect(this, color, s, p(13f, 13f), Size(8f * u, 7f * u)) }
+            Tab.Index -> { line(4f, 6f, 20f, 6f); line(4f, 12f, 20f, 12f); line(4f, 18f, 14f, 18f) }
+            Tab.App -> { rect(this, color, s, p(4f, 4f), Size(16f * u, 16f * u)); line(4f, 9f, 20f, 9f) }
             Tab.Settings -> { drawCircle(color, 3f * u, p(12f, 12f), style = s); drawCircle(color, 8f * u, p(12f, 12f), style = s) }
         }
     }

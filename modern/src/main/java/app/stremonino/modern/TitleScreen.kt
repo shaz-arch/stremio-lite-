@@ -403,10 +403,12 @@ private fun QueueButtons(m: Meta, f: Full?) {
     // Streams already found for this title: waiting is then for a better version.
     val fetch = Playback.fetch
     val found = Playback.titleId == id && fetch != null && fetch.done && fetch.found.isNotEmpty()
+    val fav = MyQueue.isFavourite(id)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(if (next) "✓ Next watch" else "+ Next watch", Modifier.weight(1f)) { MyQueue.toggleNext(id, type, name, year) }
         Button(if (basket) "✓ Basket" else "+ Basket", Modifier.weight(1f)) { MyQueue.toggleBasket(id, type, name, year) }
     }
+    Button(if (fav) "♡ In Favourites ✓" else "♡ Add to Favourites", Modifier.fillMaxWidth()) { MyQueue.toggleFavourite(id, type, name) }
     if (type == "movie") {
         val label = when {
             wait != null && wait.better -> "◇ Waiting for better ✓"
