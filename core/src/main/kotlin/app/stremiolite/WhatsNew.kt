@@ -8,6 +8,13 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(306, listOf(
+            "Check Out (Watching): basket titles get their streams checked by themselves, then you choose Next watch, Wait for a stream, Wait for better, or take it out.",
+            "Next watch only holds what plays; the rest waits for a stream and comes back via Ready. A film with a working stream is ready even before its digital release.",
+            "One wait at a time, and Wait for a stream only when nothing plays.",
+            "Choose / Check streams: subtitle info and the time it took.",
+            "Modern: episode scores, the picked episode's own details, Follow buttons; details from your AIOMetadata.",
+        )),
         Note(297, listOf(
             "Modern: Browse shows all your rows (it now reads each add-on's current rows, as Classic does).",
             "Modern: updates install from inside the app (Settings, or the bar at the top when one's ready).",

@@ -208,7 +208,16 @@ object Details {
                     else -> {
                         // Not out to stream yet: it's followed until it is, then waits for a good stream.
                         app.toast("Checking…")
-                        Net.async({ FilmOut.check(Home.allAddons(), Settings.tmdbKey(app), Settings.watchRegion(app), f.id) }) { r ->
+                        val addons = Home.allAddons()
+                        Net.async({
+                            // Only for something with nothing that plays (Wait for better is for the rest).
+                            val st = NextStatus.check(addons, NextWatch.Entry(f.id, f.type, f.name, f.year), System.currentTimeMillis(), Settings.tmdbKey(app), Settings.watchRegion(app))
+                            st to FilmOut.check(addons, Settings.tmdbKey(app), Settings.watchRegion(app), f.id)
+                        }) { r0 ->
+                            CheckOut.cantWaitForStream(r0.getOrNull()?.first)?.let { app.toast(it); return@async }
+                            // One wait at a time: this replaces watching for a better version.
+                            if (Waiting.watchingForBetter(app, f.id)) Waiting.remove(app, f.id)
+                            val r = r0.map { it.second }
                             val (out, note) = r.getOrDefault(true to "")
                             if (out) { Waiting.add(app, WaitingList.Entry(f.id, f.type, f.name, f.year, 0)); app.toast("Added to Waiting") }
                             else {
@@ -226,13 +235,17 @@ object Details {
             rows += wait
             // Played it but the picture wasn't great? Keep an eye out for a better release.
             lateinit var better: Row
-            fun betterLabel() = if (Waiting.watchingForBetter(app, f.id)) "Watching for a better version ✓ (stop)" else "Tell me when a better version appears"
+            fun betterLabel() = if (Waiting.watchingForBetter(app, f.id))
+                "Watching for better than " + (Waiting.list(app).firstOrNull { it.id == f.id && it.better }?.have?.ifBlank { null } ?: "what's out now") + " ✓ (stop)"
+                else "Tell me when a better version appears"
             better = Row(betterLabel(), action = {
                 if (Waiting.watchingForBetter(app, f.id)) {
                     Waiting.remove(app, f.id); app.toast("Stopped watching for a better version")
                     better.label = betterLabel(); app.refreshTop()
                 } else {
                     app.toast("Checking what's there now…")
+                    // One wait at a time: this replaces waiting until it's out.
+                    if (Follow.followsFilm(app, f.id)) Follow.unfollowFilms(app, listOf(f.id))
                     Waiting.addBetter(app, f.id, f.type, f.name, f.year) { have ->
                         app.toast("I'll tell you when something better than $have appears")
                         better.label = betterLabel(); wait.label = waitLabel(); app.refreshTop()

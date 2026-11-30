@@ -28,7 +28,7 @@ object DetailExtras {
         return buildList {
             if (i.type == "movie" && i.timesWatched > 1) add("Times watched" to "${i.timesWatched}")
             if (i.lastWatched > 0) add("Last watched" to day(i.lastWatched, now))
-            if (i.added > 0 && !i.temp) add("Added" to day(i.added, now))
+            if (i.added > 0) add("Added" to day(i.added, now))
         }
     }
 
