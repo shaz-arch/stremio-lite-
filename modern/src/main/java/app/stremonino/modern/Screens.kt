@@ -208,7 +208,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         Info("Rows", "${HomeModel.rows.size} on Home, from your account's layout")
         val just = Playback.player == Playback.JUST
         Button("Player: " + if (just) "Just Player" else "VLC", icon = null) {
-            Playback.setPlayer(if (just) Playback.VLC else Playback.JUST)
+            Playback.choosePlayer(if (just) Playback.VLC else Playback.JUST)
         }
         Text(
             when {
