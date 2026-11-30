@@ -78,7 +78,8 @@ object Player {
             putExtra("title", title)
             if (subs.isNotEmpty()) {
                 // VLC
-                putExtra("subtitles_location", subs.first().url)
+                // VLC (through this device, so gzip files and links without ".srt" load too)
+                putExtra("subtitles_location", SubtitleRelay.wrap(subs.map { it.url }))
                 // Just Player
                 val subUris: Array<android.os.Parcelable> = subs.map { Uri.parse(it.url) as android.os.Parcelable }.toTypedArray()
                 putExtra("subs", subUris)
