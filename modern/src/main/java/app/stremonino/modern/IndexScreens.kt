@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -49,7 +50,8 @@ import app.stremiolite.MetaParse
 /** A page opened on top of the tabs: an Index folder, or a whole catalogue. Back closes it. */
 abstract class Page {
     class Folder(val node: Layout.Node) : Page()
-    class Catalogue(val addon: Addon, val catalog: Addon.Catalog, val title: String) : Page()
+    /** [list]: Classic's detailed list (from the Index) rather than posters (from Browse). */
+    class Catalogue(val addon: Addon, val catalog: Addon.Catalog, val title: String, val list: Boolean = false) : Page()
 }
 
 /** The pages open, most recent last (a title opened from one goes on top of all of them). */
@@ -120,7 +122,7 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
         }
         items(n.folders, key = { "f:" + it.path }) { f -> FolderLine(f, tv) { Pages.open(Page.Folder(f)) } }
         items(rows, key = { "r:" + it.key }) { row ->
-            ListLine(row.title, row.tag, tv) { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title)) }
+            ListLine(row.title, row.tag, tv) { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, list = true)) }
         }
     }
 }
@@ -174,6 +176,110 @@ private class CatalogueState(val addon: Addon, val catalog: Addon.Catalog) {
     }
 }
 
+/** Fills in age ratings for a list on screen, one title at a time (as Classic's RatingFill); needs your TMDB key. */
+object AgeFill {
+    private val queue = ArrayDeque<Meta>()
+    private var running = false
+    var version by mutableStateOf(0)
+        private set
+
+    fun fill(metas: List<Meta>) {
+        val key = Shared.text("tmdbKey")
+        if (key.isBlank()) return
+        val todo = app.stremiolite.AgeRatings.missing(metas)
+        queue.clear(); queue.addAll(todo)
+        if (!running && queue.isNotEmpty()) next(key, Shared.text("watchRegion").ifEmpty { "GB" })
+    }
+
+    private fun next(key: String, region: String) {
+        val m = queue.removeFirstOrNull()
+        if (m == null) { running = false; version++; ModernPlatform.async({ app.stremiolite.AgeRatings.save() }) {}; return }
+        running = true
+        ModernPlatform.async({ app.stremiolite.AgeRatings.fetch(key, region, m.type, m.id) }) { r ->
+            if (r.exceptionOrNull() is app.stremiolite.WhereToWatch.KeyRefused) { queue.clear(); running = false; return@async }
+            version++
+            next(key, region)
+        }
+    }
+
+    fun stop() = queue.clear()
+}
+
+/** "2026   ★ 7.4   12A   Movie", as Classic's lists. */
+fun detailLine(m: Meta): String {
+    val kind = when (m.type) { "movie" -> "Movie"; "series" -> "Series"; else -> m.type }
+    return listOf(m.year.take(9), if (m.rating.isNotBlank()) "★ ${m.rating}" else "", app.stremiolite.AgeRatings.label(m.id), kind)
+        .filter { it.isNotBlank() }.joinToString("   ")
+}
+
+/** A title as a line: small poster, name (with its queue mark), and the detail line. */
+@Composable
+fun MetaLine(m: Meta, mark: String, tv: Boolean, click: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(if (focused) Ink.raised else Color.Transparent)
+            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = click).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val w = if (tv) 44.dp else 38.dp
+        androidx.compose.foundation.layout.Box(Modifier.size(w, w * 1.5f).clip(RoundedCornerShape(6.dp)).background(Ink.line)) {
+            if (m.poster.isNotEmpty()) coil.compose.AsyncImage(model = m.poster, contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Glyphs.forMark(mark)?.let { Glyph(it, Ink.amber, 16.dp) }
+                Text(m.name, fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = if (tv) 17.sp else 15.sp, color = Ink.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(detailLine(m), fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.dim, maxLines = 1)
+        }
+        Text("►", fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
+    }
+}
+
+@Composable
+private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<Meta>, marks: Map<String, String>, hideWatched: Boolean, tv: Boolean, onOpen: (Meta) -> Unit) {
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(list, state) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .collect { last -> if (last >= state.items.size - 8) state.more() }
+    }
+    LaunchedEffect(state.items.size) { AgeFill.fill(state.items.toList()) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { AgeFill.stop() } }
+    @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        state = list,
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button("Back") { Pages.back() }
+                Heading(p.title, tv)
+                Text(p.addon.name.substringBefore('|').trim() + " · " + MetaParse.typeLabel(p.catalog.type) +
+                    (if (hideWatched) " · watched hidden" else ""), fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            }
+        }
+        items(shown, key = { it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
+        item {
+            val note = when {
+                state.error != null -> "Couldn't load more: ${state.error}"
+                state.loading -> "Loading…"
+                state.ended && state.items.isEmpty() -> "Nothing in this row right now."
+                state.ended -> "── end of list: ${shown.size} titles ──"
+                else -> ""
+            }
+            if (note.isNotEmpty()) Text(note, fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
+        }
+    }
+}
+
 @Composable
 fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
     val state = remember(p) { CatalogueState(p.addon, p.catalog) }
@@ -187,6 +293,7 @@ fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
     val hideWatched = Shared.flag("hideWatched")
     val marks = MyQueue.lists().marks
     val shown = if (hideWatched) state.items.filter { marks[it.id] != app.stremiolite.Marks.WATCHED } else state.items
+    if (p.list) { CatalogueList(p, state, shown, marks, hideWatched, tv, onOpen); return }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(if (tv) 150.dp else 110.dp),
         state = grid,

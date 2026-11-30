@@ -27,6 +27,7 @@ object ModernPlatform {
         installed = true
         val c = context.applicationContext
         Http.userAgent = "Stremonino Modern/${BuildConfig.VERSION_NAME} (Android)"
+        app.stremiolite.AgeRatings.dir = c.filesDir
         Platform.async = object : Async {
             override fun <T> background(work: () -> T, done: (Result<T>) -> Unit) = async(work, done)
             override fun later(delayMs: Long, block: () -> Unit) {
@@ -119,6 +120,14 @@ object Shared {
         }
     }
     @Volatile private var outgoing: JSONObject? = null
+
+    /** Sends the settings here to the account as they are (after changes made here). */
+    fun send(done: (Result<Unit>) -> Unit = {}) {
+        ModernPlatform.async({ outgoing = null; SharedSettings.syncOut(host); outgoing }) { r ->
+            r.getOrNull()?.let { AccountLibrary.put(Account.authKey, it) }
+            done(r.map { })
+        }
+    }
 
     fun putLayout(d: Layout.Data) = prefs.edit().putString("layout", Layout.json(d)).commit()
     fun setHidden(key: String, hide: Boolean) {
