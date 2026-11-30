@@ -49,6 +49,7 @@ import app.stremiolite.LibraryItems
 import app.stremiolite.Meta
 import app.stremiolite.PlayOutcome
 import app.stremiolite.Queue
+import app.stremiolite.SetupFlow
 import app.stremiolite.WatchState
 import coil.compose.AsyncImage
 
@@ -201,6 +202,7 @@ fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mar
 fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
     Column(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding())
+            .verticalScroll(androidx.compose.foundation.rememberScrollState())
             .padding(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -213,6 +215,8 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         else Button("Check for updates") { Updates.check(force = true) }
         if (Updates.status.isNotEmpty()) Text(Updates.status, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
         Info("Rows", "${HomeModel.rows.size} on Browse, from your account's layout")
+        Button("Set up Stremonino") { HomeModel.loadOnce(); SetupFlow.begin(); Pages.open(SetupPage.Overview) }
+        Button("Your keys") { Pages.open(SetupPage.Keys) }
         Button("Arrange your rows") { HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangePage.Folder("")) }
         val just = Playback.player == Playback.JUST
         Button("Player: " + if (just) "Just Player" else "VLC", icon = null) {

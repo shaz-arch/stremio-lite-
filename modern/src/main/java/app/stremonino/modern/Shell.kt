@@ -73,6 +73,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 is Page.Folder -> FolderScreen(page, tv) { open = it }
                 is Page.Catalogue -> CatalogueScreen(page, tv) { open = it }
                 is ArrangePage -> ArrangeScreen(page, tv)
+                is SetupPage -> SetupScreen(page, tv)
                 else -> {}
             }
         }

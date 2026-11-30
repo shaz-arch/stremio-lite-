@@ -46,8 +46,8 @@ object HomeModel {
         load()
     }
 
-    fun load() {
-        val key = Account.authKey ?: return
+    fun load(done: () -> Unit = {}) {
+        val key = Account.authKey ?: return done()
         status = "Loading your add-ons…"
         ModernPlatform.async({
             // Each add-on's current rows from its own manifest, as Classic: the account keeps a slimmed
@@ -81,9 +81,11 @@ object HomeModel {
                     rows += PosterRow(e.addon, e.catalog, e.name, tag)
                 }
                 status = if (front.isEmpty()) "No rows on Browse ($why)." else ""
+                done()
             }.onFailure { e ->
                 status = "Couldn't load your add-ons: " + Http.describe(e)
                 started = false
+                done()
             }
         }
     }
