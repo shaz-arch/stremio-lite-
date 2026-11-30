@@ -20,6 +20,7 @@ import app.stremiolite.Stream
 import app.stremiolite.StreamFetch
 import app.stremiolite.StreamMemory
 import app.stremiolite.SubtitleFetch
+import app.stremiolite.SubtitleRelay
 import app.stremiolite.Languages
 import app.stremiolite.Sub
 import org.json.JSONArray
@@ -153,6 +154,10 @@ object Playback {
         return subs?.found?.toList()?.firstOrNull { Languages.matches(it, lang) }
     }
 
+    /** Others in the same language, tried in turn if the first link doesn't work. */
+    private fun alternatives(first: Sub): List<String> =
+        subs?.found?.toList().orEmpty().filter { it !== first && Languages.matches(it, language()) }.map { it.url }
+
     /** When every add-on had answered (0 = still finding). */
     private var doneAt = 0L
 
@@ -194,7 +199,7 @@ object Playback {
     private fun vlcIntent(url: String, title: String, startAt: Long, direct: Boolean, sub: Sub?) = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(Uri.parse(url), "video/*")
         putExtra("title", title)
-        if (sub != null) putExtra("subtitles_location", sub.url)
+        if (sub != null) putExtra("subtitles_location", SubtitleRelay.wrap(listOf(sub.url) + alternatives(sub)))
         // VLC reports where playback stopped when it's started for a result.
         putExtra("return_result", true)
         if (direct) setComponent(ComponentName(VLC, "org.videolan.vlc.gui.video.VideoPlayerActivity")) else setPackage(VLC)
@@ -218,8 +223,14 @@ object Playback {
         prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
             .putLong("launched", System.currentTimeMillis()).apply()
         val sub = subtitle()
-        if (sub != null) status += " · ${Languages.name(sub.lang)} subtitles"
-        else if (language().codes.isNotEmpty() && subs?.done == true) status += " · no ${language().name} subtitles found"
+        val all = subs?.found?.size ?: 0
+        val mine = subs?.found?.count { Languages.matches(it, language()) } ?: 0
+        if (sub != null) status += " · ${Languages.name(sub.lang)} subtitles ($mine found, ${sub.addon})"
+        else if (language().codes.isNotEmpty()) status += when {
+            subs?.done != true -> " · subtitles still coming"
+            all == 0 -> " · no subtitles found"
+            else -> " · no ${language().name} subtitles ($all in other languages)"
+        }
         val tries = listOf(vlcIntent(s.url, w.title, startAt, true, sub), vlcIntent(s.url, w.title, startAt, false, sub))
         for (i in tries) {
             try {
