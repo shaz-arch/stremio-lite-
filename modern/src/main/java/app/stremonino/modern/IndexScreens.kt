@@ -47,7 +47,7 @@ import app.stremiolite.Meta
 import app.stremiolite.MetaParse
 
 /** A page opened on top of the tabs: an Index folder, or a whole catalogue. Back closes it. */
-sealed class Page {
+abstract class Page {
     class Folder(val node: Layout.Node) : Page()
     class Catalogue(val addon: Addon, val catalog: Addon.Catalog, val title: String) : Page()
 }
@@ -102,29 +102,47 @@ private fun FolderLine(n: Layout.Node, tv: Boolean, click: () -> Unit) {
     }
 }
 
-/** A folder: its sub-folders, then its rows as poster rows (each title opens the whole catalogue). */
+/** A folder, as Classic's filing list: its sub-folders, then its rows by name; a row opens its whole catalogue. */
 @Composable
 fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
     val n = p.node
     val rows = remember(n.path) { HomeModel.rowsFor(n.rows) }
-    val marks = MyQueue.lists().marks
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-        contentPadding = PaddingValues(vertical = if (tv) 36.dp else 16.dp),
-        verticalArrangement = Arrangement.spacedBy(if (tv) 24.dp else 18.dp),
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
-            Column(Modifier.padding(horizontal = pad(tv)), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button("Back") { Pages.back() }
                 Heading(Layout.parts(n.path).joinToString(" · "), tv)
             }
         }
-        if (n.folders.isNotEmpty()) item {
-            Column(Modifier.padding(horizontal = pad(tv)), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                n.folders.forEach { f -> FolderLine(f, tv) { Pages.open(Page.Folder(f)) } }
-            }
+        items(n.folders, key = { "f:" + it.path }) { f -> FolderLine(f, tv) { Pages.open(Page.Folder(f)) } }
+        items(rows, key = { "r:" + it.key }) { row ->
+            ListLine(row.title, row.tag, tv) { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title)) }
         }
-        items(rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad(tv), marks, onOpen) }
+    }
+}
+
+/** One line of a list: a name, a dim detail on the right; the remote's highlight when focused. */
+@Composable
+fun ListLine(label: String, detail: String, tv: Boolean, click: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = if (tv) 50.dp else 46.dp).clip(shape)
+            .background(if (focused) Ink.raised else Color.Transparent)
+            .border(if (focused) 3.dp else 0.dp, if (focused) Ink.text else Color.Transparent, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = click)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label, fontFamily = Body, fontSize = if (tv) 16.sp else 15.sp, color = Ink.text,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (detail.isNotEmpty()) Text(detail, fontFamily = Body, fontSize = 12.sp, color = Ink.dim, maxLines = 1)
     }
 }
 

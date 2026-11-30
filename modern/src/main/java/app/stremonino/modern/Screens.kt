@@ -212,7 +212,8 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         if (up != null) Button("Install build $up", primary = true) { Updates.install(c) }
         else Button("Check for updates") { Updates.check(force = true) }
         if (Updates.status.isNotEmpty()) Text(Updates.status, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
-        Info("Rows", "${HomeModel.rows.size} on Home, from your account's layout")
+        Info("Rows", "${HomeModel.rows.size} on Browse, from your account's layout")
+        Button("Arrange your rows") { ArrangeModel.note = ""; HomeModel.loadOnce(); Pages.open(ArrangePage.Folder("")) }
         val just = Playback.player == Playback.JUST
         Button("Player: " + if (just) "Just Player" else "VLC", icon = null) {
             Playback.choosePlayer(if (just) Playback.VLC else Playback.JUST)

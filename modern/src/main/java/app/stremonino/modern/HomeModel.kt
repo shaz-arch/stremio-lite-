@@ -95,6 +95,26 @@ object HomeModel {
         return Stremio.parseAddons(Stremio.withLiveManifests(Stremio.addonsJson(key))).also { addons = it }
     }
 
+    /** Every row with its folder (hidden ones left out), from the add-ons and settings here. */
+    fun entries(): List<Folders.Entry> = Folders.entries(addons, Shared.hiddenRows(), Shared.layout())
+
+    /** After rows were arranged: Browse and the Index again, from the settings here. */
+    fun rearranged() {
+        if (addons.isEmpty()) return
+        val layout = Shared.layout()
+        val entries = entries()
+        val front = Layout.front(entries, layout).distinctBy { Folders.rowKey(it.addon, it.catalog) }
+        tree = Layout.tree(entries, layout)
+        val keep = rows.associateBy { it.key }
+        val main = front.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
+        rows.clear()
+        front.forEach { e ->
+            val key = Folders.rowKey(e.addon, e.catalog)
+            val tag = (if (e.addon === main) "" else e.addon.name.substringBefore('|').trim().take(18) + " · ") + MetaParse.typeLabel(e.catalog.type)
+            rows += keep[key]?.takeIf { it.title == e.name } ?: PosterRow(e.addon, e.catalog, e.name, tag)
+        }
+    }
+
     /** Poster rows for a folder's rows (the main add-on untagged, as on Browse). */
     fun rowsFor(entries: List<Folders.Entry>): List<PosterRow> {
         val main = entries.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
