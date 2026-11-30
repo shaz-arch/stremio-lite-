@@ -48,6 +48,10 @@ object CheckOut {
     fun notReady(next: List<NextWatch.Entry>): List<NextWatch.Entry> =
         next.filter { !it.isEpisode && NextStatus.of(it.id)?.let { s -> s.group != NextStatus.Group.READY } == true }
 
+    /** Wait for better needs something that plays to beat: the reason it's refused, or null. */
+    fun cantWaitForBetter(e: WaitingList.Entry): String? =
+        if (e.have == WaitingList.NOTHING) "Nothing plays yet, so there's nothing to beat: it can only wait for a stream" else null
+
     /** Wait for a stream is only for titles with nothing that plays: the reason it's refused, or null. */
     fun cantWaitForStream(s: NextStatus.Status?): String? =
         if (s?.group == NextStatus.Group.READY) "It has streams that play already" + (s.best.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: "") + ": use Wait for better instead" else null

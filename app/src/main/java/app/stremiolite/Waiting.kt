@@ -54,6 +54,7 @@ object Waiting {
         val addons = Home.allAddons()
         Net.async({ WaitingList.better(addons, id, type, name, year) }) { r ->
             val e = r.getOrNull() ?: return@async
+            CheckOut.cantWaitForBetter(e)?.let { app.toast(it); return@async }
             save(app, WaitingList.with(list(app), e))
             askToNotify(app)
             done(e.have)

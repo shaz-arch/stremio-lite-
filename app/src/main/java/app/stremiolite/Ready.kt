@@ -81,6 +81,16 @@ object Ready {
                     play = { app.push(Details.playEpisode(app, x.show, x.ep)) })
             }
         }
+        val n = films.size + eps.size
+        if (n > 0) {
+            rows += Row("────────────────────")
+            rows += Row("Clear Ready", "►", opens = {
+                confirmScreen(app, "Clear Ready?", "Dismisses all $n from Ready, on every device.", "Yes, clear all $n") {
+                    films.forEach { Waiting.remove(app, it.id) }; eps.forEach { dismiss(app, it.ep.id) }
+                    app.toast("Ready cleared"); app.back(); changed()
+                }
+            })
+        }
         return rows
     }
 

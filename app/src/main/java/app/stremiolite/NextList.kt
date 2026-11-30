@@ -119,6 +119,14 @@ object NextList {
                     })
                 })
             }
+            if (list.isNotEmpty()) {
+                rows += Row("────────────────────")
+                rows += Row("Clear Next watch", "►", opens = {
+                    confirmScreen(app, "Clear Next watch?", "Takes all ${list.size} off Next watch, on every device.", "Yes, clear all ${list.size}") {
+                        save(app, emptyList()); app.toast("Next watch cleared"); app.back()
+                    }
+                })
+            }
             s.rows = rows
             app.refresh(s)
         }
