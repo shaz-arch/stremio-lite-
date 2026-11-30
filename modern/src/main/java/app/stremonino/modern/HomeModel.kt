@@ -35,6 +35,7 @@ object HomeModel {
     @Volatile var addons: List<Addon> = emptyList()
         private set
     private var started = false
+    private var why = ""
 
     fun loadOnce() {
         if (started) return
@@ -48,9 +49,19 @@ object HomeModel {
         ModernPlatform.async({
             val list = Stremio.parseAddons(Stremio.addonsJson(key))
             // Your layout and hidden rows from the account; still shows rows if that fails.
-            runCatching { Shared.syncIn() }
+            val synced = runCatching { Shared.syncIn() }
             val layout = Shared.layout()
-            list to Layout.front(Folders.entries(list, Shared.hiddenRows(), layout), layout).distinctBy { Folders.rowKey(it.addon, it.catalog) }
+            val hidden = Shared.hiddenRows()
+            val entries = Folders.entries(list, hidden, layout)
+            val front = Layout.front(entries, layout).distinctBy { Folders.rowKey(it.addon, it.catalog) }
+            // Why Browse could be empty, in numbers (shown only then).
+            val rowAddons = Folders.rowAddons(list).filter { !it.isLocal }
+            val catalogues = rowAddons.sumOf { a -> a.catalogs.count { Folders.openable(it) } }
+            why = "${list.size} add-ons, ${rowAddons.count { it.catalogs.isNotEmpty() }} with rows, $catalogues rows, " +
+                "${hidden.size} hidden, ${entries.size} shown, ${entries.count { it.folder != null }} in Index folders, " +
+                "layout ${if (layout.isEmpty) "none" else "${layout.folder.size} moved"}" +
+                (synced.exceptionOrNull()?.let { ", account settings failed: " + Http.describe(it) } ?: "")
+            list to front
         }) { r ->
             r.onSuccess { (list, front) ->
                 addons = list
@@ -63,7 +74,7 @@ object HomeModel {
                     val tag = (if (e.addon === main) "" else e.addon.name.substringBefore('|').trim().take(18) + " · ") + MetaParse.typeLabel(e.catalog.type)
                     rows += PosterRow(e.addon, e.catalog, e.name, tag)
                 }
-                status = if (front.isEmpty()) "No rows yet: set up your rows in Classic (Set up Stremonino › Rows)." else ""
+                status = if (front.isEmpty()) "No rows on Browse ($why)." else ""
             }.onFailure { e ->
                 status = "Couldn't load your add-ons: " + Http.describe(e)
                 started = false
