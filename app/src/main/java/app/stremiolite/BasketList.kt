@@ -42,7 +42,11 @@ object BasketList {
         fun label() = if (has(app, f.id)) "In your basket ✓ (remove)" else "Add to basket"
         r = Row(label(), action = {
             if (has(app, f.id)) { done(app, f.id); app.toast("Taken out of the basket") }
-            else { add(app, NextWatch.Entry(f.id, f.type, f.name, f.year)); app.toast("In the basket") }
+            else {
+                add(app, NextWatch.Entry(f.id, f.type, f.name, f.year))
+                app.toast("In the basket: its streams are checked, then choose in Check out")
+                CheckOutList.start(app)
+            }
             r.label = label(); app.refreshTop()
         })
         shown = f.id to r

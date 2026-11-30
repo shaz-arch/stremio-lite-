@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -94,10 +95,15 @@ object MyQueue {
     fun inNext(id: String) = NextWatch.parse(AccountLibrary.raw(NextWatch.ID)).any { it.id == id }
     fun waitingFor(id: String) = WaitingList.parse(AccountLibrary.raw(WaitingList.ID)).firstOrNull { it.id == id }
 
-    fun toggleBasket(id: String, type: String, name: String, year: String) = put(
-        if (inBasket(id)) Queue.withoutBasket(AccountLibrary.raw(Basket.ID), id)
-        else Queue.withBasket(AccountLibrary.raw(Basket.ID), NextWatch.Entry(id, type, name, year)),
-    )
+    fun toggleBasket(id: String, type: String, name: String, year: String) {
+        val adding = !inBasket(id)
+        put(
+            if (!adding) Queue.withoutBasket(AccountLibrary.raw(Basket.ID), id)
+            else Queue.withBasket(AccountLibrary.raw(Basket.ID), NextWatch.Entry(id, type, name, year)),
+        )
+        // Checked straight away in the background, so it's ready to decide in Check out.
+        if (adding) checkQueue { true }
+    }
 
     fun toggleNext(id: String, type: String, name: String, year: String, show: String = "") {
         val adding = !inNext(id)
@@ -243,7 +249,6 @@ object MyQueue {
 
 /** Watching's folders, in Classic's order. [queue]: the queue folder it shows (each title in one of those only). */
 enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Folder? = null, val later: String = "") {
-    SEARCH("Search", Icons.Outlined.Search),
     CONTINUE("Continue watching", Icons.Outlined.History, Queue.Folder.CONTINUE),
     NEXT("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, Queue.Folder.NEXT),
     READY("Ready", Icons.Outlined.CheckCircle, Queue.Folder.READY),
@@ -251,14 +256,19 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     CALENDAR("Calendar", Icons.Outlined.CalendarMonth),
     WATCHED("Watched", Icons.Outlined.Visibility),
     FAVOURITES("Favourites", Icons.Outlined.FavoriteBorder),
-    CHECKOUT("Check Out", Icons.Outlined.Checklist),
-    BASKET("Basket", Icons.Outlined.ShoppingBasket, Queue.Folder.BASKET),
     FOR_YOU("For you", Icons.Outlined.AutoAwesome),
+    /** What you've added to the basket: each checked in the background, then you choose where it goes. */
+    CHECKOUT("Check out", Icons.Outlined.ShoppingBasket),
 }
 
 /** Which Watching folder is open, and which title in it is picked (kept while a title's page is open on top). */
 object QueueNav {
     var folder by mutableStateOf<WFolder?>(null)
+    /** Where the Basket tab and each folder were scrolled to, and each folder's Sort: kept while a title is open. */
+    val overview = LazyListState()
+    private val lists = HashMap<WFolder, LazyListState>()
+    fun list(f: WFolder) = lists.getOrPut(f) { LazyListState() }
+    val sorts = androidx.compose.runtime.mutableStateMapOf<WFolder, ListSort>()
     var picked by mutableStateOf<Queue.Item?>(null)
     var note by mutableStateOf("")
     /** Goes up as Next watch's titles are checked, so the list redraws with their status. */
@@ -287,8 +297,8 @@ private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
             f == WFolder.NEXT -> q.folders[Queue.Folder.NEXT].orEmpty().map { i ->
                 Queue.Item(i.id, i.type, i.name, i.year, nextStatus(i.id, w)?.detail ?: "checking…", i.titleId, i.show)
             }
-            f == WFolder.BASKET -> q.folders[Queue.Folder.BASKET].orEmpty().filter { NextStatus.of(it.id) == null }.map { Queue.Item(it.id, it.type, it.name, it.year, "checking streams…", it.titleId) }
-            f == WFolder.CHECKOUT -> q.folders[Queue.Folder.BASKET].orEmpty().filter { NextStatus.of(it.id) != null }.map { Queue.Item(it.id, it.type, it.name, it.year, CheckOut.line(it.id), it.titleId) }
+            // Everything in the basket: "checking streams…" until its check is done, then what was found.
+            f == WFolder.CHECKOUT -> q.folders[Queue.Folder.BASKET].orEmpty().map { Queue.Item(it.id, it.type, it.name, it.year, if (NextStatus.of(it.id) == null) "checking streams…" else CheckOut.line(it.id), it.titleId) }
             f.queue != null -> q.folders[f.queue].orEmpty()
             f == WFolder.WATCHED -> infos.filter { it.filmWatched || (it.type == "series" && (it.timesWatched > 0 || it.watchedField.isNotEmpty())) }
                 .sortedByDescending { maxOf(it.lastWatched, it.updated) }
@@ -306,7 +316,6 @@ private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
 
 /** The folder's status, as Classic shows it under each Watching line. */
 private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
-    WFolder.SEARCH -> "find a film or show"
     WFolder.CALENDAR -> CalendarModel.summary()
     WFolder.CONTINUE, WFolder.READY -> if (items.isEmpty()) "nothing yet" else "${items.size}"
     WFolder.WATCHED -> if (items.isEmpty()) "" else "${items.size}"
@@ -315,8 +324,12 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
         if (g.count == 0) "empty" else listOfNotNull(g.films.takeIf { it > 0 }?.let { "$it film" + if (it == 1) "" else "s" },
             shows.takeIf { it > 0 }?.let { "$it show" + if (it == 1) "" else "s" }).joinToString(" · ")
     }
-    WFolder.BASKET -> if (items.isEmpty()) "empty" else "${items.size} · checking streams"
-    WFolder.CHECKOUT -> if (items.isEmpty()) "nothing to decide" else items.count { CheckOut.playable(it.id) }.let { ok -> "$ok play now · ${items.size - ok} to wait for" }
+    WFolder.CHECKOUT -> if (items.isEmpty()) "empty: add titles with Add to basket" else {
+        val checking = items.count { NextStatus.of(it.id) == null }
+        val ok = items.count { CheckOut.playable(it.id) }
+        listOfNotNull(ok.takeIf { it > 0 }?.let { "$it play now" }, (items.size - checking - ok).takeIf { it > 0 }?.let { "$it to wait for" },
+            checking.takeIf { it > 0 }?.let { "$it checking" }).joinToString(" · ")
+    }
     WFolder.FOR_YOU -> when {
         !ForYouModel.hasKey() -> "needs a TMDB key (Settings)"
         items.isEmpty() && ForYouModel.building -> "finding suggestions…"
@@ -338,7 +351,7 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
 private fun markFor(f: WFolder, marks: Map<String, String>, i: Queue.Item): String = when (f) {
     WFolder.FAVOURITES -> marks[i.titleId] ?: Marks.FAVOURITE
     WFolder.WATCHED -> Marks.WATCHED
-    WFolder.BASKET, WFolder.CHECKOUT -> Marks.BASKET
+    WFolder.CHECKOUT -> Marks.BASKET
     WFolder.WAITING -> Marks.WAITING
     WFolder.READY -> Marks.READY
     WFolder.NEXT -> Marks.NEXT
@@ -368,12 +381,13 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         if (open == null) {
             LazyColumn(
                 Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+                state = QueueNav.overview,
                 contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item(key = "head") { Heading("Watching", tv) }
+                item(key = "head") { Heading("Basket", tv) }
                 items(WFolder.entries.toList(), key = { it.name }) { f ->
-                    FolderCard(f, all[f].orEmpty(), tv) { if (f == WFolder.SEARCH) { SearchModel.fresh(); Pages.open(Page.Search) } else QueueNav.folder = f }
+                    FolderCard(f, all[f].orEmpty(), tv) { QueueNav.folder = f }
                 }
             }
         } else {
@@ -425,7 +439,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     var confirm by remember(f) { mutableStateOf(false) }
     var query by remember(f) { mutableStateOf("") }
     var stats by remember(f) { mutableStateOf(false) }
-    var sort by remember(f) { mutableStateOf(ListSort.YOURS) }
+    val sort = QueueNav.sorts[f] ?: ListSort.YOURS
     var confirmShows by remember(f) { mutableStateOf(false) }
     @Suppress("UNUSED_VARIABLE") val wv = WaitingModel.version
     if (f == WFolder.WAITING) LaunchedEffect(f) { WaitingModel.load() }
@@ -461,19 +475,20 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
         else -> listOf("" to items)
     }.map { (h, l) -> h to sort.apply(l) }
     LazyColumn(
-        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        state = QueueNav.list(f),
+        modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "head") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button("Watching", icon = Icons.AutoMirrored.Outlined.ArrowBack) { QueueNav.folder = null; QueueNav.note = "" }
+                Button("Basket", icon = Icons.AutoMirrored.Outlined.ArrowBack) { QueueNav.folder = null; QueueNav.note = "" }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Heading(f.title, tv)
                     Spacer(Modifier.weight(1f))
                     if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
                 }
-                if (f != WFolder.SEARCH && f != WFolder.CALENDAR && f != WFolder.WAITING) Button("Sort: ${sort.label}") { sort = sort.next() }
+                if (f != WFolder.CALENDAR && f != WFolder.WAITING) Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
                 if (f == WFolder.WAITING) {
                     val ready = MyQueue.lists().folders[Queue.Folder.READY].orEmpty().size
                     ListLine("Moved to Ready", (if (ready == 0) "none yet" else "$ready") + " ›", tv) { QueueNav.folder = WFolder.READY }
@@ -524,7 +539,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                 onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)))
             }
             // Check Out: what it can be, from what was found.
-            if (f == WFolder.CHECKOUT) Row(Modifier.padding(start = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (f == WFolder.CHECKOUT && NextStatus.of(i.id) != null) Row(Modifier.padding(start = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CheckOut.choices(i.type, i.id).forEach { c ->
                     Button(c.label, primary = c == CheckOut.Choice.NEXT) { MyQueue.choose(i, c) { QueueNav.note = it } }
                 }
@@ -536,10 +551,9 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             WFolder.CONTINUE -> "Clear Continue watching"
             WFolder.WATCHED -> "Clear watched"
             WFolder.FAVOURITES -> "Clear Favourites"
-            WFolder.BASKET -> "Clear the basket"
             WFolder.NEXT -> "Clear Next watch"
             WFolder.READY -> "Clear Ready"
-            WFolder.CHECKOUT -> "Take all out of Check Out"
+            WFolder.CHECKOUT -> "Empty the basket"
             WFolder.WAITING -> "Stop waiting for all films"
             else -> null
         }
@@ -562,7 +576,6 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                         WFolder.CONTINUE -> MyQueue.clearContinue(items.map { it.id })
                         WFolder.WATCHED -> MyQueue.clearWatched(items.map { it.id })
                         WFolder.FAVOURITES -> MyQueue.clearFavourites(items)
-                        WFolder.BASKET -> MyQueue.clearBasket()
                         WFolder.NEXT -> MyQueue.clearNext()
                         WFolder.READY -> items.forEach { MyQueue.removeWaiting(it.id) }
                         WFolder.CHECKOUT -> MyQueue.takeOut(items.map { it.id })

@@ -41,6 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.ShoppingBasket
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -48,15 +51,16 @@ import androidx.compose.material.icons.outlined.Settings
 import app.stremiolite.Meta
 
 /** The tabs, as Classic's Home sections: Watching, Browse, Index, App, then Settings. */
-enum class Tab(val label: String) { Watching("Watching"), Browse("Browse"), Index("Index"), App("App"), Settings("Settings") }
+/** Basket (your lists, the heart of it), Browse, Search, Index, and You (settings, your keys, the player…). */
+enum class Tab(val label: String) { Basket("Basket"), Browse("Browse"), Search("Search"), Index("Index"), You("You") }
 
 /** The frame around every screen: tabs along the bottom on a phone, a menu down the left on a TV. */
 @Composable
 fun Shell(tv: Boolean, onSignOut: () -> Unit) {
-    var tab by rememberSaveable { mutableStateOf(Tab.Watching) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Basket) }
     var open by remember { mutableStateOf<Meta?>(null) }
     BackHandler(enabled = open != null) { open = null }
-    BackHandler(enabled = open == null && Pages.stack.isEmpty() && tab != Tab.Watching) { tab = Tab.Watching }
+    BackHandler(enabled = open == null && Pages.stack.isEmpty() && tab != Tab.Basket) { tab = Tab.Basket }
     BackHandler(enabled = open == null && Pages.stack.isNotEmpty()) { Pages.back() }
 
     val title = open
@@ -71,7 +75,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         val body: @Composable () -> Unit = {
             when (page) {
                 is Page.Folder -> FolderScreen(page, tv) { open = it }
-                is Page.Catalogue -> if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv) { open = it }
+                is Page.Catalogue -> if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv, page.list) { open = it }
                     else CatalogueScreen(page, tv) { open = it }
                 Page.Search -> SearchScreen(tv) { open = it }
                 is Page.SearchGroup -> SearchGroupScreen(page, tv) { open = it }
@@ -127,11 +131,11 @@ private fun UpdateBar(tv: Boolean) {
 @Composable
 private fun Content(tab: Tab, tv: Boolean, onOpen: (Meta) -> Unit, onSignOut: () -> Unit) {
     when (tab) {
-        Tab.Watching -> WatchingScreen(tv, onOpen)
+        Tab.Basket -> WatchingScreen(tv, onOpen)
         Tab.Browse -> HomeScreen(tv, onOpen)
         Tab.Index -> IndexScreen(tv)
-        Tab.App -> Later(tv, "App", "Live TV, News, the sleep timer and your profile come after the Index.")
-        Tab.Settings -> SettingsScreen(tv, onSignOut)
+        Tab.Search -> SearchScreen(tv, asTab = true, onOpen = onOpen)
+        Tab.You -> SettingsScreen(tv, onSignOut)
     }
 }
 
@@ -193,11 +197,11 @@ private fun RailItem(label: String, on: Boolean, click: () -> Unit) {
 private fun TabIcon(t: Tab, color: Color) {
     Glyph(
         when (t) {
-            Tab.Watching -> androidx.compose.material.icons.Icons.Outlined.PlayCircle
+            Tab.Basket -> androidx.compose.material.icons.Icons.Outlined.ShoppingBasket
             Tab.Browse -> androidx.compose.material.icons.Icons.Outlined.GridView
             Tab.Index -> androidx.compose.material.icons.Icons.Outlined.FolderOpen
-            Tab.App -> androidx.compose.material.icons.Icons.Outlined.Apps
-            Tab.Settings -> androidx.compose.material.icons.Icons.Outlined.Settings
+            Tab.Search -> androidx.compose.material.icons.Icons.Outlined.Search
+            Tab.You -> androidx.compose.material.icons.Icons.Outlined.AccountCircle
         }, color, 22.dp,
     )
 }

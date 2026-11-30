@@ -472,10 +472,19 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
     var confirmUnwatch by remember(id) { mutableStateOf(false) }
     var confirmOff by remember(id) { mutableStateOf(false) }
     // Your lists as icon tiles: amber with a tick once it's on that list.
+    // The start of the journey: Add to basket (checked in the background, then decided in Check out).
+    // The main button when nothing is known to play right now; Play best stays first when it does.
+    val f0 = Playback.fetch
+    val playsNow = NextStatus.of(id)?.group == NextStatus.Group.READY ||
+        (Playback.titleId == id && f0 != null && f0.done && app.stremiolite.StreamParse.hasPlayable(f0.found))
+    Button(
+        if (basket) "In your basket ✓  (tap to take it out)" else "Add to basket",
+        Modifier.fillMaxWidth(), primary = !basket && !playsNow, icon = Icons.Outlined.ShoppingBasket,
+    ) {
+        MyQueue.toggleBasket(id, type, name, year)
+        note = if (basket) "Taken out of the basket" else "In the basket: its streams are checked, then choose in Basket › Check out"
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Tile("Basket", Icons.Outlined.ShoppingBasket, basket, Modifier.weight(1f)) {
-            MyQueue.toggleBasket(id, type, name, year); note = if (basket) "Removed from basket" else "Added to basket"
-        }
         Tile("Favourites", Icons.Outlined.FavoriteBorder, fav, Modifier.weight(1f)) {
             MyQueue.toggleFavourite(id, type, name); note = if (fav) "Removed from Favourites" else "Added to Favourites"
         }

@@ -11,10 +11,13 @@ object CheckOutList {
     private fun checked(c: android.content.Context) = BasketList.all(c).filter { NextStatus.of(it.id) != null }
 
     fun summary(app: MainActivity): String {
+        val all = BasketList.all(app)
+        if (all.isEmpty()) return "empty  ►"
         val list = checked(app)
-        if (list.isEmpty()) return "nothing to decide"
         val ok = list.count { CheckOut.playable(it.id) }
-        return "$ok play now · ${list.size - ok} to wait for  ►"
+        val checking = all.size - list.size
+        return listOfNotNull(ok.takeIf { it > 0 }?.let { "$it play now" }, (list.size - ok).takeIf { it > 0 }?.let { "$it to wait for" },
+            checking.takeIf { it > 0 }?.let { "$it checking" }).joinToString(" · ") + "  ►"
     }
 
     /** Checks the basket's titles (they move here) and Next watch's films, in the background. */
@@ -46,17 +49,21 @@ object CheckOutList {
     fun screen(app: MainActivity): Screen {
         lateinit var s: Screen
         fun build(): List<Row> {
-            val list = checked(app)
-            if (list.isEmpty()) return listOf(Row("Nothing to decide."))
+            // Everything in the basket: still being checked, or checked with what it can be.
+            val list = BasketList.all(app)
+            if (list.isEmpty()) return listOf(Row("Empty: add titles with Add to basket on their page."))
             return list.map { e ->
-                Row(Marks.title(Marks.BASKET, e.name) + if (e.year.isNotEmpty()) " (${e.year})" else "", CheckOut.line(e.id) + "  ►", opens = { choose(app, e) })
-            } + listOf(Row("────────────────────"), Row("Take all out", "►", opens = {
+                val label = Marks.title(Marks.BASKET, e.name) + if (e.year.isNotEmpty()) " (${e.year})" else ""
+                if (NextStatus.of(e.id) == null) Row(label, "checking streams…  ►",
+                    opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) })
+                else Row(label, CheckOut.line(e.id) + "  ►", opens = { choose(app, e) })
+            } + listOf(Row("────────────────────"), Row("Empty the basket", "►", opens = {
                 confirmScreen(app, "Take all out?", "Takes all ${list.size} out of the basket, on every device.", "Yes, all ${list.size}") {
                     list.forEach { BasketList.done(app, it.id) }; app.toast("Taken out"); app.back()
                 }
             }))
         }
-        s = Screen("Check Out", build())
+        s = Screen("Check out", build())
         s.onShow = { s.rows = build(); app.refresh(s) }
         return s
     }
