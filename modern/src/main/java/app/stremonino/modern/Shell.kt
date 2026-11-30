@@ -76,6 +76,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
             when (page) {
                 is Page.Folder -> FolderScreen(page, tv) { open = it }
                 is Page.Catalogue -> if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv, page.list) { open = it }
+                    else if (page.addon === ForYouRows.addon) ForYouScreen(ForYouPage(), tv, page.list) { open = it }
                     else CatalogueScreen(page, tv) { open = it }
                 Page.Search -> SearchScreen(tv) { open = it }
                 is Page.SearchGroup -> SearchGroupScreen(page, tv) { open = it }
@@ -87,17 +88,17 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
             }
         }
         if (tv) Row(Modifier.fillMaxSize().background(Ink.ground)) {
-            Rail(tab) { Pages.stack.clear(); tab = it }
+            Rail(tab) { if (it == Tab.Search) SearchModel.fresh(); Pages.stack.clear(); tab = it }
             Box(Modifier.weight(1f).fillMaxHeight()) { body() }
         } else Column(Modifier.fillMaxSize().background(Ink.ground)) {
             Box(Modifier.weight(1f).fillMaxWidth()) { body() }
-            BottomTabs(tab) { Pages.stack.clear(); tab = it }
+            BottomTabs(tab) { if (it == Tab.Search) SearchModel.fresh(); Pages.stack.clear(); tab = it }
         }
         return
     }
     if (tv) {
         Row(Modifier.fillMaxSize().background(Ink.ground)) {
-            Rail(tab) { tab = it }
+            Rail(tab) { if (it == Tab.Search) SearchModel.fresh(); tab = it }
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 UpdateBar(tv)
                 Box(Modifier.weight(1f).fillMaxWidth()) { Content(tab, tv, { open = it }, onSignOut) }
@@ -107,7 +108,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         Column(Modifier.fillMaxSize().background(Ink.ground)) {
             UpdateBar(tv)
             Box(Modifier.weight(1f).fillMaxWidth()) { Content(tab, tv, { open = it }, onSignOut) }
-            BottomTabs(tab) { tab = it }
+            BottomTabs(tab) { if (it == Tab.Search) SearchModel.fresh(); tab = it }
         }
     }
 }
@@ -134,7 +135,7 @@ private fun Content(tab: Tab, tv: Boolean, onOpen: (Meta) -> Unit, onSignOut: ()
         Tab.Basket -> WatchingScreen(tv, onOpen)
         Tab.Browse -> HomeScreen(tv, onOpen)
         Tab.Index -> IndexScreen(tv)
-        Tab.Search -> SearchScreen(tv, asTab = true, onOpen = onOpen)
+        Tab.Search -> androidx.compose.runtime.key(SearchModel.resets) { SearchScreen(tv, asTab = true, onOpen = onOpen) }
         Tab.You -> SettingsScreen(tv, onSignOut)
     }
 }

@@ -74,6 +74,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Checklist
 import app.stremiolite.CheckOut
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Refresh
 import app.stremiolite.WatchState
 import app.stremiolite.NextWatch
@@ -249,6 +250,8 @@ object MyQueue {
 
 /** Watching's folders, in Classic's order. [queue]: the queue folder it shows (each title in one of those only). */
 enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Folder? = null, val later: String = "") {
+    /** Everything on its way, together: Continue, Next watch, Ready, Waiting and Check out, in sections. */
+    ALL("All", Icons.Outlined.Inventory2),
     CONTINUE("Continue watching", Icons.Outlined.History, Queue.Folder.CONTINUE),
     NEXT("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, Queue.Folder.NEXT),
     READY("Ready", Icons.Outlined.CheckCircle, Queue.Folder.READY),
@@ -256,7 +259,6 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     CALENDAR("Calendar", Icons.Outlined.CalendarMonth),
     WATCHED("Watched", Icons.Outlined.Visibility),
     FAVOURITES("Favourites", Icons.Outlined.FavoriteBorder),
-    FOR_YOU("For you", Icons.Outlined.AutoAwesome),
     /** What you've added to the basket: each checked in the background, then you choose where it goes. */
     CHECKOUT("Check out", Icons.Outlined.ShoppingBasket),
 }
@@ -287,13 +289,23 @@ private fun waits(): Map<String, Pair<Boolean, Long>> =
 
 private val day = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK)
 
+/** The parts of the journey All shows, in order. */
+private val ALL_PARTS = listOf(WFolder.CONTINUE, WFolder.NEXT, WFolder.READY, WFolder.WAITING, WFolder.CHECKOUT)
+/** The last [contents], for All's sections. */
+private var lastAll: Map<WFolder, List<Queue.Item>> = emptyMap()
+
 /** Each Watching folder's titles, with Classic's detail for each. */
 private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
+    val m = contentsOf(q)
+    lastAll = m
+    return m + (WFolder.ALL to ALL_PARTS.flatMap { m[it].orEmpty() }.distinctBy { it.titleId.ifEmpty { it.id } })
+}
+
+private fun contentsOf(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
     val infos = AccountLibrary.infos().filter { it.type == "movie" || it.type == "series" }
     val w = waits()
     return WFolder.entries.associateWith { f ->
         when {
-            f == WFolder.FOR_YOU -> ForYouModel.result?.top.orEmpty().map { ForYouModel.item(it) }
             f == WFolder.NEXT -> q.folders[Queue.Folder.NEXT].orEmpty().map { i ->
                 Queue.Item(i.id, i.type, i.name, i.year, nextStatus(i.id, w)?.detail ?: "checking…", i.titleId, i.show)
             }
@@ -330,12 +342,8 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
         listOfNotNull(ok.takeIf { it > 0 }?.let { "$it play now" }, (items.size - checking - ok).takeIf { it > 0 }?.let { "$it to wait for" },
             checking.takeIf { it > 0 }?.let { "$it checking" }).joinToString(" · ")
     }
-    WFolder.FOR_YOU -> when {
-        !ForYouModel.hasKey() -> "needs a TMDB key (Settings)"
-        items.isEmpty() && ForYouModel.building -> "finding suggestions…"
-        items.isEmpty() -> "nothing yet"
-        else -> "${items.size} top picks"
-    }
+    WFolder.ALL -> if (items.isEmpty()) "nothing on its way" else "${items.size} titles · " + ALL_PARTS.mapNotNull { p ->
+        lastAll[p].orEmpty().size.takeIf { it > 0 }?.let { "$it ${p.title.lowercase()}" } }.joinToString(" · ")
     WFolder.NEXT -> if (items.isEmpty()) "empty" else {
         // As Classic: "2 ready · 1 on the way" once known.
         val w = waits()
@@ -458,12 +466,8 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                 by[null]?.let { "Checking…" to it },
             )
         }
-        // As Classic's For you rows: Top picks, Because you watched…, More like your favourites.
-        WFolder.FOR_YOU -> ForYouModel.result?.let { r ->
-            listOf("Top picks for you" to r.top.map { ForYouModel.item(it) }) +
-                r.because.map { (seed, l) -> "Because you watched ${seed.name}" to l.map { ForYouModel.item(it) } } +
-                listOf("More like your favourites" to r.favourites.map { ForYouModel.item(it) })
-        }.orEmpty().filter { it.second.isNotEmpty() }
+        // The overview: each part of the journey as a section.
+        WFolder.ALL -> ALL_PARTS.map { it.title to lastAll[it].orEmpty() }.filter { it.second.isNotEmpty() }
         WFolder.CALENDAR -> CalendarModel.groups()
         WFolder.WATCHED -> listOf("" to items.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) })
         WFolder.WAITING -> waitGroups!!.let { g ->
@@ -501,13 +505,6 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     f == WFolder.CALENDAR -> Text(CalendarModel.status(), fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
                     f == WFolder.WAITING -> if (waitGroups!!.count == 0) Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
                     items.isEmpty() -> Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
-                }
-                if (f == WFolder.FOR_YOU) {
-                    if (!ForYouModel.hasKey()) Text("For you needs a TMDB key: add it in Classic's Settings (it syncs here).", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
-                    else Button(if (ForYouModel.building) "Finding suggestions…" else "Refresh suggestions", Modifier.fillMaxWidth(), icon = Icons.Outlined.Refresh) {
-                        ForYouModel.refresh(force = true)
-                    }
-                    if (ForYouModel.note.isNotEmpty()) Text(ForYouModel.note, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
                 }
                 if (f == WFolder.WATCHED) {
                     // Classic's "Search my history" and "Your stats", at the top of Watched.

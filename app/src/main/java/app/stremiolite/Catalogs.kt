@@ -32,9 +32,8 @@ object Catalogs {
 
         val placeKey = "cat:${a.transportUrl}|${c.type}|${c.id}"
         // Return to the same line as last time (loading further pages if needed, up to a limit).
-        var pending: Int? = app.savedPlace(placeKey)?.takeIf { it in 3..400 }
-        // Row 0 is "About this row"; titles start at row 1.
-        val about = Row("About this row", "►", opens = { aboutRow(app, a, c) })
+        var pending: Int? = app.savedPlace(placeKey)?.takeIf { it in 2..400 }
+        // Row 0 is Sort; titles start at row 1.
         // Any list can be sorted: the row's own order, name, newest, oldest or highest rated.
         var sort = MetaSort.Mode.RELEVANCE
         lateinit var rebuildRef: () -> Unit
@@ -52,7 +51,7 @@ object Catalogs {
                 .let { l -> if (aged) l.filter { KidsGuard.allows(app, it.id) } else l }
             shown = visible.size
             sortRow.detail = "◄ " + (if (sort == MetaSort.Mode.RELEVANCE) "the row's order" else sort.label) + " ►"
-            val rows = MetaSort.apply(visible, sort) { it }.mapTo(ArrayList<Row>(visible.size + 4).apply { add(about); add(sortRow) }) { m ->
+            val rows = MetaSort.apply(visible, sort) { it }.mapTo(ArrayList<Row>(visible.size + 4).apply { add(sortRow) }) { m ->
                 val mark = marks[m.id]
                 // Play/Pause on a title while browsing puts it in (or out of) the basket.
                 Row(Marks.title(mark, m.name), detail(m), opens = { Details.screen(app, a, m) }, play = PlayKind.basket {
@@ -99,7 +98,7 @@ object Catalogs {
             }
         }
 
-        screen = Screen(title, listOf(about, Row("Loading…")), tag = typeLabel(c.type))
+        screen = Screen(title, listOf(Row("Loading…")), tag = typeLabel(c.type))
         screen.key = placeKey
         screen.position = 1
         screen.onShow = {

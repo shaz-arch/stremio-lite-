@@ -129,7 +129,10 @@ object SearchModel {
     val done get() = if (ai) answered > 0 else answered >= sources.size
 
     /** Opening Search from Watching starts fresh: the box empty, your recent searches below. */
-    fun fresh() { run++; query = ""; ai = false; aiError = null; found = emptyList(); errors.clear(); answered = 0; sources = emptyList() }
+    /** Bumped by [fresh]: the Search tab starts over (empty box, top of the page). */
+    var resets by mutableStateOf(0)
+        private set
+    fun fresh() { resets++; run++; query = ""; ai = false; aiError = null; found = emptyList(); errors.clear(); answered = 0; sources = emptyList() }
 }
 
 /** One group of results (Films, Shows…), opened from Search as its own list, with Sort. */
@@ -166,7 +169,9 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
     @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
     val pad = if (tv) 40.dp else 20.dp
     val hasAi = Shared.text("geminiKey").isNotBlank()
-    LaunchedEffect(Unit) { if (SearchModel.query.isEmpty()) runCatching { focus.requestFocus() } }
+    LaunchedEffect(SearchModel.resets) {
+        if (SearchModel.query.isEmpty()) { runCatching { Page.Search.list.scrollToItem(0) }; runCatching { focus.requestFocus() } }
+    }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = Page.Search.list,
@@ -189,6 +194,8 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button("Search", primary = true) { SearchModel.search(text) }
                     if (hasAi) Button("Ask AI") { SearchModel.askAi(text) }
+                    // Start again: clears the box and the results.
+                    if (text.isNotEmpty() || SearchModel.query.isNotEmpty()) Button("New search") { text = ""; SearchModel.fresh() }
                 }
             }
         }

@@ -119,11 +119,11 @@ object HomeModel {
         val front = Layout.front(entries, layout).distinctBy { Folders.rowKey(it.addon, it.catalog) }
         tree = Layout.tree(entries, layout)
         val keep = rows.associateBy { it.key }
-        val main = front.filter { it.addon !== ComingRows.addon }.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
+        val main = front.filter { it.addon !== ComingRows.addon && it.addon !== ForYouRows.addon }.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
         rows.clear()
         front.forEach { e ->
             val key = Folders.rowKey(e.addon, e.catalog)
-            val tag = if (e.addon === ComingRows.addon) "by release date" else (if (e.addon === main) "" else e.addon.name.substringBefore('|').trim().take(18) + " · ") + MetaParse.typeLabel(e.catalog.type)
+            val tag = if (e.addon === ComingRows.addon) "by release date" else if (e.addon === ForYouRows.addon) "picked for you" else (if (e.addon === main) "" else e.addon.name.substringBefore('|').trim().take(18) + " · ") + MetaParse.typeLabel(e.catalog.type)
             rows += PosterRow(e.addon, e.catalog, e.name, tag).also { n -> keep[key]?.let { o -> n.items = o.items; n.stale = o.stale } }
         }
     }
@@ -139,6 +139,7 @@ object HomeModel {
 
     fun loadRow(r: PosterRow) {
         if ((r.items != null && !r.stale) || r.loading) return
+        if (r.addon === ForYouRows.addon) { ForYouRows.load(r); return }
         // Coming soon: from your Releases lists, soonest first (not an add-on of its own).
         if (r.addon === ComingRows.addon) {
             r.loading = true
