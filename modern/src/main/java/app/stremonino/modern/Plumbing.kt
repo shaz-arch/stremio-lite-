@@ -9,6 +9,7 @@ import app.stremiolite.Http
 import app.stremiolite.Layout
 import app.stremiolite.Platform
 import app.stremiolite.SharedSettings
+import app.stremiolite.AccountLibrary
 import app.stremiolite.Storage
 import app.stremiolite.Stremio
 import app.stremiolite.Sync
@@ -99,6 +100,32 @@ object Shared {
     fun forget() = prefs.edit().clear().apply()
 
     fun layout(): Layout.Data = Layout.parse(prefs.getString("layout", null))
+
+    /**
+     * Changes the shared settings and sends them to your account. The account's latest are taken
+     * first (so a change made in Classic meanwhile isn't undone), then [change] runs on those, then
+     * they're sent; [done] runs on the main thread after.
+     */
+    fun change(change: () -> Unit, done: (Result<Unit>) -> Unit = {}) {
+        ModernPlatform.async({
+            runCatching { syncIn() }
+            change()
+            outgoing = null
+            SharedSettings.syncOut(host)
+            outgoing
+        }) { r ->
+            r.getOrNull()?.let { AccountLibrary.put(Account.authKey, it) }
+            done(r.map { })
+        }
+    }
+    @Volatile private var outgoing: JSONObject? = null
+
+    fun putLayout(d: Layout.Data) = prefs.edit().putString("layout", Layout.json(d)).commit()
+    fun setHidden(key: String, hide: Boolean) {
+        val now = hiddenRows().toMutableSet()
+        if (hide) now += key else now -= key
+        prefs.edit().putStringSet("hiddenRows", now).commit()
+    }
     fun hiddenRows(): Set<String> = prefs.getStringSet("hiddenRows", emptySet()) ?: emptySet()
     /** A text setting from the account ("" if not set), e.g. "tmdbKey", "watchRegion". */
     fun text(key: String): String = runCatching { prefs.getString(key, null) }.getOrNull() ?: ""
@@ -140,7 +167,7 @@ object Shared {
             val key = Account.authKey ?: return null
             return Sync.pullIds(key, listOf(SharedSettings.ID)).optJSONObject(0)?.toString()
         }
-        // Read-only for now: Modern never changes the account's settings yet.
-        override fun putRecord(item: JSONObject) {}
+        // Sent from the main thread once worked out ([change]).
+        override fun putRecord(item: JSONObject) { outgoing = item }
     }
 }

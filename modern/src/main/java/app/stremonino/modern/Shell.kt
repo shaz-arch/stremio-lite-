@@ -72,6 +72,8 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
             when (page) {
                 is Page.Folder -> FolderScreen(page, tv) { open = it }
                 is Page.Catalogue -> CatalogueScreen(page, tv) { open = it }
+                is ArrangePage -> ArrangeScreen(page, tv)
+                else -> {}
             }
         }
         if (tv) Row(Modifier.fillMaxSize().background(Ink.ground)) {
