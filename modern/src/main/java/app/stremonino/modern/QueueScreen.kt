@@ -209,7 +209,7 @@ object MyQueue {
         ModernPlatform.async({ WaitingList.better(HomeModel.addonsNow(), id, type, name, year) }) { r ->
             r.onSuccess { e ->
                 val refused = CheckOut.cantWaitForBetter(e)
-                if (refused != null) done(refused) else { put(Queue.withWaiting(AccountLibrary.raw(WaitingList.ID), e)); outOfBasket(id); done("Waiting for a better version") }
+                if (refused != null) { NextStatus.forget(id); waitForStream(id, type, name, year); done(CheckOut.STREAM_INSTEAD) } else { put(Queue.withWaiting(AccountLibrary.raw(WaitingList.ID), e)); outOfBasket(id); done("Waiting for a better version") }
             }
                 .onFailure { done("Couldn't note the current version: " + Http.describe(it)) }
         }

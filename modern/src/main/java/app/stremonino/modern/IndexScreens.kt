@@ -85,12 +85,7 @@ fun IndexScreen(tv: Boolean) {
             tree.folders.isEmpty() -> item { Text("No folders: every row is on Browse.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
             else -> items(tree.folders, key = { it.path }) { n -> FolderLine(n, tv) { Pages.open(Page.Folder(n)) } }
         }
-        // As Classic's Coming soon: films and shows on their way, from your Releases lists.
-        item(key = "coming") {
-            Text("Coming soon", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
-        }
-        item(key = "coming-films") { ListLine("Films", "cinema releases, this week and later", tv) { Pages.open(ComingSoonPage("movie")) } }
-        item(key = "coming-shows") { ListLine("Shows", "new series starting soon", tv) { Pages.open(ComingSoonPage("series")) } }
+
     }
 }
 

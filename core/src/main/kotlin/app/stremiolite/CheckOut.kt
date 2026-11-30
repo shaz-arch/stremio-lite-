@@ -49,6 +49,9 @@ object CheckOut {
         next.filter { !it.isEpisode && NextStatus.of(it.id)?.let { s -> s.group != NextStatus.Group.READY } == true }
 
     /** Wait for better needs something that plays to beat: the reason it's refused, or null. */
+    /** Wait for better found nothing that really opens: it waits for a stream instead. */
+    const val STREAM_INSTEAD = "None of the streams found actually plays, so it's waiting for a stream instead"
+
     fun cantWaitForBetter(e: WaitingList.Entry): String? =
         if (e.have == WaitingList.NOTHING) "Nothing plays yet, so there's nothing to beat: it can only wait for a stream" else null
 
