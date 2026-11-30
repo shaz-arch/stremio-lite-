@@ -8,6 +8,11 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(297, listOf(
+            "Modern: Browse shows all your rows (it now reads each add-on's current rows, as Classic does).",
+            "Modern: updates install from inside the app (Settings, or the bar at the top when one's ready).",
+            "Modern: Settings › Player: VLC or Just Player. Subtitles go to VLC as a file it can read.",
+        )),
         Note(259, listOf(
             "Updates install straight from the app (no browser or Downloader): allow Stremonino to install apps the first time.",
         )),

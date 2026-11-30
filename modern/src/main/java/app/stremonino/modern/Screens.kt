@@ -205,6 +205,11 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         Heading("Settings", tv)
         Info("Account", Account.email.ifEmpty { "signed in" })
         Info("Version", BuildConfig.VERSION_NAME)
+        val c = androidx.compose.ui.platform.LocalContext.current
+        val up = Updates.available
+        if (up != null) Button("Install build $up", primary = true) { Updates.install(c) }
+        else Button("Check for updates") { Updates.check(force = true) }
+        if (Updates.status.isNotEmpty()) Text(Updates.status, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
         Info("Rows", "${HomeModel.rows.size} on Home, from your account's layout")
         val just = Playback.player == Playback.JUST
         Button("Player: " + if (just) "Just Player" else "VLC", icon = null) {

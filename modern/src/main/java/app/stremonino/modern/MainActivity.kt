@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (Account.authKey != null) Library.pull()
+        Updates.check()
     }
 
     /** A TV (Fire TV, Android TV) gets the remote-first layout; anything else the phone one. */
@@ -61,6 +62,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (Updates.status(this, intent)) return
         openFrom(intent)
     }
 

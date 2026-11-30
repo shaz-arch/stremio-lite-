@@ -47,7 +47,9 @@ object HomeModel {
         val key = Account.authKey ?: return
         status = "Loading your add-ons…"
         ModernPlatform.async({
-            val list = Stremio.parseAddons(Stremio.addonsJson(key))
+            // Each add-on's current rows from its own manifest, as Classic: the account keeps a slimmed
+            // copy (AIOMetadata's stored manifest has only a few of the rows you set up).
+            val list = Stremio.parseAddons(Stremio.withLiveManifests(Stremio.addonsJson(key)))
             // Your layout and hidden rows from the account; still shows rows if that fails.
             val synced = runCatching { Shared.syncIn() }
             val layout = Shared.layout()
@@ -86,7 +88,7 @@ object HomeModel {
     fun addonsNow(): List<Addon> {
         if (addons.isNotEmpty()) return addons
         val key = Account.authKey ?: return emptyList()
-        return Stremio.parseAddons(Stremio.addonsJson(key)).also { addons = it }
+        return Stremio.parseAddons(Stremio.withLiveManifests(Stremio.addonsJson(key))).also { addons = it }
     }
 
     fun loadRow(r: PosterRow) {
