@@ -201,7 +201,20 @@ object Playback {
         if (startAt > 0) putExtra("position", startAt) else if (direct) putExtra("from_start", true)
     }
 
+    /** Gives the subtitles up to 20s more if they're still coming (as Stremio waits for them), then plays. */
     private fun start(s: Stream, w: Watch, startAt: Long) {
+        val f = subs
+        val playing = status
+        if (f == null || f.done || subtitle() != null) { launch(s, w, startAt, playing); return }
+        status = "Finding subtitles…"
+        var went = false
+        val go = { if (!went) { went = true; launch(s, w, startAt, playing) } }
+        f.listen { if (f.done || subtitle() != null) go() }
+        app.stremiolite.Platform.async.later(20_000) { go() }
+    }
+
+    private fun launch(s: Stream, w: Watch, startAt: Long, playing: String) {
+        status = playing
         prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
             .putLong("launched", System.currentTimeMillis()).apply()
         val sub = subtitle()
