@@ -491,7 +491,7 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
                 if (mode == app.stremiolite.Following.EPISODES) { AccountLibrary.put(Account.authKey, app.stremiolite.Following.unfollow(rec, id)); note = "Stopped following $name" }
                 else { AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, id, name, app.stremiolite.Following.EPISODES)); note = "Following: you'll hear about new episodes and seasons" }
             }
-            Tile("Follow: seasons", Icons.Outlined.Notifications, mode == app.stremiolite.Following.SEASONS, Modifier.weight(1f)) {
+            Tile("Follow: seasons", Icons.Outlined.NotificationsNone, mode == app.stremiolite.Following.SEASONS, Modifier.weight(1f)) {
                 if (mode == app.stremiolite.Following.SEASONS) { AccountLibrary.put(Account.authKey, app.stremiolite.Following.unfollow(rec, id)); note = "Stopped following $name" }
                 else { AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, id, name, app.stremiolite.Following.SEASONS)); note = "Following: you'll hear when a new season starts" }
             }
