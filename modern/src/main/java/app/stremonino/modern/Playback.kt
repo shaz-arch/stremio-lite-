@@ -64,7 +64,7 @@ object Playback {
     /** The player (Settings › Player): VLC, or Just Player, which loads subtitle links itself. */
     var player by mutableStateOf(VLC)
         private set
-    fun setPlayer(p: String) { player = p; prefs.edit().putString("player", p).apply() }
+    fun choosePlayer(p: String) { player = p; prefs.edit().putString("player", p).apply() }
     fun installed(pkg: String): Boolean = runCatching { context?.packageManager?.getPackageInfo(pkg, 0) != null }.getOrDefault(false)
 
     /** Which film or episode the lines below are about, and its title. */
