@@ -35,7 +35,11 @@ object Follow {
 
     fun followsFilm(c: Context, id: String) = films(c).any { it.id == id }
 
-    fun followFilms(c: Context, films: List<Following.Film>) { if (films.isNotEmpty()) History.putRemote(c, Following.followFilms(record(c), films)) }
+    fun followFilms(c: Context, films: List<Following.Film>) {
+        if (films.isEmpty()) return
+        History.putRemote(c, Following.followFilms(record(c), films))
+        films.forEach { BasketList.done(c, it.id) }
+    }
 
     fun unfollowFilms(c: Context, ids: Collection<String>) { if (ids.isNotEmpty()) History.putRemote(c, Following.unfollowFilms(record(c), ids)) }
 

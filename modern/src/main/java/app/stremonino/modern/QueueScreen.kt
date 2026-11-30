@@ -99,10 +99,15 @@ object MyQueue {
         else Queue.withBasket(AccountLibrary.raw(Basket.ID), NextWatch.Entry(id, type, name, year)),
     )
 
-    fun toggleNext(id: String, type: String, name: String, year: String, show: String = "") = put(
-        if (inNext(id)) Queue.withoutNext(AccountLibrary.raw(NextWatch.ID), id)
-        else Queue.withNext(AccountLibrary.raw(NextWatch.ID), NextWatch.Entry(id, type, name, year, show)),
-    )
+    fun toggleNext(id: String, type: String, name: String, year: String, show: String = "") {
+        val adding = !inNext(id)
+        put(
+            if (!adding) Queue.withoutNext(AccountLibrary.raw(NextWatch.ID), id)
+            else Queue.withNext(AccountLibrary.raw(NextWatch.ID), NextWatch.Entry(id, type, name, year, show)),
+        )
+        // Into Next watch: it's decided, so it leaves the basket (and Check Out).
+        if (adding) outOfBasket(id)
+    }
 
     fun removeWaiting(id: String) = put(Queue.withoutWaiting(AccountLibrary.raw(WaitingList.ID), id))
 
@@ -191,15 +196,20 @@ object MyQueue {
     }
 
     /** "Tell me when a stream is available". */
-    fun waitForStream(id: String, type: String, name: String, year: String) =
+    fun waitForStream(id: String, type: String, name: String, year: String) {
         put(Queue.withWaiting(AccountLibrary.raw(WaitingList.ID), WaitingList.Entry(id, type, name, year, 0)))
+        outOfBasket(id)
+    }
+
+    /** Once a title has somewhere to go (Next watch, Waiting), it's decided: out of the basket and Check Out. */
+    fun outOfBasket(id: String) { if (inBasket(id)) put(Queue.withoutBasket(AccountLibrary.raw(Basket.ID), id)) }
 
     /** "Tell me when a better version appears": notes what Play best would pick now, so the check knows what to beat. */
     fun waitForBetter(id: String, type: String, name: String, year: String, done: (String) -> Unit) {
         ModernPlatform.async({ WaitingList.better(HomeModel.addonsNow(), id, type, name, year) }) { r ->
             r.onSuccess { e ->
                 val refused = CheckOut.cantWaitForBetter(e)
-                if (refused != null) done(refused) else { put(Queue.withWaiting(AccountLibrary.raw(WaitingList.ID), e)); done("Waiting for a better version") }
+                if (refused != null) done(refused) else { put(Queue.withWaiting(AccountLibrary.raw(WaitingList.ID), e)); outOfBasket(id); done("Waiting for a better version") }
             }
                 .onFailure { done("Couldn't note the current version: " + Http.describe(it)) }
         }
@@ -238,11 +248,11 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     NEXT("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, Queue.Folder.NEXT),
     READY("Ready", Icons.Outlined.CheckCircle, Queue.Folder.READY),
     WAITING("Waiting", Icons.Outlined.Schedule, Queue.Folder.WAITING),
-    CALENDAR("Calendar", Icons.Outlined.CalendarMonth, later = "The Calendar (and following shows) comes as its own step."),
+    CALENDAR("Calendar", Icons.Outlined.CalendarMonth),
     WATCHED("Watched", Icons.Outlined.Visibility),
     FAVOURITES("Favourites", Icons.Outlined.FavoriteBorder),
-    BASKET("Basket", Icons.Outlined.ShoppingBasket, Queue.Folder.BASKET),
     CHECKOUT("Check Out", Icons.Outlined.Checklist),
+    BASKET("Basket", Icons.Outlined.ShoppingBasket, Queue.Folder.BASKET),
     FOR_YOU("For you", Icons.Outlined.AutoAwesome),
 }
 
@@ -297,7 +307,7 @@ private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
 /** The folder's status, as Classic shows it under each Watching line. */
 private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
     WFolder.SEARCH -> "find a film or show"
-    WFolder.CALENDAR -> "coming as its own step"
+    WFolder.CALENDAR -> CalendarModel.summary()
     WFolder.CONTINUE, WFolder.READY -> if (items.isEmpty()) "nothing yet" else "${items.size}"
     WFolder.WATCHED -> if (items.isEmpty()) "" else "${items.size}"
     WFolder.WAITING -> WaitingModel.groups(MyQueue.lists()).let { g ->
@@ -419,6 +429,8 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     var confirmShows by remember(f) { mutableStateOf(false) }
     @Suppress("UNUSED_VARIABLE") val wv = WaitingModel.version
     if (f == WFolder.WAITING) LaunchedEffect(f) { WaitingModel.load() }
+    @Suppress("UNUSED_VARIABLE") val cv = CalendarModel.version
+    if (f == WFolder.CALENDAR) LaunchedEffect(f) { CalendarModel.open() }
     val waitGroups = if (f == WFolder.WAITING) WaitingModel.groups(MyQueue.lists()) else null
 
     val w = remember(Library.version, QueueNav.checked) { waits() }
@@ -438,11 +450,12 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                 r.because.map { (seed, l) -> "Because you watched ${seed.name}" to l.map { ForYouModel.item(it) } } +
                 listOf("More like your favourites" to r.favourites.map { ForYouModel.item(it) })
         }.orEmpty().filter { it.second.isNotEmpty() }
+        WFolder.CALENDAR -> CalendarModel.groups()
         WFolder.WATCHED -> listOf("" to items.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) })
         WFolder.WAITING -> waitGroups!!.let { g ->
             listOf(
                 "Films: waiting for a stream" to g.stream, "Films: waiting for a better version" to g.better,
-                "Shows: waiting for a new season" to g.seasons, "Shows: waiting for new episodes" to g.episodes,
+                "Shows: waiting for new episodes" to g.episodes, "Shows: waiting for a new season" to g.seasons,
             )
         }
         else -> listOf("" to items)
@@ -460,7 +473,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     Spacer(Modifier.weight(1f))
                     if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
                 }
-                if (f != WFolder.SEARCH && f != WFolder.CALENDAR) Button("Sort: ${sort.label}") { sort = sort.next() }
+                if (f != WFolder.SEARCH && f != WFolder.CALENDAR && f != WFolder.WAITING) Button("Sort: ${sort.label}") { sort = sort.next() }
                 if (f == WFolder.WAITING) {
                     val ready = MyQueue.lists().folders[Queue.Folder.READY].orEmpty().size
                     ListLine("Moved to Ready", (if (ready == 0) "none yet" else "$ready") + " ›", tv) { QueueNav.folder = WFolder.READY }
@@ -470,6 +483,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                 if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
                 when {
                     f.later.isNotEmpty() -> Text(f.later, fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                    f == WFolder.CALENDAR -> Text(CalendarModel.status(), fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
                     f == WFolder.WAITING -> if (waitGroups!!.count == 0) Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
                     items.isEmpty() -> Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
                 }

@@ -8,6 +8,12 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(309, listOf(
+            "Choosing Next watch or Waiting for a title (from Check Out or its page) takes it out of the basket and Check Out.",
+            "Watching: Check Out sits above Basket. Waiting: shows waiting for new episodes come before new seasons.",
+            "Clear all (asked twice) on Next watch, Ready, Check Out and Waiting; Sort on catalogue lists.",
+            "Modern: the Calendar, and Coming soon (films and shows) at the end of the Index.",
+        )),
         Note(306, listOf(
             "Check Out (Watching): basket titles get their streams checked by themselves, then you choose Next watch, Wait for a stream, Wait for better, or take it out.",
             "Next watch only holds what plays; the rest waits for a stream and comes back via Ready. A film with a working stream is ready even before its digital release.",

@@ -77,6 +77,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 is Page.AboutRow -> AboutRowScreen(page, tv)
                 is ArrangePage -> ArrangeScreen(page, tv)
                 is SetupPage -> SetupScreen(page, tv)
+                is ComingSoonPage -> ComingSoonScreen(page, tv) { open = it }
                 else -> {}
             }
         }
