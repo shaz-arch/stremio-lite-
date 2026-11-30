@@ -180,8 +180,22 @@ object Playback {
         return when {
             f.found.isEmpty() -> "No streams yet. Tell me when one is available, below."
             best == null -> "${f.found.size} found, none Play best would pick (see Choose a stream)"
-            else -> "${f.found.size} streams found · Play best would play: ${best.summary}"
-        } + (f.failsafeLine()?.let { " · fail-safe used" } ?: "")
+            else -> "${f.found.size} streams found in ${seconds()} s · Play best would play: ${best.summary}"
+        } + (f.failsafeLine()?.let { " · fail-safe used" } ?: "") + subtitleLine().let { if (it.isEmpty()) "" else " · $it" }
+    }
+
+    /** "English subtitles: 3 found (SubSense)", as Classic's Subtitles line; "" with subtitles off. */
+    fun subtitleLine(): String {
+        val lang = language()
+        if (lang.codes.isEmpty()) return ""
+        val s = subs ?: return "subtitles: still looking"
+        val mine = s.found.filter { Languages.matches(it, lang) }
+        return when {
+            mine.isNotEmpty() -> "${lang.name} subtitles: ${mine.size} found (" + mine.map { it.addon }.distinct().joinToString(", ") + ")"
+            !s.done -> "subtitles: still looking"
+            s.found.isEmpty() -> "no subtitles found"
+            else -> "no ${lang.name} subtitles (${s.found.size} in other languages)"
+        }
     }
 
     private fun next(w: Watch, startAt: Long) {

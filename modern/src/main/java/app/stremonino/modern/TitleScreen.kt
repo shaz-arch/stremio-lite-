@@ -387,6 +387,7 @@ private fun StreamPanel(w: Watch, startAt: Long, tv: Boolean, close: () -> Unit)
                 else -> "${f.found.size} found from ${f.addons.size} add-on${if (f.addons.size == 1) "" else "s"} in ${Playback.seconds()} s"
             }
             Text(head, fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
+            Playback.subtitleLine().takeIf { it.isNotEmpty() }?.let { Text(it.replaceFirstChar { c -> c.uppercase() }, fontFamily = Mono, fontSize = 12.sp, color = Ink.dim) }
             f?.failsafeLine()?.let { Text(it, fontFamily = Body, fontSize = 13.sp, color = Ink.amber) }
             f?.notes?.toList()?.forEach { Text("Problem: $it", fontFamily = Body, fontSize = 12.sp, color = Ink.dim) }
             prefer?.let { p ->

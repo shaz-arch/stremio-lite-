@@ -99,13 +99,15 @@ object Streams {
         var started = false
         var checking = false
         val broken = mutableSetOf<Stream>()
+        var doneAt = 0L
 
         rebuild = {
+            if (fetch.done && doneAt == 0L) doneAt = System.currentTimeMillis()
             summary.label = when {
                 fetch.addons.isEmpty() -> "None of your add-ons offers streams for this title."
                 !fetch.done -> "Asking ${fetch.addons.size} add-ons… ${fetch.answered} answered, ${fetch.found.size} streams so far"
                 fetch.found.isEmpty() -> "No playable streams found."
-                else -> "${fetch.found.size} streams from ${fetch.addons.size} add-ons"
+                else -> "${fetch.found.size} streams from ${fetch.addons.size} add-on" + (if (fetch.addons.size == 1) "" else "s") + ", in ${(doneAt - fetch.started) / 1000} s"
             }
             subRow.detail = subs.line()
             // In Play best's order: its score for this device first (★ = what it would pick), then the rest.
