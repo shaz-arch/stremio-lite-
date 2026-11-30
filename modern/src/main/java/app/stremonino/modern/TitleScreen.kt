@@ -64,6 +64,7 @@ import app.stremiolite.SearchRank
 import androidx.compose.material.icons.outlined.EventAvailable
 import app.stremiolite.ForYou
 import app.stremiolite.Ratings
+import app.stremiolite.AccountLibrary
 import app.stremiolite.WhereToWatch
 import app.stremiolite.TitleDetails
 import app.stremiolite.NextStatus
@@ -71,6 +72,7 @@ import app.stremiolite.Video
 import app.stremiolite.WatchState
 import coil.compose.AsyncImage
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -127,6 +129,14 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     // Once the picked episode is watched, Play best goes back to choosing the next one itself.
     LaunchedEffect(Playback.status) { if (Playback.titleId == m.id && Playback.status.startsWith("Watched")) chosen = null }
     val shown = season ?: target?.video?.season ?: episodes.firstOrNull()?.season
+    // Episode scores (TMDB), the whole season in one go, as Classic's season lists.
+    var seasonScores by remember(m.id) { mutableStateOf(0) }
+    LaunchedEffect(f?.id, shown) {
+        val tmdb = Shared.text("tmdbKey")
+        val s = shown ?: return@LaunchedEffect
+        if (f != null && tmdb.isNotBlank() && f.id.startsWith("tt") && !Ratings.triedSeason(f.id, s))
+            ModernPlatform.async({ Ratings.season(tmdb, f.id, s) }) { r -> if (r.getOrNull() == true) seasonScores++ }
+    }
 
     fun watchFor(v: Video?): Watch? {
         val t = f ?: return null
@@ -158,6 +168,10 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         }
         val details: @Composable () -> Unit = { if (f != null) DetailsSection(f, item, tv, openTitle) }
         val epList: LazyListScope.() -> Unit = {
+            // The picked episode's own details, as Classic's episode page (they change with the episode).
+            if (pick != null && f != null) item(key = "episode") {
+                EpisodeDetails(f, pick, episodes, tv) { next -> chosen = next?.id }
+            }
             if (episodes.isNotEmpty()) {
                 item(key = "seasons") {
                     val seasons = episodes.map { it.season }.distinct()
@@ -166,6 +180,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                     }
                 }
                 items(episodes.filter { it.season == shown }, key = { it.id }) { v ->
+                    @Suppress("UNUSED_VARIABLE") val sc = seasonScores
                     EpisodeRow(v, tv, today, watched, item, target?.video?.id == v.id) {
                         // Picks it: Play best (at the top) now says this episode. Press it to play.
                         chosen = v.id
@@ -336,6 +351,7 @@ private fun EpisodeRow(v: Video, tv: Boolean, today: String, watched: Set<String
         else -> ""
     }
     val mark = when { isTarget -> "►"; seen -> "✓"; !aired -> "○"; else -> "" }
+    val score = Ratings.episodeShort(v.id, Ratings.Config(Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null }), Shared.flag("ratingsVotes"), Shared.flag("ratingsPercent")))
     Row(
         Modifier.fillMaxWidth().clip(shape)
             .background(if (isTarget) Color(0xFF2A1F0C) else if (focused) Ink.raised else Color.Transparent)
@@ -349,7 +365,8 @@ private fun EpisodeRow(v: Video, tv: Boolean, today: String, watched: Set<String
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("E${v.episode}  ${v.title.ifBlank { "Episode ${v.episode}" }}", fontFamily = Body, fontWeight = FontWeight.SemiBold,
                 fontSize = if (tv) 17.sp else 14.sp, color = if (aired) Ink.text else Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (info.isNotEmpty()) Text(info, fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.dim)
+            val line = listOf(info, score).filter { it.isNotEmpty() }.joinToString("   ")
+            if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.dim)
             if (progress != null) {
                 Box(Modifier.fillMaxWidth().height(3.dp).background(Ink.line)) {
                     Box(Modifier.fillMaxWidth(progress).height(3.dp).background(Ink.amber))
@@ -463,6 +480,21 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
         }
         Tile("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, next, Modifier.weight(1f)) {
             MyQueue.toggleNext(id, type, name, year); note = if (next) "Removed from Next watch" else "Added to Next watch"
+        }
+    }
+    if (type == "series") {
+        val rec = AccountLibrary.raw(app.stremiolite.Following.ID)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+        val followed = app.stremiolite.Following.isFollowed(id, AccountLibrary.infos(), rec, Shared.flag("autoFollow"))
+        val mode = if (followed) app.stremiolite.Following.mode(rec, id) else ""
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Tile("Follow: episodes", Icons.Outlined.NotificationsActive, mode == app.stremiolite.Following.EPISODES, Modifier.weight(1f)) {
+                if (mode == app.stremiolite.Following.EPISODES) { AccountLibrary.put(Account.authKey, app.stremiolite.Following.unfollow(rec, id)); note = "Stopped following $name" }
+                else { AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, id, name, app.stremiolite.Following.EPISODES)); note = "Following: you'll hear about new episodes and seasons" }
+            }
+            Tile("Follow: seasons", Icons.Outlined.Notifications, mode == app.stremiolite.Following.SEASONS, Modifier.weight(1f)) {
+                if (mode == app.stremiolite.Following.SEASONS) { AccountLibrary.put(Account.authKey, app.stremiolite.Following.unfollow(rec, id)); note = "Stopped following $name" }
+                else { AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, id, name, app.stremiolite.Following.SEASONS)); note = "Following: you'll hear when a new season starts" }
+            }
         }
     }
     if (type == "movie") {
@@ -674,4 +706,36 @@ private fun Tile(label: String, icon: androidx.compose.ui.graphics.vector.ImageV
 fun hoursMinutes(r: String): String {
     val m = Regex("""^\s*(\d+)\s*(min|mins|m)?\s*$""", RegexOption.IGNORE_CASE).find(r)?.groupValues?.get(1)?.toIntOrNull() ?: return r
     return if (m >= 60) "${m / 60}h" + (if (m % 60 > 0) "${m % 60}min" else "") else "${m}min"
+}
+
+/**
+ * The picked episode's own page part, as Classic's: its name, season and episode, release date,
+ * rating (TMDB), what happens, and the next episode (picking it changes all of this).
+ */
+@Composable
+private fun EpisodeDetails(f: Full, v: Video, episodes: List<Video>, tv: Boolean, pickNext: (Video?) -> Unit) {
+    val cfg = Ratings.Config(Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null }), Shared.flag("ratingsVotes"), Shared.flag("ratingsPercent"))
+    var score by remember(v.id) { mutableStateOf(Ratings.knownEpisode(v.id)) }
+    LaunchedEffect(v.id) {
+        val tmdb = Shared.text("tmdbKey")
+        if (score == null && tmdb.isNotBlank() && !Ratings.triedEpisode(v.id))
+            ModernPlatform.async({ Ratings.episode(tmdb, v.id) }) { r -> score = r.getOrNull() }
+    }
+    val i = episodes.indexOfFirst { it.id == v.id }
+    val next = episodes.getOrNull(i + 1)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.raised).border(1.dp, Ink.line, RoundedCornerShape(12.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(WatchState.label(v) + "  " + v.title.ifBlank { "Episode ${v.episode}" }, fontFamily = Display, fontWeight = FontWeight.Bold,
+            fontSize = if (tv) 20.sp else 17.sp, color = Ink.text)
+        InfoLine("Episode", "Season ${v.season}, episode ${v.episode}")
+        if (v.released.length >= 10) InfoLine("Released", MetaParse.niceDate(v.released))
+        score?.let { InfoLine("Rating", Ratings.episodeLine(it, cfg)) }
+        if (v.overview.isNotBlank()) Text(v.overview, fontFamily = Body, fontSize = 14.sp, color = Ink.text)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (next != null) Button("Next: " + WatchState.label(next) + "  " + next.title.ifBlank { "Episode ${next.episode}" }, Modifier.weight(1f)) { pickNext(next) }
+            Button("Back to the show") { pickNext(null) }
+        }
+    }
 }
