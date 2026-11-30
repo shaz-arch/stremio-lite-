@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -66,13 +67,33 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
     if (tv) {
         Row(Modifier.fillMaxSize().background(Ink.ground)) {
             Rail(tab) { tab = it }
-            Box(Modifier.weight(1f).fillMaxHeight()) { Content(tab, tv, { open = it }, onSignOut) }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                UpdateBar(tv)
+                Box(Modifier.weight(1f).fillMaxWidth()) { Content(tab, tv, { open = it }, onSignOut) }
+            }
         }
     } else {
         Column(Modifier.fillMaxSize().background(Ink.ground)) {
+            UpdateBar(tv)
             Box(Modifier.weight(1f).fillMaxWidth()) { Content(tab, tv, { open = it }, onSignOut) }
             BottomTabs(tab) { tab = it }
         }
+    }
+}
+
+/** "Build 297 is ready · Install", across the top of every tab when there's an update. */
+@Composable
+private fun UpdateBar(tv: Boolean) {
+    val n = Updates.available ?: return
+    val c = androidx.compose.ui.platform.LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().then(if (tv) Modifier else Modifier.statusBarsPadding()).background(Ink.raised)
+            .padding(horizontal = if (tv) 40.dp else 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(Updates.status.ifEmpty { "Build $n is ready" }, fontFamily = Body, fontSize = 13.sp, color = Ink.text, modifier = Modifier.weight(1f))
+        Button("Install", primary = true) { Updates.install(c) }
     }
 }
 
