@@ -11,7 +11,9 @@ object NextStatus {
     enum class Group(val heading: String) { READY("Ready now"), SOON("Coming soon"), WAITING("Waiting") }
 
     /** [key] orders titles inside a group (Coming soon: the date, soonest first). */
-    class Status(val group: Group, val detail: String, val key: Long = 0) {
+    class Status(val group: Group, val detail: String, val key: Long = 0, val streams: Int = 0, val best: String = "") {
+        /** "9 streams · best 1080p H.264 WEB-DL", for Check Out. */
+        val found get() = if (streams <= 0) "" else "$streams stream" + (if (streams == 1) "" else "s") + (if (best.isNotEmpty()) " · best $best" else "")
         val shape get() = if (group == Group.READY) Marks.READY else Marks.WAITING
     }
 
@@ -28,10 +30,14 @@ object NextStatus {
 
     private fun metaFirst(addons: List<Addon>) = addons.filter { !it.isLocal }.sortedBy { if (AioRows.isAio(it)) 0 else 1 }
 
-    private fun playable(addons: List<Addon>, type: String, id: String): Int {
+    /** How many streams Play best would take, and the one it would play. */
+    private fun playable(addons: List<Addon>, type: String, id: String): Pair<Int, String> {
         val streamers = addons.filter { !it.isLocal && it.supports("stream", type, id) && Health.isStreamProvider(it) }
-        if (streamers.isEmpty()) return 0
-        return StreamParse.fetchAll(streamers, type, id).count { Best.score(it, 120.0) != null }
+        if (streamers.isEmpty()) return 0 to ""
+        val found = StreamParse.fetchAll(streamers, type, id)
+        val minutes = if (type == "movie") 110.0 else 45.0
+        val ok = found.filter { Best.score(it, minutes) != null }
+        return ok.size to (Best.pick(ok, minutes)?.summary ?: "")
     }
 
     /** Works out [e]'s status (blocking) and remembers it. */
@@ -45,13 +51,14 @@ object NextStatus {
 
     private fun film(addons: List<Addon>, e: NextWatch.Entry, full: Full?, today: Long, tmdbKey: String, region: String): Status {
         val day = ComingSoon.day(full?.releasedDay.orEmpty())
-        // Not out to stream yet (only in cinemas, digital later): anything found now is a fake or a cam.
+        // A stream Play best would play makes it ready, whatever the dates say (it's out early).
+        val (n, best) = playable(addons, "movie", e.id)
+        if (n > 0) return Status(Group.READY, "ready", streams = n, best = best)
+        // Not out to stream yet (only in cinemas, digital later).
         if (tmdbKey.isNotBlank()) runCatching { WhereToWatch.load(tmdbKey, "movie", e.id, "", region) }.getOrNull()?.let { w ->
             if (w.notOutYet(today)) return Status(Group.SOON, w.notOutLabel(today), w.digitalFrom.takeIf { it > 0 } ?: Long.MAX_VALUE - 1)
         }
         if (day > today) return Status(Group.SOON, "out " + ComingSoon.label(day), day)
-        val n = playable(addons, "movie", e.id)
-        if (n > 0) return Status(Group.READY, "ready")
         // No streams and no date: a film announced for later.
         val year = (full?.year ?: e.year).take(4).toIntOrNull()
         val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
@@ -65,8 +72,13 @@ object NextStatus {
             ?: return Status(Group.SOON, "date not set", Long.MAX_VALUE)
         val ep = "S%dE%d".format(first.season, first.episode)
         val day = ComingSoon.day(first.released)
-        if (day > today) return Status(Group.SOON, "starts " + ComingSoon.label(day), day)
-        return if (playable(addons, "series", first.id) > 0) Status(Group.READY, "$ep ready")
+        if (day > today) {
+            // Started early somewhere? A stream that plays makes it ready.
+            val (n, best) = playable(addons, "series", first.id)
+            return if (n > 0) Status(Group.READY, "$ep ready", streams = n, best = best) else Status(Group.SOON, "starts " + ComingSoon.label(day), day)
+        }
+        val (n, best) = playable(addons, "series", first.id)
+        return if (n > 0) Status(Group.READY, "$ep ready", streams = n, best = best)
         else Status(Group.WAITING, "$ep: no streams yet")
     }
 
