@@ -46,6 +46,8 @@ object Player {
         force: String? = null,
         watch: History.Watch? = null,
         startAt: Long = 0,
+        /** The subtitle saved as a file for VLC ("" = tried, none could be had); null = not yet. */
+        subFile: String? = null,
     ) {
         // A locked profile's age limit: nothing over it (or not rated yet) plays.
         if (watch != null && !KidsGuard.allows(activity, watch.id)) {
@@ -54,7 +56,7 @@ object Player {
         }
         // A locked profile at bedtime, or with today's time used up: only with the parent PIN.
         if (KidsGuard.blockedNow(activity) != null) {
-            KidsGuard.checkTime(activity) { play(activity, url, title, subs, force, watch, startAt) }
+            KidsGuard.checkTime(activity) { play(activity, url, title, subs, force, watch, startAt, subFile) }
             return
         }
         // A YouTube video: VLC can't play those reliably, so a YouTube app does.
@@ -68,6 +70,19 @@ object Player {
         }
         val uri = Uri.parse(url)
         val choice = force ?: Settings.player(activity).pkg
+        // VLC only takes a subtitle file on the device: fetch it and save it first.
+        if (choice == VLC && subFile == null && subs.isNotEmpty()) {
+            activity.toast("Getting subtitles…")
+            val vid = watch?.videoId ?: title
+            Net.async({
+                SubtitleFile.fetchFirst(subs.map { it.url })?.let { g -> SubtitleSave.save(activity, SubtitleFile.name(vid, subs.first().lang, g.ext), g.bytes) }
+            }) { r ->
+                val path = r.getOrNull().orEmpty()
+                if (path.isEmpty()) activity.toast("Couldn't get the subtitles: playing without")
+                play(activity, url, title, subs, force, watch, startAt, path)
+            }
+            return
+        }
         // A TV on the network: it plays the link itself, so this device isn't tied up.
         if (choice == Cast.PKG) {
             if (url.contains("127.0.0.1")) { activity.toast("Google Drive videos can't be cast yet: playing here"); }
@@ -77,9 +92,8 @@ object Player {
             setDataAndType(uri, "video/*")
             putExtra("title", title)
             if (subs.isNotEmpty()) {
-                // VLC
-                // VLC: the add-on's own link, as before (VLC loads these itself and picks the track)
-                putExtra("subtitles_location", subs.first().url)
+                // VLC: the saved file (it can't load a link)
+                if (!subFile.isNullOrEmpty()) putExtra("subtitles_location", subFile)
                 // Just Player
                 val subUris: Array<android.os.Parcelable> = subs.map { Uri.parse(it.url) as android.os.Parcelable }.toTypedArray()
                 putExtra("subs", subUris)

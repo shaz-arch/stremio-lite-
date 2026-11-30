@@ -194,11 +194,11 @@ object Playback {
         start(s, w, startAt)
     }
 
-    private fun vlcIntent(url: String, title: String, startAt: Long, direct: Boolean, sub: Sub?) = Intent(Intent.ACTION_VIEW).apply {
+    private fun vlcIntent(url: String, title: String, startAt: Long, direct: Boolean, subFile: String?) = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(Uri.parse(url), "video/*")
         putExtra("title", title)
-        // The add-on's own link, as Classic gives it (VLC loads it and switches to it, over the film's own tracks).
-        if (sub != null) putExtra("subtitles_location", sub.url)
+        // A file on the device: VLC can't load a subtitle link ([SubtitleFile]); it switches to it over the film's own tracks.
+        if (!subFile.isNullOrEmpty()) putExtra("subtitles_location", subFile)
         // VLC reports where playback stopped when it's started for a result.
         putExtra("return_result", true)
         if (direct) setComponent(ComponentName(VLC, "org.videolan.vlc.gui.video.VideoPlayerActivity")) else setPackage(VLC)
@@ -220,7 +220,18 @@ object Playback {
         app.stremiolite.Platform.async.later(20_000) { go() }
     }
 
-    private fun launch(s: Stream, w: Watch, startAt: Long, playing: String) {
+    private fun launch(s: Stream, w: Watch, startAt: Long, playing: String, subFile: String? = null) {
+        val first = subtitle()
+        // VLC only takes a subtitle file on the device: fetch it and save it first.
+        if (first != null && subFile == null) {
+            status = "Getting subtitles…"
+            val urls = listOf(first.url) + subs?.found?.toList().orEmpty().filter { it !== first && Languages.matches(it, language()) }.map { it.url }
+            val c = context
+            app.stremiolite.Platform.async.background({
+                app.stremiolite.SubtitleFile.fetchFirst(urls)?.let { g -> c?.let { SubtitleSave.save(it, app.stremiolite.SubtitleFile.name(w.videoId, first.lang, g.ext), g.bytes) } }
+            }) { r -> launch(s, w, startAt, playing, r.getOrNull().orEmpty()) }
+            return
+        }
         status = playing
         prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
             .putLong("launched", System.currentTimeMillis()).apply()
@@ -228,6 +239,7 @@ object Playback {
         val all = subs?.found?.size ?: 0
         val mine = subs?.found?.count { Languages.matches(it, language()) } ?: 0
         subNote = when {
+            sub != null && subFile.isNullOrEmpty() -> "${Languages.name(sub.lang)} subtitles found ($mine) but none would download"
             sub != null -> "${Languages.name(sub.lang)} subtitles ($mine found, ${sub.addon})"
             language().codes.isEmpty() -> ""
             subs?.done != true -> "subtitles still coming"
@@ -235,7 +247,7 @@ object Playback {
             else -> "no ${language().name} subtitles ($all in other languages)"
         }
         if (subNote.isNotEmpty()) status += " · $subNote"
-        val tries = listOf(vlcIntent(s.url, w.title, startAt, true, sub), vlcIntent(s.url, w.title, startAt, false, sub))
+        val tries = listOf(vlcIntent(s.url, w.title, startAt, true, subFile), vlcIntent(s.url, w.title, startAt, false, subFile))
         for (i in tries) {
             try {
                 launcher.launch(i)
