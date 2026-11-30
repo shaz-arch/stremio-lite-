@@ -59,6 +59,13 @@ class Watch(
  */
 object Playback {
     const val VLC = "org.videolan.vlc"
+    const val JUST = "com.brouken.player"
+
+    /** The player (Settings › Player): VLC, or Just Player, which loads subtitle links itself. */
+    var player by mutableStateOf(VLC)
+        private set
+    fun setPlayer(p: String) { player = p; prefs.edit().putString("player", p).apply() }
+    fun installed(pkg: String): Boolean = runCatching { context?.packageManager?.getPackageInfo(pkg, 0) != null }.getOrDefault(false)
 
     /** Which film or episode the lines below are about, and its title. */
     var videoId by mutableStateOf("")
@@ -90,6 +97,7 @@ object Playback {
     fun init(c: Context) {
         prefs = c.getSharedPreferences("playback", Context.MODE_PRIVATE)
         context = c.applicationContext
+        player = prefs.getString("player", VLC) ?: VLC
     }
 
     /** The streams for [w] (fetching them if they aren't here yet), without playing. */
@@ -220,7 +228,25 @@ object Playback {
         app.stremiolite.Platform.async.later(20_000) { go() }
     }
 
+    /** Just Player: takes the subtitle links as they are (MX Player's way), the first in your language switched on. */
+    private fun justIntent(url: String, title: String, startAt: Long): Intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(Uri.parse(url), "video/*")
+        setPackage(JUST)
+        putExtra("title", title)
+        val lang = language()
+        val mine = subs?.found?.toList().orEmpty().filter { Languages.matches(it, lang) }.take(8)
+        if (mine.isNotEmpty()) {
+            val uris: Array<android.os.Parcelable> = mine.map { Uri.parse(it.url) as android.os.Parcelable }.toTypedArray()
+            putExtra("subs", uris)
+            putExtra("subs.name", mine.map { Languages.name(it.lang) + " · " + it.addon }.toTypedArray())
+            putExtra("subs.enable", arrayOf(uris.first()))
+        }
+        putExtra("return_result", true)
+        if (startAt > 0) putExtra("position", startAt.toInt())
+    }
+
     private fun launch(s: Stream, w: Watch, startAt: Long, playing: String, subFile: String? = null) {
+        if (player == JUST && installed(JUST)) { launchJust(s, w, startAt, playing); return }
         val first = subtitle()
         // VLC only takes a subtitle file on the device: fetch it and save it first.
         if (first != null && subFile == null) {
@@ -265,6 +291,27 @@ object Playback {
             Sleep.started(startAt)
         } catch (e: Exception) {
             status = "No video player found: install VLC."
+        }
+    }
+
+    private fun launchJust(s: Stream, w: Watch, startAt: Long, playing: String) {
+        status = playing
+        prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
+            .putLong("launched", System.currentTimeMillis()).apply()
+        val sub = subtitle()
+        val mine = subs?.found?.count { Languages.matches(it, language()) } ?: 0
+        subNote = when {
+            sub != null -> "${Languages.name(sub.lang)} subtitles ($mine found, ${sub.addon}) · Just Player"
+            language().codes.isEmpty() -> "Just Player"
+            subs?.done != true -> "subtitles still coming · Just Player"
+            else -> "no ${language().name} subtitles · Just Player"
+        }
+        status += " · $subNote"
+        try {
+            launcher.launch(justIntent(s.url, w.title, startAt))
+            Sleep.started(startAt)
+        } catch (e: Exception) {
+            status = "Just Player didn't open: choose VLC in Settings."
         }
     }
 

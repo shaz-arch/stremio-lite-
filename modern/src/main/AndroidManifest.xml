@@ -12,6 +12,7 @@
     <!-- Lets the app start VLC (Android 11+ only shows installed apps it names) -->
     <queries>
         <package android:name="org.videolan.vlc" />
+        <package android:name="com.brouken.player" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" />

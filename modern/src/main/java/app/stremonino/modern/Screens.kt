@@ -206,6 +206,17 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         Info("Account", Account.email.ifEmpty { "signed in" })
         Info("Version", BuildConfig.VERSION_NAME)
         Info("Rows", "${HomeModel.rows.size} on Home, from your account's layout")
+        val just = Playback.player == Playback.JUST
+        Button("Player: " + if (just) "Just Player" else "VLC", icon = null) {
+            Playback.setPlayer(if (just) Playback.VLC else Playback.JUST)
+        }
+        Text(
+            when {
+                !just -> "VLC only takes subtitles as a file on this device, so it needs All files access (Settings › Apps › VLC › Permissions)."
+                Playback.installed(Playback.JUST) -> "Just Player loads subtitle links itself, as Stremio's player does: nothing to allow."
+                else -> "Just Player isn't installed: get it from the Play Store or Amazon Appstore. Until then VLC plays."
+            },
+            fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
         Text("Modern uses the same Stremio account, rows and settings as Classic; keep Classic installed alongside it.",
             fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
         Button("Sign out of Modern", click = onSignOut)
