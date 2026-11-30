@@ -139,7 +139,88 @@ object ComingRows {
             app.stremiolite.Addon.Catalog("series", "coming-soon", "Shows coming soon", emptyList()),
         ),
     )
-    fun with(list: List<app.stremiolite.Addon>) = if (list.isEmpty()) list else list + addon
+    fun with(list: List<app.stremiolite.Addon>) = if (list.isEmpty()) list else list + addon + ForYouRows.addon
+}
+
+/**
+ * For you as Browse rows after Coming soon (Classic's For you rows): Top picks, Because you
+ * watched…, More like your favourites. A stand-in add-on like [ComingRows]: the titles come from
+ * [ForYouModel] (TMDB), and See all opens the whole For you list.
+ */
+object ForYouRows {
+    val addon = app.stremiolite.Addon(
+        "stremonino.foryou", false, "Stremonino", "1", "https://stremonino.local/foryou/manifest.json",
+        listOf("movie", "series"), listOf("catalog"),
+        listOf(
+            app.stremiolite.Addon.Catalog("all", "foryou-top", "Top picks for you", emptyList()),
+            app.stremiolite.Addon.Catalog("all", "foryou-because", "Because you watched…", emptyList()),
+            app.stremiolite.Addon.Catalog("all", "foryou-favs", "More like your favourites", emptyList()),
+        ),
+    )
+
+    fun meta(p: app.stremiolite.ForYou.Pick) = Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id))
+
+    /** A row's titles ("Because you watched…" takes every title you watched, in turn). */
+    fun metas(catalogId: String): List<Meta> {
+        val r = ForYouModel.result ?: return emptyList()
+        return when (catalogId) {
+            "foryou-top" -> r.top
+            "foryou-because" -> r.because.flatMap { it.second }.distinctBy { it.id }
+            else -> r.favourites
+        }.map { meta(it) }
+    }
+
+    /** Fills the For you rows (after a refresh, or straight away when suggestions are already there). */
+    fun fill() {
+        HomeModel.rows.filter { it.addon === addon }.forEach { it.loading = false; it.stale = false; it.items = metas(it.catalog.id) }
+    }
+
+    fun load(r: PosterRow) {
+        if (ForYouModel.result != null) { r.items = metas(r.catalog.id); return }
+        if (!ForYouModel.hasKey()) { r.items = emptyList(); return }
+        r.loading = true
+        ForYouModel.refresh()
+        // Not building (tried a moment ago, or not signed in): an empty row rather than waiting.
+        if (!ForYouModel.building) { r.loading = false; r.items = emptyList() }
+    }
+}
+
+class ForYouPage : Page()
+
+@Composable
+fun ForYouScreen(p: ForYouPage, tv: Boolean, state: androidx.compose.foundation.lazy.LazyListState = p.list, onOpen: (Meta) -> Unit) {
+    LaunchedEffect(Unit) { ForYouModel.refresh() }
+    val r = ForYouModel.result
+    val marks = MyQueue.lists().marks
+    val groups = r?.let {
+        listOf("Top picks for you" to it.top) + it.because.map { (seed, l) -> "Because you watched ${seed.name}" to l } +
+            listOf("More like your favourites" to it.favourites)
+    }.orEmpty().filter { it.second.isNotEmpty() }
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        state = state,
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button("Back") { Pages.back() }
+                Heading("For you", tv)
+                if (!ForYouModel.hasKey()) Text("For you needs a TMDB key: add it in You › Your keys.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                else Button(if (ForYouModel.building) "Finding suggestions…" else "Refresh suggestions") { ForYouModel.refresh(force = true) }
+                if (ForYouModel.note.isNotEmpty()) Text(ForYouModel.note, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
+            }
+        }
+        groups.forEach { (name, list) ->
+            item(key = "h$name") {
+                Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
+            }
+            items(list, key = { name + "/" + it.id }) { pick ->
+                val m = ForYouRows.meta(pick)
+                MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) }
+            }
+        }
+    }
 }
 
 /** Coming soon, as Classic's: films or shows from your Releases (or Upcoming and In Cinemas) lists, by week. */
@@ -195,6 +276,7 @@ fun ComingSoonScreen(p: ComingSoonPage, tv: Boolean, state: androidx.compose.fou
     LaunchedEffect(p.type) { ComingSoonModel.load(p.type) }
     @Suppress("UNUSED_VARIABLE") val v = ComingSoonModel.version
     val list = ComingSoonModel.entries(p.type)
+    val marks = MyQueue.lists().marks
     val used = ComingSoon.catalogs(HomeModel.addonsNow(), "", p.type)
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -224,8 +306,7 @@ fun ComingSoonScreen(p: ComingSoonPage, tv: Boolean, state: androidx.compose.fou
                 Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
             }
             items(group, key = { name + "/" + it.meta.id }) { e ->
-                val waiting = films && WaitingList.parse(AccountLibrary.raw(WaitingList.ID)).any { it.id == e.meta.id }
-                ListLine(e.meta.name, (if (waiting) "◷ " else "") + ComingSoon.detail(e), tv) { onOpen(e.meta) }
+                MetaLine(e.meta, marks[e.meta.id] ?: "", tv, extra = ComingSoon.detail(e)) { onOpen(e.meta) }
             }
         }
     }

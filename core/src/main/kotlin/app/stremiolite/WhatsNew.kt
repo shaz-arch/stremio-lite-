@@ -8,6 +8,12 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(313, listOf(
+            "Modern: For you moves to Browse, as rows after Coming soon (Top picks, Because you watched…, More like your favourites).",
+            "Modern: Basket has All, an overview of everything on its way in sections (Continue, Next watch, Ready, Waiting, Check out).",
+            "Modern: Coming soon lists are detailed like the rest, with the date and where on a line of their own. Search has New search, and starts fresh each time you open it.",
+            "Lists no longer start with About this row.",
+        )),
         Note(312, listOf(
             "Watching is now Basket. Add to basket on a title's page starts it: its streams are checked in the background and it waits in Check out (now the last line) for you to choose.",
             "Basket and Check Out are one list: titles show 'checking streams…' until they're checked, then what was found.",

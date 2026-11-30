@@ -232,7 +232,7 @@ fun detailLine(m: Meta): String {
 
 /** A title as a line: small poster, name (with its queue mark), and the detail line. */
 @Composable
-fun MetaLine(m: Meta, mark: String, tv: Boolean, click: () -> Unit) {
+fun MetaLine(m: Meta, mark: String, tv: Boolean, extra: String = "", click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Row(
@@ -255,6 +255,9 @@ fun MetaLine(m: Meta, mark: String, tv: Boolean, click: () -> Unit) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(detailLine(m), fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.dim, maxLines = 1)
+            // A line of its own when the list adds one (Coming soon: the date and where it's shown).
+            if (extra.isNotEmpty()) Text(extra, fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.amber, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
         }
         Text("►", fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
     }
@@ -284,7 +287,6 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
                 Heading(p.title, tv)
                 Text(p.addon.name.substringBefore('|').trim() + " · " + MetaParse.typeLabel(p.catalog.type) +
                     (if (hideWatched) " · watched hidden" else ""), fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
-                ListLine("About this row", "›", tv) { Pages.open(Page.AboutRow(p.addon, p.catalog)) }
                 Button("Sort: " + if (sort == app.stremiolite.MetaSort.Mode.RELEVANCE) "the row's order" else sort.label) { p.sort = app.stremiolite.MetaSort.next(sort) }
             }
         }

@@ -53,6 +53,7 @@ object ForYouModel {
             building = false
             r.onSuccess { res -> result = res; note = ""; prefs.edit().putString("forYou", ForYou.json(res)).apply() }
                 .onFailure { note = "Couldn't find suggestions: " + app.stremiolite.Http.describe(it) }
+            ForYouRows.fill()
         }
     }
 
