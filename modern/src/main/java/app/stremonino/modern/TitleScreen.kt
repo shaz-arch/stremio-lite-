@@ -515,7 +515,11 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
                 }
             }
             Tile("Wait: better", Icons.Outlined.HighQuality, better, Modifier.weight(1f)) {
+                val f1 = Playback.fetch
+                val nothing = (Playback.titleId == id && f1 != null && f1.done && !app.stremiolite.StreamParse.hasPlayable(f1.found)) ||
+                    NextStatus.of(id)?.let { it.group != NextStatus.Group.READY } == true
                 if (better) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
+                else if (nothing) note = "Nothing plays yet, so there's nothing to beat: it can only wait for a stream"
                 else { note = "Checking what's there now…"; (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }; MyQueue.waitForBetter(id, type, name, year) { note = if (it.startsWith("Waiting")) "Added to Waiting: it moves to Ready when a better stream turns up" else it } }
             }
         }

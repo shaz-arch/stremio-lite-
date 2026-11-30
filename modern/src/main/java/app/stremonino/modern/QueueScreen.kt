@@ -142,6 +142,8 @@ object MyQueue {
     fun clearFavourites(items: List<Queue.Item>) =
         AccountLibrary.setInLibrary(Account.authKey, items.map { AccountLibrary.Title(it.id, it.type, it.name) }, false)
     fun clearBasket() = put(Basket.record(AccountLibrary.raw(Basket.ID), emptyList()))
+    fun clearNext() = put(NextWatch.record(AccountLibrary.raw(NextWatch.ID), emptyList()))
+    fun takeOut(ids: List<String>) = put(Basket.record(AccountLibrary.raw(Basket.ID), Basket.parse(AccountLibrary.raw(Basket.ID)).filter { it.id !in ids }))
 
     /** Off Continue watching (the account's record stays, with its watched marks). */
     fun removeFromContinue(id: String) = AccountLibrary.removeFromContinue(Account.authKey, listOf(id))
@@ -152,7 +154,7 @@ object MyQueue {
         when (c) {
             CheckOut.Choice.NEXT -> { if (!inNext(i.id)) toggleNext(i.id, i.type, i.name, i.year); outOfBasket(); done("${i.name}: in Next watch") }
             CheckOut.Choice.WAIT_STREAM -> { waitForStream(i.id, i.type, i.name, i.year); outOfBasket(); done("${i.name}: waiting for a stream") }
-            CheckOut.Choice.WAIT_BETTER -> waitForBetter(i.id, i.type, i.name, i.year) { m -> outOfBasket(); done("${i.name}: " + m.lowercase()) }
+            CheckOut.Choice.WAIT_BETTER -> waitForBetter(i.id, i.type, i.name, i.year) { m -> if (m.startsWith("Waiting")) outOfBasket(); done("${i.name}: " + m.replaceFirstChar { it.lowercase() }) }
             CheckOut.Choice.REMOVE -> { outOfBasket(); done("${i.name}: taken out") }
         }
     }
@@ -195,7 +197,10 @@ object MyQueue {
     /** "Tell me when a better version appears": notes what Play best would pick now, so the check knows what to beat. */
     fun waitForBetter(id: String, type: String, name: String, year: String, done: (String) -> Unit) {
         ModernPlatform.async({ WaitingList.better(HomeModel.addonsNow(), id, type, name, year) }) { r ->
-            r.onSuccess { e -> put(Queue.withWaiting(AccountLibrary.raw(WaitingList.ID), e)); done("Waiting for a better version") }
+            r.onSuccess { e ->
+                val refused = CheckOut.cantWaitForBetter(e)
+                if (refused != null) done(refused) else { put(Queue.withWaiting(AccountLibrary.raw(WaitingList.ID), e)); done("Waiting for a better version") }
+            }
                 .onFailure { done("Couldn't note the current version: " + Http.describe(it)) }
         }
     }
@@ -295,7 +300,11 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
     WFolder.CALENDAR -> "coming as its own step"
     WFolder.CONTINUE, WFolder.READY -> if (items.isEmpty()) "nothing yet" else "${items.size}"
     WFolder.WATCHED -> if (items.isEmpty()) "" else "${items.size}"
-    WFolder.WAITING -> if (items.isEmpty()) "empty" else items.size.let { n -> "$n film" + if (n == 1) "" else "s" }
+    WFolder.WAITING -> WaitingModel.groups(MyQueue.lists()).let { g ->
+        val shows = g.seasons.size + g.episodes.size
+        if (g.count == 0) "empty" else listOfNotNull(g.films.takeIf { it > 0 }?.let { "$it film" + if (it == 1) "" else "s" },
+            shows.takeIf { it > 0 }?.let { "$it show" + if (it == 1) "" else "s" }).joinToString(" · ")
+    }
     WFolder.BASKET -> if (items.isEmpty()) "empty" else "${items.size} · checking streams"
     WFolder.CHECKOUT -> if (items.isEmpty()) "nothing to decide" else items.count { CheckOut.playable(it.id) }.let { ok -> "$ok play now · ${items.size - ok} to wait for" }
     WFolder.FOR_YOU -> when {
@@ -406,6 +415,11 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     var confirm by remember(f) { mutableStateOf(false) }
     var query by remember(f) { mutableStateOf("") }
     var stats by remember(f) { mutableStateOf(false) }
+    var sort by remember(f) { mutableStateOf(ListSort.YOURS) }
+    var confirmShows by remember(f) { mutableStateOf(false) }
+    @Suppress("UNUSED_VARIABLE") val wv = WaitingModel.version
+    if (f == WFolder.WAITING) LaunchedEffect(f) { WaitingModel.load() }
+    val waitGroups = if (f == WFolder.WAITING) WaitingModel.groups(MyQueue.lists()) else null
 
     val w = remember(Library.version, QueueNav.checked) { waits() }
     // Next watch, as Classic: what plays now first, then what's on its way (coming soon, waiting, still checking).
@@ -425,8 +439,14 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                 listOf("More like your favourites" to r.favourites.map { ForYouModel.item(it) })
         }.orEmpty().filter { it.second.isNotEmpty() }
         WFolder.WATCHED -> listOf("" to items.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) })
+        WFolder.WAITING -> waitGroups!!.let { g ->
+            listOf(
+                "Films: waiting for a stream" to g.stream, "Films: waiting for a better version" to g.better,
+                "Shows: waiting for a new season" to g.seasons, "Shows: waiting for new episodes" to g.episodes,
+            )
+        }
         else -> listOf("" to items)
-    }
+    }.map { (h, l) -> h to sort.apply(l) }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
@@ -440,10 +460,17 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     Spacer(Modifier.weight(1f))
                     if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
                 }
+                if (f != WFolder.SEARCH && f != WFolder.CALENDAR) Button("Sort: ${sort.label}") { sort = sort.next() }
+                if (f == WFolder.WAITING) {
+                    val ready = MyQueue.lists().folders[Queue.Folder.READY].orEmpty().size
+                    ListLine("Moved to Ready", (if (ready == 0) "none yet" else "$ready") + " ›", tv) { QueueNav.folder = WFolder.READY }
+                    if (WaitingModel.showsLoading) Text("Checking the shows you follow…", fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
+                }
                 if (f == WFolder.WAITING && MyQueue.checkNote.isNotEmpty()) Text(MyQueue.checkNote, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
                 if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
                 when {
                     f.later.isNotEmpty() -> Text(f.later, fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                    f == WFolder.WAITING -> if (waitGroups!!.count == 0) Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
                     items.isEmpty() -> Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
                 }
                 if (f == WFolder.FOR_YOU) {
@@ -496,17 +523,36 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             WFolder.WATCHED -> "Clear watched"
             WFolder.FAVOURITES -> "Clear Favourites"
             WFolder.BASKET -> "Clear the basket"
+            WFolder.NEXT -> "Clear Next watch"
+            WFolder.READY -> "Clear Ready"
+            WFolder.CHECKOUT -> "Take all out of Check Out"
+            WFolder.WAITING -> "Stop waiting for all films"
             else -> null
         }
-        if (clear != null && items.isNotEmpty()) item(key = "clear") {
+        val clearCount = if (f == WFolder.WAITING) waitGroups!!.films else items.size
+        if (f == WFolder.WAITING && waitGroups!!.seasons.size + waitGroups.episodes.size > 0) item(key = "stopShows") {
+            val n = waitGroups.seasons.size + waitGroups.episodes.size
             Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(if (confirm) "Yes, clear all ${items.size}" else clear, Modifier.fillMaxWidth(), primary = confirm) {
+                Button(if (confirmShows) "Yes, stop all $n" else "Stop following all shows", Modifier.fillMaxWidth(), primary = confirmShows) {
+                    if (!confirmShows) { confirmShows = true; return@Button }
+                    WaitingModel.stopShows(waitGroups); confirmShows = false; QueueNav.note = "Stopped following all shows"
+                }
+                if (confirmShows) Text("Stops all $n shows, on every device. Follow one again from its page.", fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+            }
+        }
+        if (clear != null && clearCount > 0) item(key = "clear") {
+            Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(if (confirm) "Yes, all $clearCount" else clear, Modifier.fillMaxWidth(), primary = confirm) {
                     if (!confirm) { confirm = true; return@Button }
                     when (f) {
                         WFolder.CONTINUE -> MyQueue.clearContinue(items.map { it.id })
                         WFolder.WATCHED -> MyQueue.clearWatched(items.map { it.id })
                         WFolder.FAVOURITES -> MyQueue.clearFavourites(items)
                         WFolder.BASKET -> MyQueue.clearBasket()
+                        WFolder.NEXT -> MyQueue.clearNext()
+                        WFolder.READY -> items.forEach { MyQueue.removeWaiting(it.id) }
+                        WFolder.CHECKOUT -> MyQueue.takeOut(items.map { it.id })
+                        WFolder.WAITING -> WaitingModel.stopFilms(waitGroups!!)
                         else -> {}
                     }
                     confirm = false
@@ -517,6 +563,10 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                         WFolder.CONTINUE -> "Removes all ${items.size} from Continue watching on every device. Watched marks stay."
                         WFolder.WATCHED -> "Takes the watched marks off all ${items.size} (films, and every episode of the shows) on every device. Continue watching stays."
                         WFolder.FAVOURITES -> "Removes all ${items.size} from your Favourites on every device. History and watched marks stay."
+                        WFolder.NEXT -> "Takes all ${items.size} off Next watch, on every device."
+                        WFolder.READY -> "Dismisses all ${items.size} from Ready, on every device."
+                        WFolder.CHECKOUT -> "Takes all ${items.size} out of the basket, on every device."
+                        WFolder.WAITING -> "Stops waiting for all $clearCount films, on every device."
                         else -> "Takes all ${items.size} out, on every device. Whatever you chose for them (Next watch, Waiting) stays."
                     }, fontFamily = Body, fontSize = 12.sp, color = Ink.dim,
                 )
@@ -556,5 +606,89 @@ private fun StatLine(label: String, value: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(value, fontFamily = Body, fontSize = 13.sp, color = Ink.text)
+    }
+}
+
+
+/**
+ * Waiting as Classic's: films waiting for a stream (or not out yet), films waiting for a better
+ * version, then the shows you follow, for a new season or for new episodes (with the next date).
+ */
+object WaitingModel {
+    private val shows = java.util.concurrent.ConcurrentHashMap<String, app.stremiolite.Full>()
+    var version by mutableStateOf(0)
+        private set
+    private var loading = false
+    var showsLoading by mutableStateOf(false)
+        private set
+
+    fun record() = AccountLibrary.raw(app.stremiolite.Following.ID)?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    /** The shows you follow (id to name), as Classic counts them. */
+    fun followed(): List<Pair<String, String>> =
+        app.stremiolite.Following.shows(AccountLibrary.infos(), record(), emptyList(), Shared.flag("autoFollow"))
+
+    fun show(id: String) = shows[id]
+
+    /** Each followed show's details (for its next episode), one at a time, kept for a day. */
+    fun load() {
+        if (loading) return
+        val todo = followed().filter { shows[it.first] == null }
+        if (todo.isEmpty()) return
+        loading = true; showsLoading = true
+        fun step(i: Int) {
+            if (i >= todo.size) { loading = false; showsLoading = false; version++; return }
+            ModernPlatform.async({ HomeModel.addonsNow().let { all -> TitleDetails.load(all, HomeModel.metaSource(all, "series", todo[i].first), "series", todo[i].first) } }) { r ->
+                r.getOrNull()?.let { shows[todo[i].first] = it }
+                version++
+                step(i + 1)
+            }
+        }
+        step(0)
+    }
+
+    class Groups(val stream: List<Queue.Item>, val better: List<Queue.Item>, val seasons: List<Queue.Item>, val episodes: List<Queue.Item>) {
+        val films get() = stream.size + better.size
+        val count get() = films + seasons.size + episodes.size
+    }
+
+    fun groups(q: Queue.Lists): Groups {
+        val rec = record()
+        val notOut = app.stremiolite.Following.films(rec)
+        val waiting = q.waiting.filter { it.ready == 0L }
+        val stream = waiting.filter { !it.better }.map { Queue.Item(it.id, it.type, it.name, it.year, notOut.firstOrNull { n -> n.id == it.id }?.note?.ifBlank { null } ?: "no stream yet", it.id) } +
+            notOut.filter { n -> waiting.none { it.id == n.id } }.map { Queue.Item(it.id, "movie", it.name, it.year, it.note.ifBlank { "not out yet" }, it.id) }
+        val better = waiting.filter { it.better }.map { Queue.Item(it.id, it.type, it.name, it.year, "have: " + it.have, it.id) }
+        val (season, eps) = followed().mapNotNull { (id, name) ->
+            val full = shows[id]
+            if (full != null && app.stremiolite.Following.ended(full)) null
+            else Queue.Item(id, "series", name, "", full?.let { app.stremiolite.Following.nextText(it) } ?: "checking…", id) to app.stremiolite.Following.mode(rec, id)
+        }.partition { it.second == app.stremiolite.Following.SEASONS }
+        return Groups(stream.sortedBy { it.name }, better.sortedBy { it.name }, season.map { it.first }.sortedBy { it.name }, eps.map { it.first })
+    }
+
+    fun stopFilms(g: Groups) {
+        g.stream.forEach { MyQueue.removeWaiting(it.id) }
+        g.better.forEach { MyQueue.removeWaiting(it.id) }
+        val rec = record()
+        val films = app.stremiolite.Following.films(rec).map { it.id }
+        if (films.isNotEmpty()) AccountLibrary.put(Account.authKey, app.stremiolite.Following.unfollowFilms(rec, films))
+    }
+
+    fun stopShows(g: Groups) {
+        var rec = record()
+        (g.seasons + g.episodes).forEach { rec = app.stremiolite.Following.unfollow(rec, it.id) }
+        rec?.let { AccountLibrary.put(Account.authKey, it) }
+    }
+}
+
+/** Sort for any list: your order, name, newest or oldest. */
+enum class ListSort(val label: String) { YOURS("Your order"), NAME("Name A–Z"), NEWEST("Newest first"), OLDEST("Oldest first");
+    fun next() = values()[(ordinal + 1) % values().size]
+    fun apply(items: List<Queue.Item>): List<Queue.Item> = when (this) {
+        YOURS -> items
+        NAME -> items.sortedBy { it.name.lowercase().removePrefix("the ") }
+        NEWEST -> items.sortedByDescending { it.year.take(4).toIntOrNull() ?: 0 }
+        OLDEST -> items.sortedBy { it.year.take(4).toIntOrNull() ?: 9999 }
     }
 }

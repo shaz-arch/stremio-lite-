@@ -32,9 +32,16 @@ object Catalogs {
 
         val placeKey = "cat:${a.transportUrl}|${c.type}|${c.id}"
         // Return to the same line as last time (loading further pages if needed, up to a limit).
-        var pending: Int? = app.savedPlace(placeKey)?.takeIf { it in 2..400 }
+        var pending: Int? = app.savedPlace(placeKey)?.takeIf { it in 3..400 }
         // Row 0 is "About this row"; titles start at row 1.
         val about = Row("About this row", "►", opens = { aboutRow(app, a, c) })
+        // Any list can be sorted: the row's own order, name, newest, oldest or highest rated.
+        var sort = MetaSort.Mode.RELEVANCE
+        lateinit var rebuildRef: () -> Unit
+        val sortRow = Row("Sort", "◄ the row's order ►", action = {
+            sort = MetaSort.next(sort)
+            rebuildRef()
+        })
         var shown = 0
 
         fun rebuild() {
@@ -44,7 +51,8 @@ object Catalogs {
             val visible = (if (hide) items.filter { marks[it.id] != Marks.WATCHED } else items)
                 .let { l -> if (aged) l.filter { KidsGuard.allows(app, it.id) } else l }
             shown = visible.size
-            val rows = visible.mapTo(ArrayList<Row>(visible.size + 3).apply { add(about) }) { m ->
+            sortRow.detail = "◄ " + (if (sort == MetaSort.Mode.RELEVANCE) "the row's order" else sort.label) + " ►"
+            val rows = MetaSort.apply(visible, sort) { it }.mapTo(ArrayList<Row>(visible.size + 4).apply { add(about); add(sortRow) }) { m ->
                 val mark = marks[m.id]
                 // Play/Pause on a title while browsing puts it in (or out of) the basket.
                 Row(Marks.title(mark, m.name), detail(m), opens = { Details.screen(app, a, m) }, play = PlayKind.basket {
@@ -70,6 +78,7 @@ object Catalogs {
             if (pending != null && !loading && !ended && error == null) Net.later(0) { loadMore() }
         }
 
+        rebuildRef = { rebuild() }
         loadMore = {
             if (!loading && !ended) {
                 loading = true

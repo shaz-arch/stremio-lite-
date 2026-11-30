@@ -257,6 +257,8 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
     LaunchedEffect(state.items.size) { AgeFill.fill(state.items.toList()) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { AgeFill.stop() } }
     @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
+    var sort by remember(p) { mutableStateOf(app.stremiolite.MetaSort.Mode.RELEVANCE) }
+    val sorted = app.stremiolite.MetaSort.apply(shown, sort) { it }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = list,
@@ -270,9 +272,10 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
                 Text(p.addon.name.substringBefore('|').trim() + " · " + MetaParse.typeLabel(p.catalog.type) +
                     (if (hideWatched) " · watched hidden" else ""), fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
                 ListLine("About this row", "›", tv) { Pages.open(Page.AboutRow(p.addon, p.catalog)) }
+                Button("Sort: " + if (sort == app.stremiolite.MetaSort.Mode.RELEVANCE) "the row's order" else sort.label) { sort = app.stremiolite.MetaSort.next(sort) }
             }
         }
-        items(shown, key = { it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
+        items(sorted, key = { it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
         item {
             val note = when {
                 state.error != null -> "Couldn't load more: ${state.error}"

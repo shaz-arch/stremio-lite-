@@ -61,9 +61,12 @@ object WaitingList {
      * "Tell me when a better version appears" (blocking): notes what Play best would pick now, so the
      * check knows what to beat.
      */
+    /** What [better] notes when nothing plays: then there's nothing to be better than. */
+    const val NOTHING = "nothing playable yet"
+
     fun better(addons: List<Addon>, id: String, type: String, name: String, year: String): Entry {
         val now = runCatching { StreamParse.bestPlayable(addons, type, id) }.getOrNull()
-        val have = now?.first?.summary?.let { tidy(it) } ?: "nothing playable yet"
+        val have = now?.first?.summary?.let { tidy(it) } ?: NOTHING
         return Entry(id, type, name, year, 0, true, now?.second ?: 0.0, have, "")
     }
 

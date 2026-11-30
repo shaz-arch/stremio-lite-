@@ -50,7 +50,11 @@ object CheckOutList {
             if (list.isEmpty()) return listOf(Row("Nothing to decide."))
             return list.map { e ->
                 Row(Marks.title(Marks.BASKET, e.name) + if (e.year.isNotEmpty()) " (${e.year})" else "", CheckOut.line(e.id) + "  ►", opens = { choose(app, e) })
-            }
+            } + listOf(Row("────────────────────"), Row("Take all out", "►", opens = {
+                confirmScreen(app, "Take all out?", "Takes all ${list.size} out of the basket, on every device.", "Yes, all ${list.size}") {
+                    list.forEach { BasketList.done(app, it.id) }; app.toast("Taken out"); app.back()
+                }
+            }))
         }
         s = Screen("Check Out", build())
         s.onShow = { s.rows = build(); app.refresh(s) }
