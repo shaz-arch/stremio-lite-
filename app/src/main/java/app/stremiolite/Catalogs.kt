@@ -15,7 +15,7 @@ object Catalogs {
     fun parse(json: String): List<Meta> = MetaParse.parse(json)
 
     fun detail(m: Meta): String {
-        val kind = when (m.type) { "movie" -> "Movie"; "series" -> "Series"; else -> m.type }
+        val kind = when (m.type) { "movie" -> "Film"; "series" -> "Series"; else -> m.type }
         val rating = if (m.rating.isNotBlank()) "★ ${m.rating}" else ""
         return "${m.year.take(9).padEnd(9)} ${rating.padEnd(6)} ${AgeRatings.label(m.id).padEnd(if (narrow) 5 else 8)} ${kind.padEnd(6)}"
     }

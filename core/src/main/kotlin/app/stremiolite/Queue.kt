@@ -35,7 +35,7 @@ object Queue {
             }
             out[Folder.READY] = take(ready, { it.id }) { Item(it.id, it.type, it.name, it.year, waitingLine(it), it.id) }
             out[Folder.WAITING] = take(waiting.filter { it.ready == 0L }, { it.id }) { Item(it.id, it.type, it.name, it.year, waitingLine(it), it.id) }
-            out[Folder.BASKET] = take(basket, { it.id }) { Item(it.id, it.type, it.name, it.year, "to decide on", it.id) }
+            out[Folder.BASKET] = take(basket, { it.id }) { Item(it.id, it.type, it.name, it.year, "", it.id) }
             out
         }
     }

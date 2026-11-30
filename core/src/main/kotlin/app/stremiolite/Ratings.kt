@@ -107,7 +107,11 @@ object Ratings {
      * The age rating to show: the title's own (from your metadata add-on, which follows your country,
      * so UK first), and MDBList's US one only when there's none.
      */
-    fun ageLine(own: String, r: Result?): String = own.trim().takeIf { it.isNotEmpty() }?.let { withAge(it) } ?: r?.age.orEmpty()
+    fun ageLine(own: String, r: Result?, id: String = ""): String =
+        own.trim().takeIf { it.isNotEmpty() }?.let { withAge(it) }
+            // Your country's rating from TMDB (UK first), before MDBList's US one.
+            ?: AgeRatings.of(id)?.trim()?.takeIf { it.isNotEmpty() }?.let { withAge(it) }
+            ?: r?.age.orEmpty()
 
     // ---- episodes (TMDB) ------------------------------------------------------------------------
 

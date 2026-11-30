@@ -89,9 +89,9 @@ object MetaParse {
     fun cleanRating(r: String) = r.trim().takeUnless { it.isEmpty() || it == "null" || it.equals("N/A", true) || it == "0" } ?: ""
 
     fun typeLabel(type: String) = when (type) {
-        "movie" -> "Movies"
+        "movie" -> "Films"
         "series" -> "Shows"
-        "all" -> "Movies & shows"
+        "all" -> "Films & shows"
         else -> type.replaceFirstChar { it.uppercase() }
     }
 

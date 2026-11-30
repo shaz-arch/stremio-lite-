@@ -137,7 +137,7 @@ object Details {
         }
         rows += Row("Choose a stream", opens = { Streams.screen(app, f.type, w.videoId, title, w, at) })
         // Just see whether a good stream is there (for later), without playing it.
-        rows += Row("Check streams", "don't play  ►", opens = { Streams.playBest(app, f.type, w.videoId, title, f.runtime, w, at, checkOnly = true) })
+        rows += Row("Check streams", "►", opens = { Streams.playBest(app, f.type, w.videoId, title, f.runtime, w, at, checkOnly = true) })
         TvRemote.sendRow(app, f, v)?.let { rows += it }
         if (app.isPhone) rows += Row("Download", if (Offline.has(app, w.videoId)) "in Downloads  ►" else "►", opens = { if (Offline.has(app, w.videoId)) Offline.screen(app) else Offline.chooseScreen(app, w, title) })
         return rows
@@ -325,7 +325,7 @@ object Details {
         val scores = Ratings.known(f.id)
         if (scores != null && (scores.scores.isNotEmpty() || scores.overall > 0)) Ratings.lines(scores, Settings.ratingsConfig(app), maxOf(12, cols - (if (narrow) 13 else 22) - 2)).forEachIndexed { i, l -> rows += Row(info(if (i == 0) "Ratings" else "", l)) }
         else if (f.rating.isNotBlank()) rows += Row(info("IMDb rating", "★ ${f.rating}"))
-        Ratings.ageLine(f.certification, scores).takeIf { it.isNotEmpty() }?.let { rows += Row(info("Age rating", it)) }
+        Ratings.ageLine(f.certification, scores, f.id).takeIf { it.isNotEmpty() }?.let { rows += Row(info("Age rating", it)) }
         if (f.runtime.isNotBlank()) rows += Row(info("Runtime", f.runtime))
         if (f.genres.isNotEmpty()) rows += infoRows("Genres", f.genres.joinToString(", "), cols)
         if (f.director.isNotEmpty()) rows += infoRows("Director", f.director.take(3).joinToString(", "), cols)
@@ -408,7 +408,11 @@ object Details {
         val key = Settings.tmdbKey(app)
         val region = Settings.watchRegion(app)
         if (key.isBlank() || (f.type != "movie" && f.type != "series") || WhereToWatch.known(f.type, f.id, region) != null) return
-        Net.async({ WhereToWatch.load(key, f.type, f.id, f.imdbUrl, region) }) {
+        Net.async({
+            WhereToWatch.load(key, f.type, f.id, f.imdbUrl, region)
+            // Your country's age rating when the details have none (before MDBList's US one).
+            if (f.certification.isBlank()) runCatching { AgeRatings.fetch(key, region, f.type, f.id); AgeRatings.save() }
+        }) {
             if (app.isTop(screen)) { screen.rows = rows(app, f); app.refresh(screen) }
         }
     }

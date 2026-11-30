@@ -127,6 +127,32 @@ object SearchModel {
     }
 
     val done get() = if (ai) answered > 0 else answered >= sources.size
+
+    /** Opening Search from Watching starts fresh: the box empty, your recent searches below. */
+    fun fresh() { run++; query = ""; ai = false; aiError = null; found = emptyList(); errors.clear(); answered = 0; sources = emptyList() }
+}
+
+/** One group of results (Films, Shows…), opened from Search as its own list, with Sort. */
+@Composable
+fun SearchGroupScreen(p: Page.SearchGroup, tv: Boolean, onOpen: (Meta) -> Unit) {
+    var sort by remember { mutableStateOf(MetaSort.Mode.RELEVANCE) }
+    val marks = MyQueue.lists().marks
+    @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
+    val pad = if (tv) 40.dp else 20.dp
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        contentPadding = PaddingValues(horizontal = pad, vertical = if (tv) 36.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button("Back") { Pages.back() }
+                Heading(p.name + ": " + p.query, tv)
+                Button("Sort: ${sort.label}") { sort = MetaSort.next(sort) }
+            }
+        }
+        items(MetaSort.apply(p.items, sort) { it }, key = { it.type + it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
+    }
 }
 
 @Composable
@@ -161,7 +187,6 @@ fun SearchScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button("Search", primary = true) { SearchModel.search(text) }
                     if (hasAi) Button("Ask AI") { SearchModel.askAi(text) }
-                    if (SearchModel.found.isNotEmpty() && !SearchModel.ai) Button("Sort: ${sort.label}") { sort = MetaSort.next(sort) }
                 }
             }
         }
@@ -191,19 +216,17 @@ fun SearchScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             items(SearchModel.found, key = { "ai:" + it.second.type + it.second.id }) { (_, m) -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
             return@LazyColumn
         }
+        // As Classic: best matches here, then each kind as its own list (with Sort).
         val g = SearchRank.group(SearchModel.found, q, { it.second }) { it.second.id in SearchModel.collections }
-        fun section(name: String, list: List<Pair<Addon, Meta>>, keyPrefix: String) {
-            if (list.isEmpty()) return
-            item(key = "h:$keyPrefix") { Text("$name (${list.size})", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
-            items(MetaSort.apply(list, sort) { it.second }, key = { "$keyPrefix:" + it.second.type + it.second.id }) { (_, m) ->
-                MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) }
+        if (g.best.isNotEmpty()) {
+            item(key = "h:best") { Text("Best matches", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
+            items(g.best, key = { "best:" + it.second.type + it.second.id }) { (_, m) -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
+        }
+        listOf("Collections" to g.collections, "Films" to g.films, "Shows" to g.shows, "Other" to g.other).forEach { (name, list) ->
+            if (list.isNotEmpty()) item(key = "g:$name") {
+                ListLine(name, "${list.size} ›", tv) { Pages.open(Page.SearchGroup(name, q, list.map { it.second })) }
             }
         }
-        if (sort == MetaSort.Mode.RELEVANCE) section("Best matches", g.best, "best")
-        section("Collections", g.collections, "col")
-        section("Films", g.films, "film")
-        section("Shows", g.shows, "show")
-        section("Other", g.other, "other")
         if (SearchModel.errors.isNotEmpty()) item {
             Text(SearchModel.errors.joinToString("\n"), fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
         }

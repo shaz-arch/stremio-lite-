@@ -53,7 +53,7 @@ object SearchRank {
         val listed = (films + shows).toSet()
         val other = rest.filter { it !in listed }
         // Close matches (collections too, e.g. for "superman collection"); if none, the add-ons' own top few titles.
-        val best = ranked.filter { score(meta(it).name, query) <= 1 }.take(6).ifEmpty { rest.take(4) }
+        val best = ranked.filter { score(meta(it).name, query) <= 1 }.take(10).ifEmpty { rest.take(4) }
         return Groups(best, collections, films, shows, other)
     }
 
