@@ -76,7 +76,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
             when (page) {
                 is Page.Folder -> FolderScreen(page, tv) { open = it }
                 is Page.Catalogue -> if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv, page.list) { open = it }
-                    else if (page.addon === ForYouRows.addon) ForYouScreen(ForYouPage(), tv, page.list) { open = it }
+                    else if (page.addon === ForYouRows.addon) ForYouScreen(ForYouPage(page.catalog.id), tv, page.list) { open = it }
                     else CatalogueScreen(page, tv) { open = it }
                 Page.Search -> SearchScreen(tv) { open = it }
                 is Page.SearchGroup -> SearchGroupScreen(page, tv) { open = it }

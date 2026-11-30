@@ -8,6 +8,11 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(314, listOf(
+            "Modern Basket: All counts every waiting film and followed show; Check out sits under Waiting; Calendar, Watched and Favourites sit a little apart.",
+            "Newest / Oldest sort by the real release date. Waiting's films show their release date, and Waiting can be sorted.",
+            "Browse: each For you row's All opens just that list.",
+        )),
         Note(313, listOf(
             "Modern: For you moves to Browse, as rows after Coming soon (Top picks, Because you watched…, More like your favourites).",
             "Modern: Basket has All, an overview of everything on its way in sections (Continue, Next watch, Ready, Waiting, Check out).",
