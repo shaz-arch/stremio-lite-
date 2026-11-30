@@ -185,7 +185,8 @@ object ForYouRows {
     }
 }
 
-class ForYouPage : Page()
+/** One of For you's lists: "foryou-top", "foryou-because" (each title you watched in turn) or "foryou-favs". */
+class ForYouPage(val section: String) : Page()
 
 @Composable
 fun ForYouScreen(p: ForYouPage, tv: Boolean, state: androidx.compose.foundation.lazy.LazyListState = p.list, onOpen: (Meta) -> Unit) {
@@ -193,9 +194,13 @@ fun ForYouScreen(p: ForYouPage, tv: Boolean, state: androidx.compose.foundation.
     val r = ForYouModel.result
     val marks = MyQueue.lists().marks
     val groups = r?.let {
-        listOf("Top picks for you" to it.top) + it.because.map { (seed, l) -> "Because you watched ${seed.name}" to l } +
-            listOf("More like your favourites" to it.favourites)
+        when (p.section) {
+            "foryou-because" -> it.because.map { (seed, l) -> "Because you watched ${seed.name}" to l }
+            "foryou-favs" -> listOf("" to it.favourites)
+            else -> listOf("" to it.top)
+        }
     }.orEmpty().filter { it.second.isNotEmpty() }
+    val title = when (p.section) { "foryou-because" -> "Because you watched…"; "foryou-favs" -> "More like your favourites"; else -> "Top picks for you" }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = state,
@@ -205,14 +210,15 @@ fun ForYouScreen(p: ForYouPage, tv: Boolean, state: androidx.compose.foundation.
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button("Back") { Pages.back() }
-                Heading("For you", tv)
+                Heading(title, tv)
                 if (!ForYouModel.hasKey()) Text("For you needs a TMDB key: add it in You › Your keys.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
                 else Button(if (ForYouModel.building) "Finding suggestions…" else "Refresh suggestions") { ForYouModel.refresh(force = true) }
                 if (ForYouModel.note.isNotEmpty()) Text(ForYouModel.note, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
             }
         }
+        if (r != null && groups.isEmpty()) item { Text("Nothing here yet: it fills as you watch and add favourites.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
         groups.forEach { (name, list) ->
-            item(key = "h$name") {
+            if (name.isNotEmpty()) item(key = "h$name") {
                 Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
             }
             items(list, key = { name + "/" + it.id }) { pick ->

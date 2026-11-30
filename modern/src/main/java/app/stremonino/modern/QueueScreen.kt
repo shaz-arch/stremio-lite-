@@ -1,6 +1,7 @@
 package app.stremonino.modern
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +68,7 @@ import app.stremiolite.Http
 import app.stremiolite.Meta
 import app.stremiolite.MetaParse
 import app.stremiolite.TitleDetails
+import app.stremiolite.ComingSoon
 import app.stremiolite.Marks
 import app.stremiolite.NextStatus
 import app.stremiolite.WatchStats
@@ -256,11 +258,11 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     NEXT("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, Queue.Folder.NEXT),
     READY("Ready", Icons.Outlined.CheckCircle, Queue.Folder.READY),
     WAITING("Waiting", Icons.Outlined.Schedule, Queue.Folder.WAITING),
+    /** What you've added to the basket: each checked in the background, then you choose where it goes. */
+    CHECKOUT("Check out", Icons.Outlined.ShoppingBasket),
     CALENDAR("Calendar", Icons.Outlined.CalendarMonth),
     WATCHED("Watched", Icons.Outlined.Visibility),
     FAVOURITES("Favourites", Icons.Outlined.FavoriteBorder),
-    /** What you've added to the basket: each checked in the background, then you choose where it goes. */
-    CHECKOUT("Check out", Icons.Outlined.ShoppingBasket),
 }
 
 /** Which Watching folder is open, and which title in it is picked (kept while a title's page is open on top). */
@@ -296,8 +298,11 @@ private var lastAll: Map<WFolder, List<Queue.Item>> = emptyMap()
 
 /** Each Watching folder's titles, with Classic's detail for each. */
 private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
-    val m = contentsOf(q)
+    // Waiting as its folder shows it: films waiting (for a stream, for better, not out yet) and followed shows.
+    val g = WaitingModel.groups(q)
+    val m = contentsOf(q) + (WFolder.WAITING to (g.stream + g.better + g.episodes + g.seasons).distinctBy { it.id })
     lastAll = m
+    ReleaseInfo.want(m.values.flatten())
     return m + (WFolder.ALL to ALL_PARTS.flatMap { m[it].orEmpty() }.distinctBy { it.titleId.ifEmpty { it.id } })
 }
 
@@ -381,7 +386,10 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     LaunchedEffect(version) { ForYouModel.refresh() }
     // The basket's titles are checked (to Check Out) and Next watch's films too, while Watching is open.
     LaunchedEffect(version) { MyQueue.checkQueue { true } }
-    val all = remember(version, checked, picks) { contents(q) }
+    val wv = WaitingModel.version
+    val rv = ReleaseInfo.version
+    LaunchedEffect(Unit) { WaitingModel.load() }
+    val all = remember(version, checked, picks, wv, rv) { contents(q) }
     val open = QueueNav.folder
     BackHandler(enabled = open != null) { QueueNav.folder = null; QueueNav.note = "" }
     val pad = if (tv) 40.dp else 20.dp
@@ -394,7 +402,18 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "head") { Heading("Basket", tv) }
-                items(WFolder.entries.toList(), key = { it.name }) { f ->
+                // The journey (All to Check out), then a little apart: Calendar, Watched, Favourites.
+                val split = WFolder.entries.indexOf(WFolder.CALENDAR)
+                items(WFolder.entries.take(split), key = { it.name }) { f ->
+                    FolderCard(f, all[f].orEmpty(), tv) { QueueNav.folder = f }
+                }
+                item(key = "apart") {
+                    Column(Modifier.padding(top = 14.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
+                        Text("Also yours", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim)
+                    }
+                }
+                items(WFolder.entries.drop(split), key = { it.name }) { f ->
                     FolderCard(f, all[f].orEmpty(), tv) { QueueNav.folder = f }
                 }
             }
@@ -492,7 +511,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     Spacer(Modifier.weight(1f))
                     if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
                 }
-                if (f != WFolder.CALENDAR && f != WFolder.WAITING) Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
+                if (f != WFolder.CALENDAR) Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
                 if (f == WFolder.WAITING) {
                     val ready = MyQueue.lists().folders[Queue.Folder.READY].orEmpty().size
                     ListLine("Moved to Ready", (if (ready == 0) "none yet" else "$ready") + " ›", tv) { QueueNav.folder = WFolder.READY }
@@ -688,7 +707,7 @@ object WaitingModel {
             if (full != null && app.stremiolite.Following.ended(full)) null
             else Queue.Item(id, "series", name, "", full?.let { app.stremiolite.Following.nextText(it) } ?: "checking…", id) to app.stremiolite.Following.mode(rec, id)
         }.partition { it.second == app.stremiolite.Following.SEASONS }
-        return Groups(stream.sortedBy { it.name }, better.sortedBy { it.name }, season.map { it.first }.sortedBy { it.name }, eps.map { it.first })
+        return Groups(stream.map { ReleaseInfo.withDate(it) }.sortedBy { it.name }, better.map { ReleaseInfo.withDate(it) }.sortedBy { it.name }, season.map { it.first }.sortedBy { it.name }, eps.map { it.first })
     }
 
     fun stopFilms(g: Groups) {
@@ -712,7 +731,81 @@ enum class ListSort(val label: String) { YOURS("Your order"), NAME("Name A–Z")
     fun apply(items: List<Queue.Item>): List<Queue.Item> = when (this) {
         YOURS -> items
         NAME -> items.sortedBy { it.name.lowercase().removePrefix("the ") }
-        NEWEST -> items.sortedByDescending { it.year.take(4).toIntOrNull() ?: 0 }
-        OLDEST -> items.sortedBy { it.year.take(4).toIntOrNull() ?: 9999 }
+        // By release date (the year when that's all there is); titles with no date at all go last.
+        NEWEST -> items.sortedByDescending { ReleaseInfo.date(it) }
+        OLDEST -> items.sortedBy { ReleaseInfo.date(it).takeIf { d -> d > 0 } ?: Long.MAX_VALUE }
+    }
+}
+
+
+/**
+ * Release dates for the Basket's titles (from their details, fetched quietly once and kept), so
+ * Newest / Oldest sort by the real date and Waiting's films can say when they came or come out.
+ */
+object ReleaseInfo {
+    var version by mutableStateOf(0)
+        private set
+    private val days = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val tried = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+    private var loaded = false
+    private var running = false
+    private val queue = ArrayDeque<Pair<String, String>>()
+    private val fmt = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+
+    private fun file() = HomeModel.dir?.let { java.io.File(it, "released.json") }
+
+    private fun load() {
+        if (loaded) return
+        loaded = true
+        runCatching { file()?.takeIf { it.exists() }?.readText()?.let { org.json.JSONObject(it) } }.getOrNull()?.let { o ->
+            o.keys().forEach { k -> days[k] = o.optLong(k) }
+        }
+    }
+
+    private fun idOf(i: Queue.Item) = i.titleId.ifEmpty { i.id }.substringBefore(':')
+
+    /** The day it came (or comes) out, in ms; else 1 Jan of its year; else 0. */
+    fun date(i: Queue.Item): Long {
+        load()
+        days[idOf(i)]?.takeIf { it > 0 }?.let { return it }
+        val y = i.year.take(4).toIntOrNull() ?: Regex("""\((\d{4})""").find(i.name)?.groupValues?.get(1)?.toIntOrNull() ?: return 0
+        return java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC")).apply { clear(); set(y, 0, 1) }.timeInMillis
+    }
+
+    /** A Waiting film's line with its release date added, when known and not already there. */
+    fun withDate(i: Queue.Item): Queue.Item {
+        load()
+        val d = days[idOf(i)]?.takeIf { it > 0 } ?: return i
+        if (Regex("""\d{1,2} [A-Z][a-z]{2}""").containsMatchIn(i.line)) return i
+        val word = if (d > System.currentTimeMillis()) "out " else "released "
+        return Queue.Item(i.id, i.type, i.name, i.year, i.line + " · " + word + fmt.format(java.util.Date(d)), i.titleId, i.show)
+    }
+
+    /** Looks up the dates it doesn't have yet, one at a time, in the background. */
+    fun want(items: List<Queue.Item>) {
+        load()
+        items.forEach { i ->
+            val id = idOf(i)
+            if (!id.startsWith("tt") || days.containsKey(id) || !tried.add(id)) return@forEach
+            queue.addLast(id to (if (i.type == "series" || ':' in i.id) "series" else "movie"))
+        }
+        if (!running && queue.isNotEmpty()) next()
+    }
+
+    private fun next() {
+        val (id, type) = queue.removeFirstOrNull() ?: run {
+            running = false
+            val o = org.json.JSONObject(); days.forEach { (k, v) -> o.put(k, v) }
+            ModernPlatform.async({ file()?.writeText(o.toString()) }) {}
+            version++
+            return
+        }
+        running = true
+        ModernPlatform.async({
+            HomeModel.addonsNow().let { all -> TitleDetails.load(all, HomeModel.metaSource(all, type, id), type, id) }
+        }) { r ->
+            r.getOrNull()?.let { f -> days[id] = ComingSoon.day(f.releasedDay).takeIf { it > 0 } ?: 0L }
+            next()
+        }
     }
 }
