@@ -66,6 +66,7 @@ import app.stremiolite.ForYou
 import app.stremiolite.Ratings
 import app.stremiolite.WhereToWatch
 import app.stremiolite.TitleDetails
+import app.stremiolite.NextStatus
 import app.stremiolite.Video
 import app.stremiolite.WatchState
 import coil.compose.AsyncImage
@@ -468,8 +469,16 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
         val better = wait != null && wait.better
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Tile("Wait: stream", Icons.Outlined.Schedule, waiting, Modifier.weight(1f)) {
-                if (waiting) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
-                else { MyQueue.waitForStream(id, type, name, year); (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }; note = "Added to Waiting: it moves to Ready when a stream turns up" }
+                // Only for something with no stream that plays (from this page's check, or Check Out's).
+                val f0 = Playback.fetch
+                val known = if (Playback.titleId == id && f0 != null && f0.done && app.stremiolite.StreamParse.hasPlayable(f0.found))
+                    NextStatus.Status(NextStatus.Group.READY, "ready") else NextStatus.of(id)
+                val refused = if (waiting) null else app.stremiolite.CheckOut.cantWaitForStream(known)
+                when {
+                    refused != null -> note = refused
+                    waiting -> { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
+                    else -> { MyQueue.waitForStream(id, type, name, year); (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }; note = if (better) "Now waiting for a stream instead of a better version" else "Added to Waiting: it moves to Ready when a stream turns up" }
+                }
             }
             Tile("Wait: better", Icons.Outlined.HighQuality, better, Modifier.weight(1f)) {
                 if (better) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }

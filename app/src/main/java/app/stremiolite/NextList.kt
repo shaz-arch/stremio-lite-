@@ -13,6 +13,7 @@ object NextList {
     }
 
     fun add(c: Context, e: NextWatch.Entry) { save(c, NextWatch.added(NextWatch.parse(raw(c)), e)) }
+    fun remove(c: Context, id: String) { save(c, NextWatch.removed(NextWatch.parse(raw(c)), id)) }
 
     /** Opens an episode put in Next watch (its show's details are fetched first). */
     private fun openEpisode(app: MainActivity, e: NextWatch.Entry, play: Boolean = false) {
@@ -108,7 +109,8 @@ object NextList {
             val coming = groups.filter { it.first != NextStatus.Group.READY }
             ready.forEach { rows += row(it) }
             if (list.isNotEmpty() && ready.isEmpty()) rows += Row(if (coming.any { it.first == null }) "Checking what's ready…" else "Nothing ready to play yet.")
-            val n = coming.sumOf { it.second.size }
+            // Next watch is only for what plays: the rest moves to Waiting for a stream once checked.
+            val n = coming.filter { it.first == null }.sumOf { it.second.size }
             if (n > 0) {
                 rows += Row("────────────────────")
                 rows += Row("On the way", "$n  ►", opens = {

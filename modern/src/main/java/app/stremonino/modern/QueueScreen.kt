@@ -70,6 +70,8 @@ import app.stremiolite.Marks
 import app.stremiolite.NextStatus
 import app.stremiolite.WatchStats
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Checklist
+import app.stremiolite.CheckOut
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Refresh
 import app.stremiolite.WatchState
@@ -144,6 +146,48 @@ object MyQueue {
     /** Off Continue watching (the account's record stays, with its watched marks). */
     fun removeFromContinue(id: String) = AccountLibrary.removeFromContinue(Account.authKey, listOf(id))
 
+    /** A Check Out choice: the title goes where you chose and leaves the basket. */
+    fun choose(i: Queue.Item, c: CheckOut.Choice, done: (String) -> Unit) {
+        fun outOfBasket() = put(Queue.withoutBasket(AccountLibrary.raw(Basket.ID), i.id))
+        when (c) {
+            CheckOut.Choice.NEXT -> { if (!inNext(i.id)) toggleNext(i.id, i.type, i.name, i.year); outOfBasket(); done("${i.name}: in Next watch") }
+            CheckOut.Choice.WAIT_STREAM -> { waitForStream(i.id, i.type, i.name, i.year); outOfBasket(); done("${i.name}: waiting for a stream") }
+            CheckOut.Choice.WAIT_BETTER -> waitForBetter(i.id, i.type, i.name, i.year) { m -> outOfBasket(); done("${i.name}: " + m.lowercase()) }
+            CheckOut.Choice.REMOVE -> { outOfBasket(); done("${i.name}: taken out") }
+        }
+    }
+
+    /**
+     * Checks the basket's titles (they move to Check Out) and Next watch's films, a few at a time
+     * while Watching is open; a Next watch film that doesn't play goes to Waiting for a stream.
+     */
+    fun checkQueue(stillOpen: () -> Boolean) {
+        if (queueChecking) return
+        val next = NextWatch.parse(AccountLibrary.raw(NextWatch.ID)).filter { !it.isEpisode }
+        val todo = NextStatus.missing(Basket.parse(AccountLibrary.raw(Basket.ID)) + next).distinctBy { it.id }
+        val tmdb = Shared.text("tmdbKey")
+        val region = Shared.text("watchRegion").ifEmpty { "GB" }
+        queueChecking = true
+        fun step(i: Int) {
+            if (i >= todo.size || !stillOpen()) { queueChecking = false; moveNotReady(); return }
+            ModernPlatform.async({ NextStatus.check(HomeModel.addonsNow(), todo[i], System.currentTimeMillis(), tmdb, region) }) { _ ->
+                QueueNav.checked++
+                step(i + 1)
+            }
+        }
+        step(0)
+    }
+    private var queueChecking = false
+
+    /** Next watch only holds what plays: the rest waits for a stream (and comes back via Ready). */
+    private fun moveNotReady() {
+        val waits = WaitingList.parse(AccountLibrary.raw(WaitingList.ID)).associateBy { it.id }
+        CheckOut.notReady(NextWatch.parse(AccountLibrary.raw(NextWatch.ID))).filter { waits[it.id] == null }.forEach { e ->
+            waitForStream(e.id, e.type, e.name, e.year)
+            put(Queue.withoutNext(AccountLibrary.raw(NextWatch.ID), e.id))
+        }
+    }
+
     /** "Tell me when a stream is available". */
     fun waitForStream(id: String, type: String, name: String, year: String) =
         put(Queue.withWaiting(AccountLibrary.raw(WaitingList.ID), WaitingList.Entry(id, type, name, year, 0)))
@@ -193,6 +237,7 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     WATCHED("Watched", Icons.Outlined.Visibility),
     FAVOURITES("Favourites", Icons.Outlined.FavoriteBorder),
     BASKET("Basket", Icons.Outlined.ShoppingBasket, Queue.Folder.BASKET),
+    CHECKOUT("Check Out", Icons.Outlined.Checklist),
     FOR_YOU("For you", Icons.Outlined.AutoAwesome),
 }
 
@@ -215,21 +260,6 @@ private fun nextStatus(id: String, waits: Map<String, Pair<Boolean, Long>>): Nex
 private fun waits(): Map<String, Pair<Boolean, Long>> =
     WaitingList.parse(AccountLibrary.raw(WaitingList.ID)).associate { it.id to (it.better to it.ready) }
 
-/** Checks Next watch's films one at a time while the list is open (as Classic does). */
-private fun checkNext(stillOpen: () -> Boolean) {
-    val todo = NextStatus.missing(NextWatch.parse(AccountLibrary.raw(NextWatch.ID)).filter { !it.isEpisode })
-    val tmdb = Shared.text("tmdbKey")
-    val region = Shared.text("watchRegion").ifEmpty { "GB" }
-    fun step(i: Int) {
-        if (i >= todo.size || !stillOpen()) return
-        ModernPlatform.async({ NextStatus.check(HomeModel.addonsNow(), todo[i], System.currentTimeMillis(), tmdb, region) }) { _ ->
-            QueueNav.checked++
-            step(i + 1)
-        }
-    }
-    step(0)
-}
-
 private val day = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK)
 
 /** Each Watching folder's titles, with Classic's detail for each. */
@@ -242,6 +272,8 @@ private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
             f == WFolder.NEXT -> q.folders[Queue.Folder.NEXT].orEmpty().map { i ->
                 Queue.Item(i.id, i.type, i.name, i.year, nextStatus(i.id, w)?.detail ?: "checking…", i.titleId, i.show)
             }
+            f == WFolder.BASKET -> q.folders[Queue.Folder.BASKET].orEmpty().filter { NextStatus.of(it.id) == null }.map { Queue.Item(it.id, it.type, it.name, it.year, "checking streams…", it.titleId) }
+            f == WFolder.CHECKOUT -> q.folders[Queue.Folder.BASKET].orEmpty().filter { NextStatus.of(it.id) != null }.map { Queue.Item(it.id, it.type, it.name, it.year, CheckOut.line(it.id), it.titleId) }
             f.queue != null -> q.folders[f.queue].orEmpty()
             f == WFolder.WATCHED -> infos.filter { it.filmWatched || (it.type == "series" && (it.timesWatched > 0 || it.watchedField.isNotEmpty())) }
                 .sortedByDescending { maxOf(it.lastWatched, it.updated) }
@@ -264,6 +296,8 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
     WFolder.CONTINUE, WFolder.READY -> if (items.isEmpty()) "nothing yet" else "${items.size}"
     WFolder.WATCHED -> if (items.isEmpty()) "" else "${items.size}"
     WFolder.WAITING -> if (items.isEmpty()) "empty" else items.size.let { n -> "$n film" + if (n == 1) "" else "s" }
+    WFolder.BASKET -> if (items.isEmpty()) "empty" else "${items.size} · checking streams"
+    WFolder.CHECKOUT -> if (items.isEmpty()) "nothing to decide" else items.count { CheckOut.playable(it.id) }.let { ok -> "$ok play now · ${items.size - ok} to wait for" }
     WFolder.FOR_YOU -> when {
         !ForYouModel.hasKey() -> "needs a TMDB key (Settings)"
         items.isEmpty() && ForYouModel.building -> "finding suggestions…"
@@ -285,7 +319,7 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
 private fun markFor(f: WFolder, marks: Map<String, String>, i: Queue.Item): String = when (f) {
     WFolder.FAVOURITES -> marks[i.titleId] ?: Marks.FAVOURITE
     WFolder.WATCHED -> Marks.WATCHED
-    WFolder.BASKET -> Marks.BASKET
+    WFolder.BASKET, WFolder.CHECKOUT -> Marks.BASKET
     WFolder.WAITING -> Marks.WAITING
     WFolder.READY -> Marks.READY
     WFolder.NEXT -> Marks.NEXT
@@ -305,6 +339,8 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val checked = QueueNav.checked
     val picks = ForYouModel.result
     LaunchedEffect(version) { ForYouModel.refresh() }
+    // The basket's titles are checked (to Check Out) and Next watch's films too, while Watching is open.
+    LaunchedEffect(version) { MyQueue.checkQueue { true } }
     val all = remember(version, checked, picks) { contents(q) }
     val open = QueueNav.folder
     BackHandler(enabled = open != null) { QueueNav.folder = null; QueueNav.note = "" }
@@ -370,16 +406,15 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     var confirm by remember(f) { mutableStateOf(false) }
     var query by remember(f) { mutableStateOf("") }
     var stats by remember(f) { mutableStateOf(false) }
-    if (f == WFolder.NEXT) LaunchedEffect(f) { checkNext { QueueNav.folder == WFolder.NEXT } }
+
     val w = remember(Library.version, QueueNav.checked) { waits() }
     // Next watch, as Classic: what plays now first, then what's on its way (coming soon, waiting, still checking).
     val groups: List<Pair<String, List<Queue.Item>>> = when (f) {
         WFolder.NEXT -> {
+            // Only what plays: anything else moves to Waiting for a stream once checked.
             val by = items.groupBy { nextStatus(it.id, w)?.group }
             listOfNotNull(
                 by[NextStatus.Group.READY]?.let { "" to it },
-                by[NextStatus.Group.SOON]?.let { "Coming soon" to it.sortedBy { i -> nextStatus(i.id, w)?.key ?: Long.MAX_VALUE } },
-                by[NextStatus.Group.WAITING]?.let { "Waiting for streams" to it },
                 by[null]?.let { "Checking…" to it },
             )
         }
@@ -446,6 +481,12 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             // Straight to its page: everything you can do with it is there.
             ListRow(markFor(f, marks, i), i, tv) {
                 onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)))
+            }
+            // Check Out: what it can be, from what was found.
+            if (f == WFolder.CHECKOUT) Row(Modifier.padding(start = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CheckOut.choices(i.type, i.id).forEach { c ->
+                    Button(c.label, primary = c == CheckOut.Choice.NEXT) { MyQueue.choose(i, c) { QueueNav.note = it } }
+                }
             }
             }
         }

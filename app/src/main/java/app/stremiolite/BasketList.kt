@@ -26,7 +26,10 @@ object BasketList {
         else { add(app, NextWatch.Entry(id, type, name, year)); app.toast("In the basket: $name") }
     }
 
-    fun summary(c: Context): String = all(c).size.let { if (it == 0) "empty" else "$it  ►" }
+    /** Titles still to check (checked ones are in Check Out). */
+    private fun unchecked(c: Context) = all(c).filter { NextStatus.of(it.id) == null }
+
+    fun summary(c: Context): String = unchecked(c).size.let { if (it == 0) "empty" else "$it · checking streams  ►" }
 
     /** "Add to basket" on a title's page. */
     fun row(app: MainActivity, f: Full): Row {
@@ -43,13 +46,13 @@ object BasketList {
     fun screen(app: MainActivity): Screen {
         lateinit var s: Screen
         fun build(): List<Row> {
-            val list = all(app)
-            if (list.isEmpty()) return listOf(Row("Empty."))
+            val list = unchecked(app)
+            if (list.isEmpty()) return listOf(Row(if (all(app).isEmpty()) "Empty." else "Everything's checked: see Check Out."))
             val marks = History.marks(app)
             val rows = mutableListOf<Row>()
             list.forEach { e ->
                 rows += Row(Marks.title(marks[e.id], e.name) + if (e.year.isNotEmpty()) " (${e.year})" else "",
-                    Catalogs.typeLabel(e.type).removeSuffix("s") + "  ►",
+                    "checking streams…  ►",
                     opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) },
                     play = { Details.screenFor(app, e.id, e.type, e.name, e.year, autoPlay = true)?.let { app.push(it) } })
             }
