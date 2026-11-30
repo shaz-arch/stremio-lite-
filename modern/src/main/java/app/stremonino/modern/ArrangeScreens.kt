@@ -267,7 +267,7 @@ private fun HiddenRows(tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
     val hidden = Shared.hiddenRows()
     // Every row (hidden ones included), to show the hidden ones by name.
-    val all = Folders.entries(HomeModel.addons, emptySet(), Shared.layout()).filter { ArrangeModel.keyOf(it) in hidden }
+    val all = Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), Shared.layout()).filter { ArrangeModel.keyOf(it) in hidden }
     ArrangeColumn(tv, "Hidden rows", "Hidden on every device. Choose one to show it again.") {
         items(all, key = { ArrangeModel.keyOf(it) }) { e ->
             ListLine(e.name, e.addon.name.substringBefore('|').trim() + " · " + ArrangeModel.typeOf(e) + " · show", tv) {

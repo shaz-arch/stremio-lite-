@@ -71,7 +71,8 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         val body: @Composable () -> Unit = {
             when (page) {
                 is Page.Folder -> FolderScreen(page, tv) { open = it }
-                is Page.Catalogue -> CatalogueScreen(page, tv) { open = it }
+                is Page.Catalogue -> if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv) { open = it }
+                    else CatalogueScreen(page, tv) { open = it }
                 Page.Search -> SearchScreen(tv) { open = it }
                 is Page.SearchGroup -> SearchGroupScreen(page, tv) { open = it }
                 is Page.AboutRow -> AboutRowScreen(page, tv)

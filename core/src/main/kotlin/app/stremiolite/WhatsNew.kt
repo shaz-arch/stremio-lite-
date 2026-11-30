@@ -8,6 +8,10 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(311, listOf(
+            "A stream only counts as playing if it really opens: a title whose streams don't open can now Wait for a stream, and Wait for better on it waits for a stream instead.",
+            "Modern: Coming soon is now two Browse rows (films, shows) at the end, which you can move or hide in Arrange; See all gives the dated list.",
+        )),
         Note(309, listOf(
             "Choosing Next watch or Waiting for a title (from Check Out or its page) takes it out of the basket and Check Out.",
             "Watching: Check Out sits above Basket. Waiting: shows waiting for new episodes come before new seasons.",

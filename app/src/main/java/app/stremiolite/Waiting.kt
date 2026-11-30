@@ -54,7 +54,13 @@ object Waiting {
         val addons = Home.allAddons()
         Net.async({ WaitingList.better(addons, id, type, name, year) }) { r ->
             val e = r.getOrNull() ?: return@async
-            CheckOut.cantWaitForBetter(e)?.let { app.toast(it); return@async }
+            if (CheckOut.cantWaitForBetter(e) != null) {
+                // Nothing really plays (the streams found don't open): wait for a stream instead.
+                NextStatus.forget(id)
+                add(app, WaitingList.Entry(id, type, name, year, 0))
+                app.toast(CheckOut.STREAM_INSTEAD); app.refreshTop()
+                return@async
+            }
             save(app, WaitingList.with(list(app), e))
             BasketList.done(app, e.id)
             askToNotify(app)

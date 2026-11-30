@@ -125,6 +125,23 @@ object CalendarModel {
 
 private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
 
+/**
+ * Coming soon as two Browse rows ("Films coming soon", "Shows coming soon"): a stand-in add-on, so
+ * they can be moved, hidden and filed in Arrange like any row. Nothing is ever fetched from it:
+ * the rows and their full lists come from [ComingSoonModel].
+ */
+object ComingRows {
+    val addon = app.stremiolite.Addon(
+        "stremonino.coming", false, "Stremonino", "1", "https://stremonino.local/coming/manifest.json",
+        listOf("movie", "series"), listOf("catalog"),
+        listOf(
+            app.stremiolite.Addon.Catalog("movie", "coming-soon", "Films coming soon", emptyList()),
+            app.stremiolite.Addon.Catalog("series", "coming-soon", "Shows coming soon", emptyList()),
+        ),
+    )
+    fun with(list: List<app.stremiolite.Addon>) = if (list.isEmpty()) list else list + addon
+}
+
 /** Coming soon, as Classic's: films or shows from your Releases (or Upcoming and In Cinemas) lists, by week. */
 class ComingSoonPage(val type: String) : Page()
 
@@ -135,20 +152,33 @@ object ComingSoonModel {
     private val loading = HashSet<String>()
 
     fun entries(type: String) = lists[type]
+    private val waiting = HashMap<String, MutableList<(List<Meta>) -> Unit>>()
 
-    fun load(type: String) {
-        if (lists[type] != null || type in loading) return
+    /** The list's titles in date order (soonest first), for a Browse row. */
+    fun metas(type: String): List<Meta> = lists[type]?.let { l -> ComingSoon.groups(l).flatMap { g -> g.second.map { it.meta } } }.orEmpty()
+
+    /** Loads [type]'s list (once); [ready] gets its titles as soon as the list is there. */
+    fun load(type: String, ready: ((List<Meta>) -> Unit)? = null) {
+        if (lists[type] != null) { ready?.invoke(metas(type)); return }
+        if (ready != null) waiting.getOrPut(type) { mutableListOf() } += ready
+        if (type in loading) return
         loading += type
-        val addons = HomeModel.addonsNow()
+        var addons: List<app.stremiolite.Addon> = emptyList()
         val key = Shared.text("tmdbKey")
         val region = Shared.text("watchRegion").ifEmpty { "GB" }
-        ModernPlatform.async({ ComingSoon.entries(addons, "", type) }) { r ->
+        ModernPlatform.async({ addons = HomeModel.addonsNow(); ComingSoon.entries(addons, "", type) }) { r ->
             val list = r.getOrDefault(emptyList())
             lists[type] = list; version++
+            waiting.remove(type)?.forEach { it(metas(type)) }
             // Dates (and, with a TMDB key, where it'll be shown) one at a time.
             val todo = list.filter { it.date < 0 || (key.isNotBlank() && it.where == null) }
             fun next(i: Int) {
-                if (i >= todo.size) { loading -= type; return }
+                if (i >= todo.size) {
+                    loading -= type
+                    // Dates known: the Browse row in date order.
+                    HomeModel.rows.filter { it.addon === ComingRows.addon && it.catalog.type == type }.forEach { it.items = metas(type) }
+                    return
+                }
                 ModernPlatform.async({
                     ComingSoon.lookUp(addons, todo[i])
                     if (key.isNotBlank()) ComingSoon.lookWhere(key, region, todo[i])

@@ -504,14 +504,23 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Tile("Wait: stream", Icons.Outlined.Schedule, waiting, Modifier.weight(1f)) {
                 // Only for something with no stream that plays (from this page's check, or Check Out's).
-                val f0 = Playback.fetch
-                val known = if (Playback.titleId == id && f0 != null && f0.done && app.stremiolite.StreamParse.hasPlayable(f0.found))
-                    NextStatus.Status(NextStatus.Group.READY, "ready") else NextStatus.of(id)
-                val refused = if (waiting) null else app.stremiolite.CheckOut.cantWaitForStream(known)
+                // "Plays" means a stream that really opens (tested), as Wait for better and Check Out use.
+                fun go(known: NextStatus.Status?) {
+                    val refused = app.stremiolite.CheckOut.cantWaitForStream(known)
+                    if (refused != null) { note = refused; return }
+                    MyQueue.waitForStream(id, type, name, year); (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }
+                    note = if (better) "Now waiting for a stream instead of a better version" else "Added to Waiting: it moves to Ready when a stream turns up"
+                }
                 when {
-                    refused != null -> note = refused
                     waiting -> { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
-                    else -> { MyQueue.waitForStream(id, type, name, year); (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }; note = if (better) "Now waiting for a stream instead of a better version" else "Added to Waiting: it moves to Ready when a stream turns up" }
+                    NextStatus.of(id) != null -> go(NextStatus.of(id))
+                    else -> {
+                        note = "Checking whether a stream really plays…"
+                        ModernPlatform.async({
+                            NextStatus.check(HomeModel.addonsNow(), app.stremiolite.NextWatch.Entry(id, type, name, year, ""),
+                                tmdbKey = Shared.text("tmdbKey"), region = Shared.text("watchRegion").ifEmpty { "GB" })
+                        }) { r -> go(r.getOrNull()) }
+                    }
                 }
             }
             Tile("Wait: better", Icons.Outlined.HighQuality, better, Modifier.weight(1f)) {

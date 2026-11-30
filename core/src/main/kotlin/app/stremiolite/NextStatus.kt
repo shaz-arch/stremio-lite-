@@ -37,7 +37,12 @@ object NextStatus {
         val found = StreamParse.fetchAll(streamers, type, id)
         val minutes = if (type == "movie") 110.0 else 45.0
         val ok = found.filter { Best.score(it, minutes) != null }
-        return ok.size to (Best.pick(ok, minutes)?.summary ?: "")
+        // Only a stream that really opens counts (a debrid "not cached" clip doesn't), the same
+        // test Wait for better uses, so the two never disagree.
+        val pick = Best.pick(ok, minutes) ?: return 0 to ""
+        val tries = (listOf(pick) + ok.filter { it !== pick }.sortedByDescending { Best.score(it, minutes) ?: 0.0 }).take(3)
+        val plays = tries.firstOrNull { !StreamCheck.broken(it.url) } ?: return 0 to ""
+        return ok.size to plays.summary
     }
 
     /** Works out [e]'s status (blocking) and remembers it. */
