@@ -35,6 +35,9 @@ object HomeModel {
     @Volatile var addons: List<Addon> = emptyList()
         private set
     private var started = false
+    /** The Index: every folder with its sub-folders and rows, in your order (null until loaded). */
+    var tree by mutableStateOf<Layout.Node?>(null)
+        private set
     private var why = ""
 
     fun loadOnce() {
@@ -63,9 +66,10 @@ object HomeModel {
                 "${hidden.size} hidden, ${entries.size} shown, ${entries.count { it.folder != null }} in Index folders, " +
                 "layout ${if (layout.isEmpty) "none" else "${layout.folder.size} moved"}" +
                 (synced.exceptionOrNull()?.let { ", account settings failed: " + Http.describe(it) } ?: "")
-            list to front
+            Triple(list, front, Layout.tree(entries, layout))
         }) { r ->
-            r.onSuccess { (list, front) ->
+            r.onSuccess { (list, front, index) ->
+                tree = index
                 addons = list
                 // Continue watching and the watched marks, from the account.
                 Library.pull(force = true)
@@ -91,6 +95,15 @@ object HomeModel {
         return Stremio.parseAddons(Stremio.withLiveManifests(Stremio.addonsJson(key))).also { addons = it }
     }
 
+    /** Poster rows for a folder's rows (the main add-on untagged, as on Browse). */
+    fun rowsFor(entries: List<Folders.Entry>): List<PosterRow> {
+        val main = entries.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
+        return entries.distinctBy { Folders.rowKey(it.addon, it.catalog) }.map { e ->
+            val tag = (if (e.addon === main) "" else e.addon.name.substringBefore('|').trim().take(18) + " · ") + MetaParse.typeLabel(e.catalog.type)
+            PosterRow(e.addon, e.catalog, e.name, tag)
+        }
+    }
+
     fun loadRow(r: PosterRow) {
         if (r.items != null || r.loading) return
         r.loading = true
@@ -104,6 +117,7 @@ object HomeModel {
     fun forget() {
         rows.clear()
         addons = emptyList()
+        tree = null
         started = false
         status = ""
     }
