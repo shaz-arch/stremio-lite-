@@ -14,7 +14,16 @@ import java.util.zip.GZIPInputStream
  * doesn't work, the next in the same language is tried.
  */
 object SubtitleRelay {
-    private class Entry(val urls: List<String>) { @Volatile var body: ByteArray? = null }
+    private class Entry(val urls: List<String>) {
+        @Volatile var body: ByteArray? = null
+        /** Fetched as soon as it's handed out, so it's ready when VLC asks (VLC gives up on a slow one). */
+        val ready = java.util.concurrent.CountDownLatch(1)
+        fun load() {
+            Thread {
+                try { body = urls.firstNotNullOfOrNull { u -> fetch(u) } } finally { ready.countDown() }
+            }.apply { isDaemon = true }.start()
+        }
+    }
     private val links = LinkedHashMap<String, Entry>()
     private var server: ServerSocket? = null
 
@@ -36,8 +45,10 @@ object SubtitleRelay {
         val ext = urls.firstOrNull()?.substringBefore('?')?.substringAfterLast('.', "")?.lowercase()
             ?.takeIf { it == "vtt" || it == "ass" || it == "ssa" } ?: "srt"
         val token = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+        val entry = Entry(urls.distinct().take(6))
+        entry.load()
         synchronized(links) {
-            links[token] = Entry(urls.distinct().take(6))
+            links[token] = entry
             while (links.size > 20) links.remove(links.keys.first())
         }
         return "http://127.0.0.1:${start()}/sub/$token.$ext"
@@ -77,7 +88,8 @@ object SubtitleRelay {
         val token = parts.getOrNull(1)?.removePrefix("/sub/")?.substringBefore('.') ?: return
         val out = c.getOutputStream()
         val e = synchronized(links) { links[token] }
-        val body = e?.let { it.body ?: it.urls.firstNotNullOfOrNull { u -> fetch(u) }?.also { b -> it.body = b } }
+        e?.ready?.await(25, java.util.concurrent.TimeUnit.SECONDS)
+        val body = e?.body
         if (body == null) {
             out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); out.flush(); return
         }

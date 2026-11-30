@@ -208,6 +208,9 @@ object Playback {
 
     /** Gives the subtitles up to 20s more if they're still coming (as Stremio waits for them), then plays. */
     private fun start(s: Stream, w: Watch, startAt: Long) {
+        // Asked again at Play when the earlier ask (from opening the page) found nothing or ran before
+        // the add-ons had loaded, as Classic does each time its play screen opens.
+        if (language().codes.isNotEmpty() && subtitle() == null && subs?.done != false) subs = SubtitleFetch.get(w.type, w.videoId, HomeModel.addons)
         val f = subs
         val playing = status
         if (f == null || f.done || subtitle() != null) { launch(s, w, startAt, playing); return }
