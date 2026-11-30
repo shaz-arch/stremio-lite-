@@ -56,12 +56,31 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.Watching) }
     var open by remember { mutableStateOf<Meta?>(null) }
     BackHandler(enabled = open != null) { open = null }
-    BackHandler(enabled = open == null && tab != Tab.Watching) { tab = Tab.Watching }
+    BackHandler(enabled = open == null && Pages.stack.isEmpty() && tab != Tab.Watching) { tab = Tab.Watching }
+    BackHandler(enabled = open == null && Pages.stack.isNotEmpty()) { Pages.back() }
 
     val title = open
     if (title != null) {
         // A title on its own, so the remote can't wander onto the rows behind it.
         TitleScreen(title, tv, close = { open = null }, openTitle = { open = it })
+        return
+    }
+    // A folder or a whole catalogue, over the tabs (on a TV the menu stays beside it).
+    val page = Pages.stack.lastOrNull()
+    if (page != null) {
+        val body: @Composable () -> Unit = {
+            when (page) {
+                is Page.Folder -> FolderScreen(page, tv) { open = it }
+                is Page.Catalogue -> CatalogueScreen(page, tv) { open = it }
+            }
+        }
+        if (tv) Row(Modifier.fillMaxSize().background(Ink.ground)) {
+            Rail(tab) { Pages.stack.clear(); tab = it }
+            Box(Modifier.weight(1f).fillMaxHeight()) { body() }
+        } else Column(Modifier.fillMaxSize().background(Ink.ground)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) { body() }
+            BottomTabs(tab) { Pages.stack.clear(); tab = it }
+        }
         return
     }
     if (tv) {
@@ -102,7 +121,7 @@ private fun Content(tab: Tab, tv: Boolean, onOpen: (Meta) -> Unit, onSignOut: ()
     when (tab) {
         Tab.Watching -> WatchingScreen(tv, onOpen)
         Tab.Browse -> HomeScreen(tv, onOpen)
-        Tab.Index -> Later(tv, "Index", "Your Index folders come after Browse, as their own step.")
+        Tab.Index -> IndexScreen(tv)
         Tab.App -> Later(tv, "App", "Live TV, News, the sleep timer and your profile come after the Index.")
         Tab.Settings -> SettingsScreen(tv, onSignOut)
     }

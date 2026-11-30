@@ -128,13 +128,15 @@ private fun ContinueRow(list: List<LibraryItems.Info>, tv: Boolean, pad: Dp, onO
 }
 
 @Composable
-private fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String>, onOpen: (Meta) -> Unit) {
+fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String>, onOpen: (Meta) -> Unit) {
     LaunchedEffect(row.key) { HomeModel.loadRow(row) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.padding(horizontal = pad), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(horizontal = pad).clickable { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title)) },
+            verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(row.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 17.sp, color = Ink.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(row.tag, fontFamily = Body, fontSize = 12.sp, color = Ink.dim, maxLines = 1)
+            Text("All ›", fontFamily = Body, fontSize = 12.sp, color = Ink.amber, maxLines = 1)
         }
         val metas = row.items
         if (metas == null || metas.isEmpty()) {
