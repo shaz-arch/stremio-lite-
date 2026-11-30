@@ -139,8 +139,8 @@ object Home {
                 Row("Calendar", Timings.time("· Calendar") { NewEpisodes.weekCount() }?.let { if (it == 0) "nothing this week  ►" else "$it this week  ►" } ?: "", opens = { NewEpisodes.calendar(app) }).takeIf { Settings.onHome(app, "calendar") },
                 Row("Watched", Timings.time("· Watched") { History.watched(app).size }.let { if (it == 0) "" else "$it  ►" }, opens = { watchedScreen(app) }).takeIf { Settings.onHome(app, "watched") },
                 Row("Favourites", if (lib.isEmpty()) "empty" else "${lib.size}  ►", opens = { libraryScreen(app) }).takeIf { Settings.onHome(app, "favourites") },
-                Row("Basket", Timings.time("· Basket") { BasketList.summary(app) }, opens = { BasketList.screen(app) }).takeIf { Settings.onHome(app, "basket") },
                 Row("Check Out", Timings.time("· Check Out") { CheckOutList.start(app); CheckOutList.summary(app) }, opens = { CheckOutList.screen(app) }).takeIf { Settings.onHome(app, "checkout") },
+                Row("Basket", Timings.time("· Basket") { BasketList.summary(app) }, opens = { BasketList.screen(app) }).takeIf { Settings.onHome(app, "basket") },
             ) + Timings.time("· For you") { ForYouUi.homeRows(app) } + listOf(
                 Row("──── Browse ────"),
             ))

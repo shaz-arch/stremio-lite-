@@ -1314,6 +1314,9 @@ object Waiting {
         fun showRow(sh: Full) = Row(Marks.title(Marks.FOLLOWING, sh.name), F.nextText(sh) + "  ►", opens = { Details.screenFor(sh.id, "series", sh.name) })
         val loadingShows = NewEpisodes.isLoading()
         val unknown = following().filter { (id, _) -> NewEpisodes.shows().none { it.id == id } }
+        rows += Row("──── Shows: waiting for new episodes ────")
+        if (!loadingShows && episodes.isEmpty()) rows += Row("None right now.")
+        episodes.sortedBy { R.upcoming(it, 3650).firstOrNull()?.released ?: "9" }.forEach { rows += showRow(it) }
         rows += Row("──── Shows: waiting for a new season ────")
         if (loadingShows) rows += Row("Checking the shows you follow…")
         else if (season.isEmpty() && unknown.isEmpty()) rows += Row("None.")
@@ -1321,9 +1324,6 @@ object Waiting {
         if (!loadingShows) unknown.sortedBy { it.second }.forEach { (id, name) ->
             rows += Row(Marks.title(Marks.FOLLOWING, name), "couldn't load its dates yet  ►", opens = { Details.screenFor(id, "series", name) })
         }
-        rows += Row("──── Shows: waiting for new episodes ────")
-        if (!loadingShows && episodes.isEmpty()) rows += Row("None right now.")
-        episodes.sortedBy { R.upcoming(it, 3650).firstOrNull()?.released ?: "9" }.forEach { rows += showRow(it) }
         rows += Row("────────────────────")
         rows += Row("Ready", Ready.summary(), opens = { Ready.screen() })
         val followed = following()

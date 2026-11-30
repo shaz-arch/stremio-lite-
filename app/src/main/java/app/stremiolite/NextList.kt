@@ -12,7 +12,8 @@ object NextList {
         return { id -> if (':' in id) History.progress(c, id) != null else m[id] == Marks.WATCHED || m[id] == Marks.CONTINUE }
     }
 
-    fun add(c: Context, e: NextWatch.Entry) { save(c, NextWatch.added(NextWatch.parse(raw(c)), e)) }
+    /** Into Next watch: it's decided, so it leaves the basket (and Check Out). */
+    fun add(c: Context, e: NextWatch.Entry) { save(c, NextWatch.added(NextWatch.parse(raw(c)), e)); BasketList.done(c, e.id) }
     fun remove(c: Context, id: String) { save(c, NextWatch.removed(NextWatch.parse(raw(c)), id)) }
 
     /** Opens an episode put in Next watch (its show's details are fetched first). */

@@ -17,8 +17,13 @@ object BasketList {
 
     fun add(c: Context, e: NextWatch.Entry) = save(c, NextWatch.added(all(c), e))
 
-    /** Out of the basket (only when you take it out: choosing something for it leaves it here to review). */
-    fun done(c: Context, id: String) { if (has(c, id)) save(c, NextWatch.removed(all(c), id)) }
+    /** Out of the basket: taken out, or decided (Next watch, Waiting). The title's page line follows. */
+    fun done(c: Context, id: String) {
+        if (has(c, id)) save(c, NextWatch.removed(all(c), id))
+        shown?.let { (sid, r) -> if (sid == id) r.label = "Add to basket" }
+    }
+    /** The basket line on the title page showing now, so it changes as soon as the title leaves. */
+    private var shown: Pair<String, Row>? = null
 
     /** Play on a title in a list: in or out of the basket. */
     fun toggle(app: MainActivity, id: String, type: String, name: String, year: String) {
@@ -40,6 +45,7 @@ object BasketList {
             else { add(app, NextWatch.Entry(f.id, f.type, f.name, f.year)); app.toast("In the basket") }
             r.label = label(); app.refreshTop()
         })
+        shown = f.id to r
         return r
     }
 

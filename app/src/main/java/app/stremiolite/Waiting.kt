@@ -56,6 +56,7 @@ object Waiting {
             val e = r.getOrNull() ?: return@async
             CheckOut.cantWaitForBetter(e)?.let { app.toast(it); return@async }
             save(app, WaitingList.with(list(app), e))
+            BasketList.done(app, e.id)
             askToNotify(app)
             done(e.have)
         }
@@ -65,6 +66,7 @@ object Waiting {
 
     fun add(app: MainActivity, e: Entry) {
         save(app, WaitingList.with(list(app), e))
+        BasketList.done(app, e.id)
         askToNotify(app)
         checkSoon(app, force = true)
     }
@@ -314,6 +316,9 @@ object Waiting {
             val loadingShows = NewEpisodes.isLoading()
             // Followed shows whose details haven't come in yet (just followed, or a fetch failed).
             val unknown = following(app).filter { (id, _) -> NewEpisodes.shows().none { it.id == id } }
+            rows += Row("──── Shows: waiting for new episodes ────")
+            if (!loadingShows && episodes.isEmpty()) rows += Row("None right now.")
+            episodes.sortedBy { Releases.upcoming(it, 3650).firstOrNull()?.released ?: "9" }.forEach { rows += showRow(it) }
             rows += Row("──── Shows: waiting for a new season ────")
             if (loadingShows) rows += Row("Checking the shows you follow…")
             else if (season.isEmpty() && unknown.isEmpty()) rows += Row("None.")
@@ -322,9 +327,6 @@ object Waiting {
                 rows += Row(Marks.title(Marks.FOLLOWING, name), "couldn't load its dates yet  ►",
                     opens = { Details.screenFor(app, id, "series", name, "") ?: Screen(name, listOf(Row("Your add-ons are still loading."))) })
             }
-            rows += Row("──── Shows: waiting for new episodes ────")
-            if (!loadingShows && episodes.isEmpty()) rows += Row("None right now.")
-            episodes.sortedBy { Releases.upcoming(it, 3650).firstOrNull()?.released ?: "9" }.forEach { rows += showRow(it) }
             rows += Row("────────────────────")
             rows += Row("Ready", Ready.summary(app), opens = { Ready.screen(app) })
             val followed = following(app)
