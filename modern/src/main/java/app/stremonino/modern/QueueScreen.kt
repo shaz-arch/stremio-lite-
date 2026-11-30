@@ -184,7 +184,7 @@ object MyQueue {
 
 /** Watching's folders, in Classic's order. [queue]: the queue folder it shows (each title in one of those only). */
 enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Folder? = null, val later: String = "") {
-    SEARCH("Search", Icons.Outlined.Search, later = "Search comes next, as its own step."),
+    SEARCH("Search", Icons.Outlined.Search),
     CONTINUE("Continue watching", Icons.Outlined.History, Queue.Folder.CONTINUE),
     NEXT("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, Queue.Folder.NEXT),
     READY("Ready", Icons.Outlined.CheckCircle, Queue.Folder.READY),
@@ -318,7 +318,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             ) {
                 item(key = "head") { Heading("Watching", tv) }
                 items(WFolder.entries.toList(), key = { it.name }) { f ->
-                    FolderCard(f, all[f].orEmpty(), tv) { QueueNav.folder = f }
+                    FolderCard(f, all[f].orEmpty(), tv) { if (f == WFolder.SEARCH) Pages.open(Page.Search) else QueueNav.folder = f }
                 }
             }
         } else {
