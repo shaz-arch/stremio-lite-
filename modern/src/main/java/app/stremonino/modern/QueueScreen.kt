@@ -127,7 +127,7 @@ object MyQueue {
             return
         }
         val last = Library.info(i.id)?.videoId ?: i.id
-        ModernPlatform.async({ TitleDetails.load(HomeModel.addonsNow(), null, "series", i.id) }) { r ->
+        ModernPlatform.async({ HomeModel.addonsNow().let { all -> TitleDetails.load(all, HomeModel.metaSource(all, "series", i.id), "series", i.id) } }) { r ->
             r.onSuccess { show ->
                 AccountLibrary.unwatch(Account.authKey, i.id, i.type, last, MetaParse.stremioOrder(show))
                 done("Removed from watched")
@@ -318,7 +318,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             ) {
                 item(key = "head") { Heading("Watching", tv) }
                 items(WFolder.entries.toList(), key = { it.name }) { f ->
-                    FolderCard(f, all[f].orEmpty(), tv) { if (f == WFolder.SEARCH) Pages.open(Page.Search) else QueueNav.folder = f }
+                    FolderCard(f, all[f].orEmpty(), tv) { if (f == WFolder.SEARCH) { SearchModel.fresh(); Pages.open(Page.Search) } else QueueNav.folder = f }
                 }
             }
         } else {

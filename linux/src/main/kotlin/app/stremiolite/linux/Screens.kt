@@ -452,7 +452,7 @@ object Catalogs {
     private const val LOAD_AHEAD = 15
 
     fun detail(m: Meta): String {
-        val kind = when (m.type) { "movie" -> "Movie"; "series" -> "Series"; else -> m.type }
+        val kind = when (m.type) { "movie" -> "Film"; "series" -> "Series"; else -> m.type }
         val rating = if (m.rating.isNotBlank()) "★ ${m.rating}" else ""
         return "${m.year.take(9).padEnd(9)} ${rating.padEnd(6)} ${app.stremiolite.AgeRatings.label(m.id).padEnd(8)} ${kind.padEnd(6)}"
     }
@@ -711,7 +711,7 @@ object Details {
         }
         rows += Row("Choose a stream", opens = { Play.list(f.type, w.videoId, t, w, at) })
         // Just see whether a good stream is there (for later), without playing it.
-        rows += Row("Check streams", "don't play  ►", opens = { Play.best(f.type, w.videoId, t, w, at, checkOnly = true) })
+        rows += Row("Check streams", "►", opens = { Play.best(f.type, w.videoId, t, w, at, checkOnly = true) })
         TvRemote.sendRow(f, v)?.let { rows += it }
         rows += Row("Download", if (Offline.has(w.videoId)) "in Downloads  ►" else "►", opens = { if (Offline.has(w.videoId)) Offline.screen() else Offline.chooseScreen(w, t) })
         return rows
@@ -754,12 +754,12 @@ object Details {
             if (h.isNotEmpty()) rows += Row("────────────────────")
         }
         val cols = App.columns()
-        rows += Row(info("Type", if (collection) "Collection" else if (f.type == "movie") "Movie" else if (f.type == "series") "Series" else f.type))
+        rows += Row(info("Type", if (collection) "Collection" else if (f.type == "movie") "Film" else if (f.type == "series") "Series" else f.type))
         if (f.year.isNotBlank()) rows += Row(info("Year", f.year))
         val scores = app.stremiolite.Ratings.known(f.id)
         if (scores != null && (scores.scores.isNotEmpty() || scores.overall > 0)) app.stremiolite.Ratings.lines(scores, Prefs.ratingsConfig(), maxOf(16, cols - 20)).forEachIndexed { i, l -> rows += Row(info(if (i == 0) "Ratings" else "", l)) }
         else if (f.rating.isNotBlank()) rows += Row(info("IMDb rating", "★ ${f.rating}"))
-        app.stremiolite.Ratings.ageLine(f.certification, scores).takeIf { it.isNotEmpty() }?.let { rows += Row(info("Age rating", it)) }
+        app.stremiolite.Ratings.ageLine(f.certification, scores, f.id).takeIf { it.isNotEmpty() }?.let { rows += Row(info("Age rating", it)) }
         if (f.runtime.isNotBlank()) rows += Row(info("Runtime", f.runtime))
         if (f.genres.isNotEmpty()) rows += infoRows("Genres", f.genres.joinToString(", "), cols)
         if (f.director.isNotEmpty()) rows += infoRows("Director", f.director.joinToString(", "), cols)
@@ -949,7 +949,11 @@ object Details {
         val key = Prefs.tmdbKey
         val region = Prefs.watchRegion
         if (key.isBlank() || (f.type != "movie" && f.type != "series") || W.known(f.type, f.id, region) != null) return
-        App.async({ W.load(key, f.type, f.id, f.imdbUrl, region) }) { if (App.isTop(s)) { s.rows = rows(f); App.refresh() } }
+        App.async({
+            W.load(key, f.type, f.id, f.imdbUrl, region)
+            // Your country's age rating when the details have none (before MDBList's US one).
+            if (f.certification.isBlank()) runCatching { app.stremiolite.AgeRatings.fetch(key, region, f.type, f.id); app.stremiolite.AgeRatings.save() }
+        }) { if (App.isTop(s)) { s.rows = rows(f); App.refresh() } }
     }
 
     /** Settings → Where to watch: your TMDB key and the country. */

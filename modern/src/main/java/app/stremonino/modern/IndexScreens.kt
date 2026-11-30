@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -52,6 +53,9 @@ abstract class Page {
     class Folder(val node: Layout.Node) : Page()
     /** [list]: Classic's detailed list (from the Index) rather than posters (from Browse). */
     object Search : Page()
+    class SearchGroup(val name: String, val query: String, val items: List<Meta>) : Page()
+    /** What a row is and where it comes from (Classic's "About this row"). */
+    class AboutRow(val addon: Addon, val catalog: Addon.Catalog) : Page()
     class Catalogue(val addon: Addon, val catalog: Addon.Catalog, val title: String, val list: Boolean = false) : Page()
 }
 
@@ -208,7 +212,7 @@ object AgeFill {
 
 /** "2026   ★ 7.4   12A   Movie", as Classic's lists. */
 fun detailLine(m: Meta): String {
-    val kind = when (m.type) { "movie" -> "Movie"; "series" -> "Series"; else -> m.type }
+    val kind = when (m.type) { "movie" -> "Film"; "series" -> "Series"; else -> m.type }
     return listOf(m.year.take(9), if (m.rating.isNotBlank()) "★ ${m.rating}" else "", app.stremiolite.AgeRatings.label(m.id), kind)
         .filter { it.isNotBlank() }.joinToString("   ")
 }
@@ -265,6 +269,7 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
                 Heading(p.title, tv)
                 Text(p.addon.name.substringBefore('|').trim() + " · " + MetaParse.typeLabel(p.catalog.type) +
                     (if (hideWatched) " · watched hidden" else ""), fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+                ListLine("About this row", "›", tv) { Pages.open(Page.AboutRow(p.addon, p.catalog)) }
             }
         }
         items(shown, key = { it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
@@ -320,6 +325,27 @@ fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
                 else -> ""
             }
             if (note.isNotEmpty()) Text(note, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+        }
+    }
+}
+
+@Composable
+fun AboutRowScreen(p: Page.AboutRow, tv: Boolean) {
+    val r = app.stremiolite.DetailExtras.about(p.addon.name, p.catalog)
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { Button("Back") { Pages.back() } }
+        item { Heading("About: " + p.catalog.name, tv) }
+        listOf("From" to r.addon, "Row ID" to r.id, "Source" to r.source, "Type" to r.type).forEach { (k, v) ->
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(k, fontFamily = Body, fontSize = 14.sp, color = Ink.dim, modifier = Modifier.width(110.dp))
+                    Text(v, fontFamily = Body, fontSize = 14.sp, color = Ink.text)
+                }
+            }
         }
     }
 }

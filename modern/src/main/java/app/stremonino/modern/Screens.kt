@@ -132,7 +132,7 @@ private fun ContinueRow(list: List<LibraryItems.Info>, tv: Boolean, pad: Dp, onO
 fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String>, onOpen: (Meta) -> Unit) {
     LaunchedEffect(row) { HomeModel.loadRow(row) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.padding(horizontal = pad).clickable { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title)) },
+        Row(Modifier.padding(horizontal = pad).clickable { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, list = true)) },
             verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(row.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 17.sp, color = Ink.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))

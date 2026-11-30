@@ -104,6 +104,10 @@ object HomeModel {
         return Stremio.parseAddons(Stremio.withLiveManifests(Stremio.addonsJson(key))).also { addons = it }
     }
 
+    /** Where a title's details come from: your AIOMetadata (it follows your country), as Classic. */
+    fun metaSource(all: List<Addon>, type: String, id: String): Addon? =
+        all.filter { !it.isLocal && it.supports("meta", type, id) }.sortedBy { if (it.stickRows) 0 else if (app.stremiolite.AioRows.isAio(it)) 1 else 2 }.firstOrNull()
+
     /** Every row with its folder (hidden ones left out), from the add-ons and settings here. */
     fun entries(): List<Folders.Entry> = Folders.entries(addons, Shared.hiddenRows(), Shared.layout())
 

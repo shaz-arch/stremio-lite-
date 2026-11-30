@@ -107,7 +107,8 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     val scope = rememberCoroutineScope()
     LaunchedEffect(m.id) {
         Library.pull()
-        ModernPlatform.async({ TitleDetails.load(HomeModel.addonsNow(), null, m.type, m.id) }) { r ->
+        // Your AIOMetadata first (as Classic: its details follow your country), then any other add-on.
+        ModernPlatform.async({ HomeModel.addonsNow().let { all -> TitleDetails.load(all, HomeModel.metaSource(all, m.type, m.id), m.type, m.id) } }) { r ->
             r.onSuccess { full = it }.onFailure { error = "Couldn't load this title: " + Http.describe(it) }
         }
     }
@@ -504,6 +505,7 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
     val mdb = Shared.text("mdblistKey")
     val region = Shared.text("watchRegion").ifEmpty { "GB" }
     var scores by remember(f.id) { mutableStateOf(Ratings.known(f.id)) }
+    var ages by remember(f.id) { mutableStateOf(0) }
     var where by remember(f.id) { mutableStateOf<WhereToWatch.Info?>(null) }
     var whereNote by remember(f.id) { mutableStateOf(if (tmdb.isBlank()) "" else "Looking it up…") }
     var similar by remember(f.id) { mutableStateOf(ForYou.knownSimilar(f.id)) }
@@ -514,6 +516,8 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
             ModernPlatform.async({ WhereToWatch.load(tmdb, f.type, f.id, f.imdbUrl, region) }) { r ->
                 r.onSuccess { where = it; whereNote = "" }.onFailure { whereNote = "Couldn't look it up: " + Http.describe(it) }
             }
+            // Your country's age rating when the details have none (before MDBList's US one).
+            if (f.certification.isBlank()) ModernPlatform.async({ app.stremiolite.AgeRatings.fetch(tmdb, region, f.type, f.id); app.stremiolite.AgeRatings.save() }) { ages++ }
             if (similar == null) ModernPlatform.async({ ForYou.findSimilar(tmdb, f.type, f.id, f.name) }) { r -> similar = r.getOrNull() ?: emptyList() }
         }
     }
@@ -531,10 +535,12 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
     val sc = scores
     // In the order (and style) you chose in Settings › Ratings.
     val cfg = Ratings.Config(Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null }), Shared.flag("ratingsVotes"), Shared.flag("ratingsPercent"))
-    if (sc != null && (sc.scores.isNotEmpty() || sc.overall > 0)) Ratings.lines(sc, cfg, 60).forEachIndexed { n, l -> InfoLine(if (n == 0) "Ratings" else "", l) }
+    // One per line, as Classic.
+    if (sc != null && (sc.scores.isNotEmpty() || sc.overall > 0)) Ratings.lines(sc, cfg, 1).forEachIndexed { n, l -> InfoLine(if (n == 0) "Ratings" else "", l) }
     else if (f.rating.isNotBlank()) InfoLine("IMDb rating", "★ ${f.rating}")
-    Ratings.ageLine(f.certification, sc).takeIf { it.isNotEmpty() }?.let { InfoLine("Age rating", it) }
-    if (f.runtime.isNotBlank()) InfoLine("Runtime", f.runtime)
+    @Suppress("UNUSED_VARIABLE") val a = ages
+    Ratings.ageLine(f.certification, sc, f.id).takeIf { it.isNotEmpty() }?.let { InfoLine("Age rating", it) }
+    if (f.runtime.isNotBlank()) InfoLine("Runtime", hoursMinutes(f.runtime))
     if (f.genres.isNotEmpty()) InfoLine("Genres", f.genres.joinToString(", "))
     if (f.director.isNotEmpty()) InfoLine("Director", f.director.take(3).joinToString(", "))
     if (f.cast.isNotEmpty()) InfoLine("Cast", f.cast.take(4).joinToString(", "))
@@ -652,4 +658,10 @@ private fun Tile(label: String, icon: androidx.compose.ui.graphics.vector.ImageV
         }
         Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** "109 min" → "1h49min", as Classic shows it; anything else as it is. */
+fun hoursMinutes(r: String): String {
+    val m = Regex("""^\s*(\d+)\s*(min|mins|m)?\s*$""", RegexOption.IGNORE_CASE).find(r)?.groupValues?.get(1)?.toIntOrNull() ?: return r
+    return if (m >= 60) "${m / 60}h" + (if (m % 60 > 0) "${m % 60}min" else "") else "${m}min"
 }
