@@ -50,13 +50,21 @@ import app.stremiolite.MetaParse
 
 /** A page opened on top of the tabs: an Index folder, or a whole catalogue. Back closes it. */
 abstract class Page {
+    /** Where this page was scrolled to: kept with the page, so Back from a title lands where you were. */
+    val list = androidx.compose.foundation.lazy.LazyListState()
+    val grid = androidx.compose.foundation.lazy.grid.LazyGridState()
+    /** The page's Sort choice, kept the same way. */
+    var sort by mutableStateOf(app.stremiolite.MetaSort.Mode.RELEVANCE)
     class Folder(val node: Layout.Node) : Page()
     /** [list]: Classic's detailed list (from the Index) rather than posters (from Browse). */
     object Search : Page()
     class SearchGroup(val name: String, val query: String, val items: List<Meta>) : Page()
     /** What a row is and where it comes from (Classic's "About this row"). */
     class AboutRow(val addon: Addon, val catalog: Addon.Catalog) : Page()
-    class Catalogue(val addon: Addon, val catalog: Addon.Catalog, val title: String, val list: Boolean = false) : Page()
+    class Catalogue(val addon: Addon, val catalog: Addon.Catalog, val title: String, val asList: Boolean = false) : Page() {
+        /** The titles loaded so far, kept with the page (not refetched after a title). */
+        internal val state by lazy { CatalogueState(addon, catalog) }
+    }
 }
 
 /** The pages open, most recent last (a title opened from one goes on top of all of them). */
@@ -70,12 +78,15 @@ private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
 
 // ── Index: your folders, as Classic's Index ─────────────────────────────
 
+private val indexScroll = androidx.compose.foundation.lazy.LazyListState()
+
 @Composable
 fun IndexScreen(tv: Boolean) {
     LaunchedEffect(Unit) { HomeModel.loadOnce() }
     val tree = HomeModel.tree
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        state = indexScroll,
         contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -117,6 +128,7 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
     val rows = remember(n.path) { HomeModel.rowsFor(n.rows) }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        state = p.list,
         contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -128,7 +140,7 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
         }
         items(n.folders, key = { "f:" + it.path }) { f -> FolderLine(f, tv) { Pages.open(Page.Folder(f)) } }
         items(rows, key = { "r:" + it.key }) { row ->
-            ListLine(row.title, row.tag, tv) { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, list = true)) }
+            ListLine(row.title, row.tag, tv) { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) }
         }
     }
 }
@@ -156,7 +168,7 @@ fun ListLine(label: String, detail: String, tv: Boolean, click: () -> Unit) {
 
 // ── A whole catalogue, page by page ─────────────────────────────────────
 
-private class CatalogueState(val addon: Addon, val catalog: Addon.Catalog) {
+internal class CatalogueState(val addon: Addon, val catalog: Addon.Catalog) {
     val items = mutableStateListOf<Meta>()
     private val seen = HashSet<String>()
     var loading by mutableStateOf(false)
@@ -250,7 +262,7 @@ fun MetaLine(m: Meta, mark: String, tv: Boolean, click: () -> Unit) {
 
 @Composable
 private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<Meta>, marks: Map<String, String>, hideWatched: Boolean, tv: Boolean, onOpen: (Meta) -> Unit) {
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val list = p.list
     LaunchedEffect(list, state) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (last >= state.items.size - 8) state.more() }
@@ -258,7 +270,7 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
     LaunchedEffect(state.items.size) { AgeFill.fill(state.items.toList()) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { AgeFill.stop() } }
     @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
-    var sort by remember(p) { mutableStateOf(app.stremiolite.MetaSort.Mode.RELEVANCE) }
+    val sort = p.sort
     val sorted = app.stremiolite.MetaSort.apply(shown, sort) { it }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -273,7 +285,7 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
                 Text(p.addon.name.substringBefore('|').trim() + " · " + MetaParse.typeLabel(p.catalog.type) +
                     (if (hideWatched) " · watched hidden" else ""), fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
                 ListLine("About this row", "›", tv) { Pages.open(Page.AboutRow(p.addon, p.catalog)) }
-                Button("Sort: " + if (sort == app.stremiolite.MetaSort.Mode.RELEVANCE) "the row's order" else sort.label) { sort = app.stremiolite.MetaSort.next(sort) }
+                Button("Sort: " + if (sort == app.stremiolite.MetaSort.Mode.RELEVANCE) "the row's order" else sort.label) { p.sort = app.stremiolite.MetaSort.next(sort) }
             }
         }
         items(sorted, key = { it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
@@ -292,9 +304,9 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
 
 @Composable
 fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
-    val state = remember(p) { CatalogueState(p.addon, p.catalog) }
-    val grid = rememberLazyGridState()
-    LaunchedEffect(state) { state.more() }
+    val state = p.state
+    val grid = p.grid
+    LaunchedEffect(state) { if (state.items.isEmpty()) state.more() }
     // Near the end: the next page.
     LaunchedEffect(grid, state) {
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
@@ -303,7 +315,7 @@ fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
     val hideWatched = Shared.flag("hideWatched")
     val marks = MyQueue.lists().marks
     val shown = if (hideWatched) state.items.filter { marks[it.id] != app.stremiolite.Marks.WATCHED } else state.items
-    if (p.list) { CatalogueList(p, state, shown, marks, hideWatched, tv, onOpen); return }
+    if (p.asList) { CatalogueList(p, state, shown, marks, hideWatched, tv, onOpen); return }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(if (tv) 150.dp else 110.dp),
         state = grid,

@@ -190,7 +190,7 @@ object ComingSoonModel {
 }
 
 @Composable
-fun ComingSoonScreen(p: ComingSoonPage, tv: Boolean, onOpen: (Meta) -> Unit) {
+fun ComingSoonScreen(p: ComingSoonPage, tv: Boolean, state: androidx.compose.foundation.lazy.LazyListState = p.list, onOpen: (Meta) -> Unit) {
     val films = p.type == "movie"
     LaunchedEffect(p.type) { ComingSoonModel.load(p.type) }
     @Suppress("UNUSED_VARIABLE") val v = ComingSoonModel.version
@@ -198,6 +198,7 @@ fun ComingSoonScreen(p: ComingSoonPage, tv: Boolean, onOpen: (Meta) -> Unit) {
     val used = ComingSoon.catalogs(HomeModel.addonsNow(), "", p.type)
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        state = state,
         contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

@@ -129,7 +129,7 @@ object Home {
             if (top < notices) placed = false
             notices = top
             rows.addAll(top, listOf(
-                Row("──── Watching ────"),
+                Row("──── Basket ────"),
             ) + listOfNotNull(
                 search.takeIf { !KidsGuard.hides(app) && Settings.onHome(app, "search") },
                 Row("Continue watching", if (cw.isEmpty()) "nothing yet" else "${cw.size}  ►", opens = { continueScreen(app) }).takeIf { Settings.onHome(app, "continue") },
@@ -139,14 +139,13 @@ object Home {
                 Row("Calendar", Timings.time("· Calendar") { NewEpisodes.weekCount() }?.let { if (it == 0) "nothing this week  ►" else "$it this week  ►" } ?: "", opens = { NewEpisodes.calendar(app) }).takeIf { Settings.onHome(app, "calendar") },
                 Row("Watched", Timings.time("· Watched") { History.watched(app).size }.let { if (it == 0) "" else "$it  ►" }, opens = { watchedScreen(app) }).takeIf { Settings.onHome(app, "watched") },
                 Row("Favourites", if (lib.isEmpty()) "empty" else "${lib.size}  ►", opens = { libraryScreen(app) }).takeIf { Settings.onHome(app, "favourites") },
-                Row("Check Out", Timings.time("· Check Out") { CheckOutList.start(app); CheckOutList.summary(app) }, opens = { CheckOutList.screen(app) }).takeIf { Settings.onHome(app, "checkout") },
-                Row("Basket", Timings.time("· Basket") { BasketList.summary(app) }, opens = { BasketList.screen(app) }).takeIf { Settings.onHome(app, "basket") },
+                Row("Check out", Timings.time("· Check out") { CheckOutList.start(app); CheckOutList.summary(app) }, opens = { CheckOutList.screen(app) }).takeIf { Settings.onHome(app, "checkout") },
             ) + Timings.time("· For you") { ForYouUi.homeRows(app) } + listOf(
                 Row("──── Browse ────"),
             ))
             screen.rows = rows + Timings.time("· App lines") { tools() }
-            // Open on Search, not on the "Watching" header above it.
-            if (!placed) { placed = true; screen.moveTo = screen.rows.indexOf(search).takeIf { it >= 0 } ?: (screen.rows.indexOfFirst { it.label == "──── Watching ────" } + 1).takeIf { it in 1 until screen.rows.size } ?: 0 }
+            // Open on Search, not on the "Basket" header above it.
+            if (!placed) { placed = true; screen.moveTo = screen.rows.indexOf(search).takeIf { it >= 0 } ?: (screen.rows.indexOfFirst { it.label == "──── Basket ────" } + 1).takeIf { it in 1 until screen.rows.size } ?: 0 }
             app.refresh(screen)
         }
         var firstDrawn = false

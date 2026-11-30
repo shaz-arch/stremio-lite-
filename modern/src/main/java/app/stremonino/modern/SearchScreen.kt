@@ -135,12 +135,13 @@ object SearchModel {
 /** One group of results (Films, Shows…), opened from Search as its own list, with Sort. */
 @Composable
 fun SearchGroupScreen(p: Page.SearchGroup, tv: Boolean, onOpen: (Meta) -> Unit) {
-    var sort by remember { mutableStateOf(MetaSort.Mode.RELEVANCE) }
+    val sort = p.sort
     val marks = MyQueue.lists().marks
     @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
     val pad = if (tv) 40.dp else 20.dp
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        state = p.list,
         contentPadding = PaddingValues(horizontal = pad, vertical = if (tv) 36.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -148,7 +149,7 @@ fun SearchGroupScreen(p: Page.SearchGroup, tv: Boolean, onOpen: (Meta) -> Unit) 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button("Back") { Pages.back() }
                 Heading(p.name + ": " + p.query, tv)
-                Button("Sort: ${sort.label}") { sort = MetaSort.next(sort) }
+                Button("Sort: ${sort.label}") { p.sort = MetaSort.next(sort) }
             }
         }
         items(MetaSort.apply(p.items, sort) { it }, key = { it.type + it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
@@ -156,10 +157,10 @@ fun SearchGroupScreen(p: Page.SearchGroup, tv: Boolean, onOpen: (Meta) -> Unit) 
 }
 
 @Composable
-fun SearchScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
+fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
     LaunchedEffect(Unit) { HomeModel.loadOnce(); SearchModel.loadRecent() }
     var text by remember { mutableStateOf(SearchModel.query) }
-    var sort by remember { mutableStateOf(MetaSort.Mode.RELEVANCE) }
+    var sort by Page.Search::sort
     val focus = remember { FocusRequester() }
     val marks = MyQueue.lists().marks
     @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
@@ -168,12 +169,13 @@ fun SearchScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     LaunchedEffect(Unit) { if (SearchModel.query.isEmpty()) runCatching { focus.requestFocus() } }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        state = Page.Search.list,
         contentPadding = PaddingValues(horizontal = pad, vertical = if (tv) 36.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Back") { Pages.back() }
+                if (!asTab) Button("Back") { Pages.back() }
                 Heading("Search", tv)
                 OutlinedTextField(
                     value = text, onValueChange = { text = it }, singleLine = true,

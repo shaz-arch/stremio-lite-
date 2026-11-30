@@ -132,7 +132,7 @@ private fun ContinueRow(list: List<LibraryItems.Info>, tv: Boolean, pad: Dp, onO
 fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String>, onOpen: (Meta) -> Unit) {
     LaunchedEffect(row) { HomeModel.loadRow(row) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.padding(horizontal = pad).clickable { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, list = true)) },
+        Row(Modifier.padding(horizontal = pad).clickable { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) },
             verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(row.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 17.sp, color = Ink.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -206,8 +206,10 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             .padding(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Heading("Settings", tv)
+        Heading("You", tv)
         Info("Account", Account.email.ifEmpty { "signed in" })
+        Text("Settings, your keys, the player and updates. Live TV, News, the sleep timer and profiles will join them here.",
+            fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
         Info("Version", BuildConfig.VERSION_NAME)
         val c = androidx.compose.ui.platform.LocalContext.current
         val up = Updates.available
