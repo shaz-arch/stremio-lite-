@@ -331,7 +331,7 @@ fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
 
 @Composable
 fun AboutRowScreen(p: Page.AboutRow, tv: Boolean) {
-    val r = app.stremiolite.DetailExtras.about(p.addon.name, p.catalog)
+    val r = app.stremiolite.RowSource.about(p.addon.name, p.catalog)
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
