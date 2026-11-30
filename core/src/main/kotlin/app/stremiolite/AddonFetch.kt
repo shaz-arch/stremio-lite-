@@ -121,14 +121,16 @@ class SubtitleFetch private constructor(type: String, id: String, available: Lis
     }
 
     companion object {
-        private const val TIMEOUT_MS = 8_000
+        // Aggregators (SubSense) ask many sites on a title's first request and can take 20s+.
+        private const val TIMEOUT_MS = 30_000
         private const val KEEP_MS = 10 * 60_000L
         private val recent = LinkedHashMap<String, SubtitleFetch>()
 
         /** A recent fetch for this title (e.g. from fetching early), or a new one. */
         fun get(type: String, id: String, addons: List<Addon>): SubtitleFetch {
             val key = "$type/$id"
-            recent[key]?.let { if (System.currentTimeMillis() - it.started < KEEP_MS) return it }
+            // A fetch that came back empty (timed out, or the add-on was still gathering) is asked again.
+            recent[key]?.let { if (System.currentTimeMillis() - it.started < KEEP_MS && (!it.done || it.found.isNotEmpty())) return it }
             return SubtitleFetch(type, id, addons).also {
                 recent.remove(key)
                 recent[key] = it
