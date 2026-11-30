@@ -37,16 +37,28 @@ object ArrangeModel {
     var busy by mutableStateOf(false)
         private set
 
-    /** Makes a change to the layout (or hidden rows) and saves it to the account, then redraws Browse and the Index. */
-    fun change(what: String, work: () -> Unit) {
-        if (busy) return
+    /** Takes the account's latest settings when Arrange opens (so changes made in Classic meanwhile aren't undone). */
+    fun start() {
+        note = "Getting your latest layout…"
         busy = true
-        note = "Saving…"
-        Shared.change(work) { r ->
-            busy = false
-            note = if (r.isSuccess) what else "Couldn't save: " + (r.exceptionOrNull()?.message ?: "")
-            HomeModel.rearranged()
-            version++
+        Shared.change({ }) { busy = false; note = ""; HomeModel.rearranged(); version++ }
+    }
+
+    private var sendToken = 0
+
+    /**
+     * Makes a change here straight away (the list redraws at once, so you can press ↓ three times),
+     * then sends the settings to your account a moment after the last change.
+     */
+    fun change(what: String, work: () -> Unit) {
+        work()
+        HomeModel.rearranged()
+        version++
+        note = what
+        val token = ++sendToken
+        app.stremiolite.Platform.async.later(1_200) {
+            if (token != sendToken) return@later
+            Shared.send { r -> if (r.isFailure && token == sendToken) note = "Couldn't save to your account: " + (r.exceptionOrNull()?.message ?: "") }
         }
     }
 
@@ -132,6 +144,7 @@ fun ArrangeScreen(p: ArrangePage, tv: Boolean) {
 
 @Composable
 private fun FolderArrange(path: String, tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
     val d = Shared.layout()
     val entries = HomeModel.entries()
     var naming by remember { mutableStateOf<String?>(null) }   // "new" or "rename"
@@ -205,6 +218,7 @@ private fun FolderArrange(path: String, tv: Boolean) {
 
 @Composable
 private fun RowOptions(p: ArrangePage.RowOptions, tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
     val e = HomeModel.entries().firstOrNull { ArrangeModel.keyOf(it) == p.key }
     val name = e?.name ?: p.key
     var naming by remember { mutableStateOf(false) }
@@ -227,6 +241,7 @@ private fun RowOptions(p: ArrangePage.RowOptions, tv: Boolean) {
 
 @Composable
 private fun MoveTo(p: ArrangePage.MoveTo, tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
     val entries = HomeModel.entries()
     val d = Shared.layout()
     val here = if (p.from == Layout.FRONT) "" else p.from
@@ -249,6 +264,7 @@ private fun MoveTo(p: ArrangePage.MoveTo, tv: Boolean) {
 
 @Composable
 private fun HiddenRows(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
     val hidden = Shared.hiddenRows()
     // Every row (hidden ones included), to show the hidden ones by name.
     val all = Folders.entries(HomeModel.addons, emptySet(), Shared.layout()).filter { ArrangeModel.keyOf(it) in hidden }
