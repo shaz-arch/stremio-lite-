@@ -51,6 +51,7 @@ import app.stremiolite.MetaParse
 abstract class Page {
     class Folder(val node: Layout.Node) : Page()
     /** [list]: Classic's detailed list (from the Index) rather than posters (from Browse). */
+    object Search : Page()
     class Catalogue(val addon: Addon, val catalog: Addon.Catalog, val title: String, val list: Boolean = false) : Page()
 }
 

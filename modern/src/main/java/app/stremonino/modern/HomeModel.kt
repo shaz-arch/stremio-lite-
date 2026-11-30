@@ -20,6 +20,8 @@ class PosterRow(val addon: Addon, val catalog: Addon.Catalog, val title: String,
     var items by mutableStateOf<List<Meta>?>(null)
     var failed by mutableStateOf(false)
     var loading = false
+    /** Posters from last time: shown, but fetched again. */
+    var stale = false
     /** Kept here so the row stays where you scrolled it when you come back. */
     val scroll = LazyListState()
 }
@@ -35,6 +37,10 @@ object HomeModel {
     @Volatile var addons: List<Addon> = emptyList()
         private set
     private var started = false
+    /** Where the last add-ons and each row's first page are kept, so Browse shows at once on the next start. */
+    var dir: java.io.File? = null
+    private fun addonFile() = dir?.let { java.io.File(it, "addons.json") }
+    private fun rowFile(url: String) = dir?.let { java.io.File(java.io.File(it, "rows").apply { mkdirs() }, Integer.toHexString(url.hashCode()) + ".json") }
     /** The Index: every folder with its sub-folders and rows, in your order (null until loaded). */
     var tree by mutableStateOf<Layout.Node?>(null)
         private set
@@ -43,16 +49,22 @@ object HomeModel {
     fun loadOnce() {
         if (started) return
         started = true
+        // The add-ons from last time straight away (as Classic), then fresh ones behind them.
+        if (addons.isEmpty()) runCatching { addonFile()?.takeIf { it.exists() }?.readText() }.getOrNull()?.let { text ->
+            runCatching { Stremio.parseAddons(text) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { list -> addons = list; rearranged() }
+        }
         load()
     }
 
     fun load(done: () -> Unit = {}) {
         val key = Account.authKey ?: return done()
-        status = "Loading your add-ons…"
+        if (rows.isEmpty()) status = "Loading your add-ons…"
         ModernPlatform.async({
             // Each add-on's current rows from its own manifest, as Classic: the account keeps a slimmed
             // copy (AIOMetadata's stored manifest has only a few of the rows you set up).
-            val list = Stremio.parseAddons(Stremio.withLiveManifests(Stremio.addonsJson(key)))
+            val json = Stremio.withLiveManifests(Stremio.addonsJson(key))
+            val list = Stremio.parseAddons(json)
+            runCatching { addonFile()?.writeText(json) }
             // Your layout and hidden rows from the account; still shows rows if that fails.
             val synced = runCatching { Shared.syncIn() }
             val layout = Shared.layout()
@@ -73,13 +85,8 @@ object HomeModel {
                 addons = list
                 // Continue watching and the watched marks, from the account.
                 Library.pull(force = true)
-                // The add-on with the most rows (AIOMetadata) gets no name tag; others are labelled.
-                val main = front.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
-                rows.clear()
-                front.forEach { e ->
-                    val tag = (if (e.addon === main) "" else e.addon.name.substringBefore('|').trim().take(18) + " · ") + MetaParse.typeLabel(e.catalog.type)
-                    rows += PosterRow(e.addon, e.catalog, e.name, tag)
-                }
+                // Rows already showing (from last time's add-ons) keep their posters; each row fetched itself fresh.
+                rearranged()
                 status = if (front.isEmpty()) "No rows on Browse ($why)." else ""
                 done()
             }.onFailure { e ->
@@ -113,7 +120,7 @@ object HomeModel {
         front.forEach { e ->
             val key = Folders.rowKey(e.addon, e.catalog)
             val tag = (if (e.addon === main) "" else e.addon.name.substringBefore('|').trim().take(18) + " · ") + MetaParse.typeLabel(e.catalog.type)
-            rows += keep[key]?.takeIf { it.title == e.name } ?: PosterRow(e.addon, e.catalog, e.name, tag)
+            rows += PosterRow(e.addon, e.catalog, e.name, tag).also { n -> keep[key]?.let { o -> n.items = o.items; n.stale = o.stale } }
         }
     }
 
@@ -127,12 +134,23 @@ object HomeModel {
     }
 
     fun loadRow(r: PosterRow) {
-        if (r.items != null || r.loading) return
+        if ((r.items != null && !r.stale) || r.loading) return
+        r.stale = false
         r.loading = true
         r.failed = false
-        ModernPlatform.async({ CataloguePages.page(r.addon, r.catalog, 0) }) { res ->
-            r.loading = false
-            res.onSuccess { r.items = it.distinctBy { m -> m.id } }.onFailure { r.failed = true }
+        val url = CataloguePages.url(r.addon, r.catalog, 0)
+        // Last time's posters at once, then this time's.
+        ModernPlatform.async({ runCatching { rowFile(url)?.takeIf { it.exists() }?.readText() }.getOrNull()?.let { MetaParse.parse(it) } }) { saved ->
+            saved.getOrNull()?.takeIf { it.isNotEmpty() && r.items == null }?.let { r.items = it.distinctBy { m -> m.id } }
+            ModernPlatform.async({
+                val text = Http.get(url)
+                val metas = MetaParse.parse(text)
+                if (metas.isNotEmpty()) runCatching { rowFile(url)?.writeText(text) }
+                metas
+            }) { res ->
+                r.loading = false
+                res.onSuccess { r.items = it.distinctBy { m -> m.id } }.onFailure { if (r.items == null) r.failed = true }
+            }
         }
     }
 

@@ -28,6 +28,7 @@ object ModernPlatform {
         val c = context.applicationContext
         Http.userAgent = "Stremonino Modern/${BuildConfig.VERSION_NAME} (Android)"
         app.stremiolite.AgeRatings.dir = c.filesDir
+        HomeModel.dir = c.filesDir
         Platform.async = object : Async {
             override fun <T> background(work: () -> T, done: (Result<T>) -> Unit) = async(work, done)
             override fun later(delayMs: Long, block: () -> Unit) {

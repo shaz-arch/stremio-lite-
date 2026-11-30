@@ -1,0 +1,211 @@
+package app.stremonino.modern
+
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.stremiolite.Addon
+import app.stremiolite.AiSearch
+import app.stremiolite.CataloguePages
+import app.stremiolite.Folders
+import app.stremiolite.Http
+import app.stremiolite.Meta
+import app.stremiolite.MetaParse
+import app.stremiolite.MetaSort
+import app.stremiolite.SearchRank
+
+/**
+ * Search, as Classic's: every catalogue of your add-ons that can search, all at once; best matches
+ * first, then collections, films and shows; recent searches; Ask AI with a Gemini key.
+ */
+object SearchModel {
+    private lateinit var prefs: android.content.SharedPreferences
+    fun init(c: Context) { prefs = c.getSharedPreferences("search", Context.MODE_PRIVATE) }
+
+    var recent by mutableStateOf<List<String>>(emptyList())
+        private set
+    fun loadRecent() { recent = prefs.getString("recent", "")!!.split('\n').filter { it.isNotBlank() } }
+    fun remember(q: String) {
+        recent = (listOf(q) + recent.filter { !it.equals(q, ignoreCase = true) }).take(8)
+        prefs.edit().putString("recent", recent.joinToString("\n")).apply()
+    }
+    fun clearRecent() { recent = emptyList(); prefs.edit().remove("recent").apply() }
+
+    // The current search
+    var query by mutableStateOf("")
+        private set
+    var ai by mutableStateOf(false)
+        private set
+    var sources = emptyList<Pair<Addon, Addon.Catalog>>()
+        private set
+    var answered by mutableIntStateOf(0)
+        private set
+    val errors = mutableStateListOf<String>()
+    private var results = arrayOfNulls<List<Meta>>(0)
+    /** Each result with the add-on it came from, in catalogue order (no repeats). */
+    var found by mutableStateOf<List<Pair<Addon, Meta>>>(emptyList())
+        private set
+    val collections = HashSet<String>()
+    var aiError by mutableStateOf<String?>(null)
+        private set
+    private var run = 0
+
+    fun search(q: String) {
+        val text = q.trim()
+        if (text.length < 2) return
+        remember(text)
+        query = text; ai = false; aiError = null
+        val mine = ++run
+        sources = Folders.rowAddons(HomeModel.addons).filter { !it.isLocal }.flatMap { a ->
+            a.catalogs.filter { it.searchable && !AiSearch.isAiCatalog(it) }.map { c -> a to c }
+        }
+        results = arrayOfNulls(sources.size)
+        answered = 0; errors.clear(); found = emptyList(); collections.clear()
+        sources.forEachIndexed { i, (a, c) ->
+            ModernPlatform.async({ MetaParse.parse(Http.get(CataloguePages.searchUrl(a, c, text), timeoutMs = 12_000)) }) { r ->
+                if (mine != run) return@async
+                answered++
+                r.onSuccess { results[i] = it }.onFailure { e -> errors += "${c.name}: ${Http.describe(e)}" }
+                gather()
+            }
+        }
+    }
+
+    fun askAi(q: String) {
+        val text = q.trim()
+        if (text.length < 3) return
+        query = text; ai = true; aiError = null
+        val mine = ++run
+        sources = emptyList(); answered = 0; errors.clear(); found = emptyList(); collections.clear()
+        ModernPlatform.async({ AiSearch.ask(HomeModel.addons, text) }) { r ->
+            if (mine != run) return@async
+            r.onSuccess { found = it; AgeFill.fill(it.map { p -> p.second }) }.onFailure { aiError = it.message ?: Http.describe(it) }
+            answered = 1
+        }
+    }
+
+    private fun gather() {
+        val seen = HashSet<String>()
+        val all = mutableListOf<Pair<Addon, Meta>>()
+        sources.forEachIndexed { i, (a, c) ->
+            results[i]?.forEach { m ->
+                if (seen.add(m.type + ":" + m.id)) {
+                    all += a to m
+                    if (SearchRank.isCollection(m, a.name, c.type)) collections += m.id
+                }
+            }
+        }
+        found = all
+        if (answered >= sources.size) AgeFill.fill(all.map { it.second })
+    }
+
+    val done get() = if (ai) answered > 0 else answered >= sources.size
+}
+
+@Composable
+fun SearchScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
+    LaunchedEffect(Unit) { HomeModel.loadOnce(); SearchModel.loadRecent() }
+    var text by remember { mutableStateOf(SearchModel.query) }
+    var sort by remember { mutableStateOf(MetaSort.Mode.RELEVANCE) }
+    val focus = remember { FocusRequester() }
+    val marks = MyQueue.lists().marks
+    @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
+    val pad = if (tv) 40.dp else 20.dp
+    val hasAi = Shared.text("geminiKey").isNotBlank()
+    LaunchedEffect(Unit) { if (SearchModel.query.isEmpty()) runCatching { focus.requestFocus() } }
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        contentPadding = PaddingValues(horizontal = pad, vertical = if (tv) 36.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button("Back") { Pages.back() }
+                Heading("Search", tv)
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it }, singleLine = true,
+                    label = { Text(if (hasAi) "Film or show (or describe one, then Ask AI)" else "Film or show name") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { SearchModel.search(text) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink.text, unfocusedTextColor = Ink.text, focusedBorderColor = Ink.amber,
+                        unfocusedBorderColor = Ink.line, focusedLabelColor = Ink.amber, unfocusedLabelColor = Ink.dim, cursorColor = Ink.amber),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button("Search", primary = true) { SearchModel.search(text) }
+                    if (hasAi) Button("Ask AI") { SearchModel.askAi(text) }
+                    if (SearchModel.found.isNotEmpty() && !SearchModel.ai) Button("Sort: ${sort.label}") { sort = MetaSort.next(sort) }
+                }
+            }
+        }
+        val q = SearchModel.query
+        if (q.isEmpty()) {
+            if (SearchModel.recent.isNotEmpty()) {
+                item { Text("Recent searches", fontFamily = Display, fontSize = 15.sp, color = Ink.dim) }
+                items(SearchModel.recent, key = { "r:$it" }) { r -> ListLine(r, "›", tv) { text = r; SearchModel.search(r) } }
+                item { Button("Clear recent searches") { SearchModel.clearRecent() } }
+            }
+            return@LazyColumn
+        }
+        // Where it stands
+        item {
+            val line = when {
+                SearchModel.ai && SearchModel.aiError != null -> "Couldn't ask: ${SearchModel.aiError}"
+                SearchModel.ai && !SearchModel.done -> "Asking AI about \"$q\"… (a few seconds)"
+                SearchModel.ai -> "AI's picks for \"$q\""
+                SearchModel.sources.isEmpty() -> "None of your add-ons supports search."
+                !SearchModel.done -> "Searching ${SearchModel.sources.size} catalogues… ${SearchModel.answered} done"
+                SearchModel.found.isEmpty() -> "Nothing found for \"$q\"."
+                else -> "Results for \"$q\""
+            }
+            Text(line, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
+        }
+        if (SearchModel.ai) {
+            items(SearchModel.found, key = { "ai:" + it.second.type + it.second.id }) { (_, m) -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
+            return@LazyColumn
+        }
+        val g = SearchRank.group(SearchModel.found, q, { it.second }) { it.second.id in SearchModel.collections }
+        fun section(name: String, list: List<Pair<Addon, Meta>>, keyPrefix: String) {
+            if (list.isEmpty()) return
+            item(key = "h:$keyPrefix") { Text("$name (${list.size})", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
+            items(MetaSort.apply(list, sort) { it.second }, key = { "$keyPrefix:" + it.second.type + it.second.id }) { (_, m) ->
+                MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) }
+            }
+        }
+        if (sort == MetaSort.Mode.RELEVANCE) section("Best matches", g.best, "best")
+        section("Collections", g.collections, "col")
+        section("Films", g.films, "film")
+        section("Shows", g.shows, "show")
+        section("Other", g.other, "other")
+        if (SearchModel.errors.isNotEmpty()) item {
+            Text(SearchModel.errors.joinToString("\n"), fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
+        }
+    }
+}
