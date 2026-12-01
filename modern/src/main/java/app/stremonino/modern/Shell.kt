@@ -89,6 +89,9 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 is SleepPage -> SleepScreen(tv)
                 is WhatsNewPage -> WhatsNewScreen(tv)
                 is HealthPage -> HealthScreen(page, tv)
+                is RatingsPage -> RatingsScreen(tv)
+                is AddonsPage -> AddonsScreen(page, tv)
+                is SpeedPage -> SpeedScreen(tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { open = it }
                 else -> {}
             }
@@ -113,7 +116,12 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
     } else {
         Column(Modifier.fillMaxSize().background(Ink.ground)) {
             UpdateBar(tv)
-            Box(Modifier.weight(1f).fillMaxWidth()) { Content(tab, tv, { open = it }, onSignOut) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Content(tab, tv, { open = it }, onSignOut)
+                // The clock (You › Look), beside each tab's heading (not over a Basket folder's buttons).
+                if (QueueNav.folder == null || tab != Tab.Basket)
+                    Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 26.dp, end = 20.dp)) { ClockText(tv = false) }
+            }
             BottomTabs(tab) { if (it == Tab.Search) SearchModel.fresh(); tab = it }
         }
     }
@@ -179,6 +187,9 @@ private fun Rail(current: Tab, pick: (Tab) -> Unit) {
         Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Ink.text,
             modifier = Modifier.padding(start = 12.dp, bottom = 20.dp))
         shownTabs().forEach { t -> RailItem(t.label, t == current) { pick(t) } }
+        // The clock (You › Look), under the menu.
+        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        Box(Modifier.padding(start = 12.dp)) { ClockText(tv = true) }
     }
 }
 

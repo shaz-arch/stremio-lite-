@@ -16,16 +16,20 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** The mockups' colours: warm near-black, cream text, one amber accent (Classic's look, grown up). */
+/**
+ * The colours: warm near-black, cream text and one amber accent (Classic's look, grown up), or the
+ * light version of the same (warm paper, ink-brown text, a deeper amber), as You › Look says.
+ */
 object Ink {
-    val ground = Color(0xFF0E0B07)
-    val raised = Color(0xFF1A150E)
-    val bar = Color(0xFF120E09)
-    val line = Color(0xFF2E261A)
-    val text = Color(0xFFF4EBDD)
-    val dim = Color(0xFFB3A58E)
-    val amber = Color(0xFFF2B53F)
-    val onAmber = Color(0xFF1A1206)
+    var light by androidx.compose.runtime.mutableStateOf(false)
+    val ground get() = if (light) Color(0xFFF7F1E6) else Color(0xFF0E0B07)
+    val raised get() = if (light) Color(0xFFFFFBF4) else Color(0xFF1A150E)
+    val bar get() = if (light) Color(0xFFEFE7D9) else Color(0xFF120E09)
+    val line get() = if (light) Color(0xFFD9CCB6) else Color(0xFF2E261A)
+    val text get() = if (light) Color(0xFF221B11) else Color(0xFFF4EBDD)
+    val dim get() = if (light) Color(0xFF6B5E4A) else Color(0xFFB3A58E)
+    val amber get() = if (light) Color(0xFF9A6410) else Color(0xFFF2B53F)
+    val onAmber get() = if (light) Color(0xFFFFFFFF) else Color(0xFF1A1206)
 }
 
 /** One weight of a bundled variable font. */
@@ -39,13 +43,30 @@ val Mono = FontFamily(weight(R.font.jetbrains_mono, 400), weight(R.font.jetbrain
 
 @Composable
 fun StremoninoTheme(content: @Composable () -> Unit) {
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val light = when (Look.mode) { Look.LIGHT -> true; Look.DARK -> false; else -> !systemDark }
+    if (Ink.light != light) Ink.light = light
+    val scheme = if (light) androidx.compose.material3.lightColorScheme(
+        primary = Ink.amber, onPrimary = Ink.onAmber,
+        background = Ink.ground, onBackground = Ink.text,
+        surface = Ink.raised, onSurface = Ink.text, onSurfaceVariant = Ink.dim,
+        outline = Ink.line,
+    ) else darkColorScheme(
+        primary = Ink.amber, onPrimary = Ink.onAmber,
+        background = Ink.ground, onBackground = Ink.text,
+        surface = Ink.raised, onSurface = Ink.text, onSurfaceVariant = Ink.dim,
+        outline = Ink.line,
+    )
+    // The status bar's icons dark on the light look, light on the dark one.
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w ->
+            androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = light
+            androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightNavigationBars = light
+        }
+    }
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Ink.amber, onPrimary = Ink.onAmber,
-            background = Ink.ground, onBackground = Ink.text,
-            surface = Ink.raised, onSurface = Ink.text, onSurfaceVariant = Ink.dim,
-            outline = Ink.line,
-        ),
+        colorScheme = scheme,
         typography = Typography(
             bodyLarge = TextStyle(fontFamily = Body, fontSize = 16.sp),
             bodyMedium = TextStyle(fontFamily = Body, fontSize = 14.sp),
