@@ -64,8 +64,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
     val asked = TabNav.request
     LaunchedEffect(asked) { if (asked != null) { open = null; Pages.stack.clear(); tab = asked; TabNav.request = null } }
     // Newly Ready titles, said once (a pop-up: a TV has no notifications), as the library changes.
-    val lv = Library.version
-    LaunchedEffect(lv) { ReadyNote.check() }
+    ReadyWatch()
     BackHandler(enabled = open != null) { open = null }
     BackHandler(enabled = open == null && Pages.stack.isEmpty() && tab != Tab.Basket) { tab = Tab.Basket }
     BackHandler(enabled = open == null && Pages.stack.isNotEmpty()) { Pages.back() }
@@ -270,4 +269,11 @@ private fun badge(t: Tab): String {
     @Suppress("UNUSED_VARIABLE") val s = AlertsModel.seenAt
     val n = AlertsModel.newCount()
     return if (n > 0) " · $n" else ""
+}
+
+/** Says newly Ready titles as the library changes; on its own so only this part redraws then. */
+@Composable
+private fun ReadyWatch() {
+    val lv = Library.version
+    LaunchedEffect(lv) { ReadyNote.check() }
 }

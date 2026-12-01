@@ -84,9 +84,17 @@ object CalendarModel {
     }
 
     /** For the Watching line: "3 this week". */
-    fun summary(): String {
+    fun summary(): String { prime(); return summaryNow() }
+
+    /** Sets up the shows' copy (on the screen's thread), so [summaryNow] only reads. */
+    fun prime() {
         install()
-        if (!started) { FollowedShows.warm { version++ } }
+        if (!started && !warmed) { warmed = true; FollowedShows.warm { version++ } }
+    }
+    private var warmed = false
+
+    /** The Basket line from what's loaded, without starting anything: safe off the screen's thread. */
+    fun summaryNow(): String {
         val week = FollowedShows.weekCount() ?: return "next 30 days"
         val month = FollowedShows.shows().sumOf { Releases.upcoming(it).size } + FollowedShows.filmEvents().orEmpty().size
         val recent = FollowedShows.shows().sumOf { Releases.recent(it, Releases.day(RECENT)).size }
