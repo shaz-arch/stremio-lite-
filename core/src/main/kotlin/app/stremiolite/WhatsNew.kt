@@ -8,6 +8,9 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(339, listOf(
+            "Modern: the watchlist row is read whatever kind it is (AIOMetadata's MDBList Watchlist can be films and shows together), checked when Basket opens (at most every 2 minutes), with what it did and Check watchlist now at the top of Check out.",
+        )),
         Note(338, listOf(
             "Modern: the streams line at the top of Basket and Browse shows when all's working (green) as well as when there's a problem.",
             "Modern: Waiting is checked when the app opens if the last check is over 6 hours old, so a TV moves films to Ready on its own too.",
