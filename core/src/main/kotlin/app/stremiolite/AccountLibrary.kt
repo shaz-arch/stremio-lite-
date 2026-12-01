@@ -91,8 +91,39 @@ object AccountLibrary {
     /** One record, as a copy you can change and [put] back. */
     fun get(id: String): JSONObject? = records[id]?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-    /** Every record, read. */
-    fun infos(): List<LibraryItems.Info> = records.values.mapNotNull { runCatching { LibraryItems.read(JSONObject(it)) }.getOrNull() }
+    /** Every record, read (from the cache: see [readAll]). */
+    fun infos(): List<LibraryItems.Info> { readAll(); return infoList }
+
+    /** One record, read, or null (from the cache; for changing a record use [get]). */
+    fun info(id: String): LibraryItems.Info? { readAll(); return parsed[id]?.info }
+
+    /** The poster saved on a record ("" if none), from the cache. */
+    fun poster(id: String): String { readAll(); return parsed[id]?.poster.orEmpty() }
+
+    // Each record read once and kept until it changes, so screens that ask for the library many
+    // times (every poster, every status line) don't turn the same JSON text into data again.
+    private class Parsed(val raw: String, val info: LibraryItems.Info?, val poster: String)
+    private var parsed = HashMap<String, Parsed>()
+    private var infoList: List<LibraryItems.Info> = emptyList()
+    private var parsedAt = -1
+
+    @Synchronized
+    private fun readAll() {
+        if (parsedAt == version) return
+        val next = HashMap<String, Parsed>(records.size * 2)
+        val list = ArrayList<LibraryItems.Info>(records.size)
+        for ((id, raw) in records) {
+            // Unchanged since last time (usually the very same text): keep what was read.
+            val p = parsed[id]?.takeIf { it.raw == raw } ?: run {
+                val o = runCatching { JSONObject(raw) }.getOrNull()
+                Parsed(raw, o?.let { runCatching { LibraryItems.read(it) }.getOrNull() },
+                    o?.optString("poster")?.takeIf { it.startsWith("http") }.orEmpty())
+            }
+            next[id] = p
+            p.info?.let { list += it }
+        }
+        parsed = next; infoList = list; parsedAt = version
+    }
 
     // ---- changing ----------------------------------------------------------------------------
 

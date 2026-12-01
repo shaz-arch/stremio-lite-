@@ -27,6 +27,11 @@ object ModernPlatform {
         installed = true
         val c = context.applicationContext
         Http.userAgent = "Stremonino Modern/${BuildConfig.VERSION_NAME} (Android)"
+        // Posters: no fade-in, half-size pixels (they're small tiles), and once a poster is on the
+        // device it's reused rather than fetched again whatever the picture server says.
+        coil.Coil.setImageLoader(
+            coil.ImageLoader.Builder(c).crossfade(false).allowRgb565(true).respectCacheHeaders(false).build(),
+        )
         app.stremiolite.AgeRatings.dir = c.filesDir
         // Each profile keeps its own sign-in, settings, library and caches ([Profiles]).
         Profiles.init(c)

@@ -46,25 +46,31 @@ object Library {
     }
 
     private fun write() {
-        val recs = JSONObject()
-        AccountLibrary.all().forEach { (id, raw) -> recs.put(id, raw) }
-        val text = JSONObject().put("records", recs).put("unsent", JSONArray(AccountLibrary.unsentIds())).toString()
-        ModernPlatform.async({ file.writeText(text) }) {}
+        // A quick copy here; turning the whole library into text happens in the background.
+        val all = AccountLibrary.all()
+        val unsent = AccountLibrary.unsentIds()
+        ModernPlatform.async({
+            val recs = JSONObject()
+            all.forEach { (id, raw) -> recs.put(id, raw) }
+            file.writeText(JSONObject().put("records", recs).put("unsent", JSONArray(unsent)).toString())
+        }) {}
     }
 
     /** Brings in changes from the account (at most once a minute unless [force]). */
     fun pull(force: Boolean = false) {
-        AccountLibrary.pull(Account.authKey, force, prepare = { }) { version++ }
+        // Only a pull that changed something redraws (through onChanged): one that found nothing new
+        // leaves the screens as they are.
+        AccountLibrary.pull(Account.authKey, force, prepare = { }) { }
     }
 
-    fun info(id: String): LibraryItems.Info? = AccountLibrary.get(id)?.let { runCatching { LibraryItems.read(it) }.getOrNull() }
+    fun info(id: String): LibraryItems.Info? = AccountLibrary.info(id)
 
     /**
      * The poster saved on the title's record (Stremio keeps one); when it has none, the poster
      * Stremio's own picture service keeps for IMDb titles; else "".
      */
     fun poster(id: String): String =
-        AccountLibrary.get(id)?.optString("poster")?.takeIf { it.startsWith("http") }
+        AccountLibrary.poster(id).ifEmpty { null }
             ?: if (id.startsWith("tt")) "https://images.metahub.space/poster/medium/$id/img" else ""
 
     /** Continue watching: films and shows stopped part-way or with a next episode, most recent first (not TV channels). */
