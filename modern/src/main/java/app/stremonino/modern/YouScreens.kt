@@ -117,7 +117,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         line("Follow shows I start watching", if (Shared.flag("autoFollow")) "on" else "off", tv) {
             Shared.putFlag("autoFollow", !Shared.flag("autoFollow")); Shared.send(); ver++
         }
-        line("Arrange your rows", "move, hide, file into folders ›", tv) { HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangePage.Folder("")) }
+        line("Arrange your rows", "move, hide, file into folders ›", tv) { HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangePage.Top) }
 
         head("Your setup")
         line("Set up Stremonino", "step by step ›", tv) { HomeModel.loadOnce(); SetupFlow.begin(); Pages.open(SetupPage.Overview) }

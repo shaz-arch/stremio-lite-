@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -76,6 +77,8 @@ sealed class ArrangePage : Page() {
     class RowOptions(val key: String, val from: String) : ArrangePage()
     class MoveTo(val key: String, val from: String) : ArrangePage()
     object Hidden : ArrangePage()
+    /** The top: Browse and the Index, each with its own page. */
+    object Top : ArrangePage()
 }
 
 private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
@@ -139,6 +142,7 @@ fun ArrangeScreen(p: ArrangePage, tv: Boolean) {
         is ArrangePage.RowOptions -> RowOptions(p, tv)
         is ArrangePage.MoveTo -> MoveTo(p, tv)
         ArrangePage.Hidden -> HiddenRows(tv)
+        ArrangePage.Top -> ArrangeTop(tv)
     }
 }
 
@@ -152,10 +156,8 @@ private fun FolderArrange(path: String, tv: Boolean) {
         // The top: Browse, then the Index's folders in order.
         val tree = Layout.tree(entries, d, withHidden = true)
         val items = tree.folders.map { Layout.folderItem(it.name) }
-        ArrangeColumn(tv, "Arrange your rows", "Saved to your account: Classic and every device follow.") {
-            item { ListLine("Browse (the front page)", "${Layout.front(entries, d).size} rows ›", tv) { Pages.open(ArrangePage.Folder(Layout.FRONT)) } }
-            item { ListLine("Hidden rows", "${Shared.hiddenRows().size} ›", tv) { Pages.open(ArrangePage.Hidden) } }
-            item { Text("Index folders", fontFamily = Display, fontSize = 15.sp, color = Ink.dim) }
+        ArrangeColumn(tv, "Index", "Its folders, top to bottom. Open one to arrange its rows.") {
+            @Suppress("UNUSED_VARIABLE") val vv = ArrangeModel.version
             items(tree.folders, key = { it.path }) { n ->
                 val item = Layout.folderItem(n.name)
                 MoveLine(n.name, (if (n.path in d.hidden) "hidden · " else "") + "${n.count} rows", tv,
@@ -163,9 +165,12 @@ private fun FolderArrange(path: String, tv: Boolean) {
                     down = { ArrangeModel.layoutChange("Moved down") { dd, _ -> Layout.shift(dd, "", items, item, 1) } },
                     open = { Pages.open(ArrangePage.Folder(n.path)) })
             }
+            // Hidden rows whose folder isn't showing (every row in it hidden): here, to show again.
+            hiddenSection(tv, hiddenIn { f -> f != null && tree.folders.none { n -> f == n.path || f.startsWith(n.path + " > ") } })
             item {
-                Button("Back to the automatic Index", Modifier.fillMaxWidth()) {
-                    ArrangeModel.layoutChange("The Index is back to automatic (hidden rows stay hidden)") { dd, _ -> Layout.reset(dd) }
+                ResetButton("Reset the Index to default", "Yes, reset the Index",
+                    "Back to the automatic Index: folders, order and names as your add-ons give them (Browse and hidden rows stay as they are).") {
+                    ArrangeModel.layoutChange("The Index is back to its default") { dd, e -> resetIndex(dd, e) }
                 }
             }
         }
@@ -206,6 +211,14 @@ private fun FolderArrange(path: String, tv: Boolean) {
                 })
         }
         if (items.isEmpty()) item { Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+        // Rows hidden from here: at the bottom, to show again.
+        hiddenSection(tv, hiddenIn { f -> if (front) f == null else f == path })
+        if (front) item {
+            ResetButton("Reset Browse to default", "Yes, reset Browse",
+                "Back to Browse as your add-ons give it: their order, and rows you moved here go back to their folders (hidden rows stay hidden).") {
+                ArrangeModel.layoutChange("Browse is back to its default") { dd, _ -> resetBrowse(dd) }
+            }
+        }
     }
     if (naming == "rename") NameDialog("Rename folder", Layout.parts(path).lastOrNull() ?: "") { n ->
         naming = null
@@ -276,4 +289,65 @@ private fun HiddenRows(tv: Boolean) {
         }
         if (all.isEmpty()) item { Text("None.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
     }
+}
+
+
+/** Arrange your rows: Browse and the Index. */
+@Composable
+private fun ArrangeTop(tv: Boolean) {
+    val d = Shared.layout()
+    val entries = HomeModel.entries()
+    val tree = Layout.tree(entries, d, withHidden = true)
+    ArrangeColumn(tv, "Arrange your rows", "Saved to your account: Classic and every device follow.") {
+        @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
+        item { ListLine("Browse", "${Layout.front(entries, d).size} rows ›", tv) { Pages.open(ArrangePage.Folder(Layout.FRONT)) } }
+        item { ListLine("Index", "${tree.folders.size} folders ›", tv) { Pages.open(ArrangePage.Folder("")) } }
+        item { Text("Hidden rows show at the bottom of Browse or of their folder.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
+    }
+}
+
+/** The hidden rows whose place ([folder] null = Browse) matches. */
+private fun hiddenIn(where: (String?) -> Boolean): List<Folders.Entry> {
+    val hidden = Shared.hiddenRows()
+    if (hidden.isEmpty()) return emptyList()
+    return Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), Shared.layout())
+        .filter { ArrangeModel.keyOf(it) in hidden && where(it.folder) }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.hiddenSection(tv: Boolean, list: List<Folders.Entry>) {
+    if (list.isEmpty()) return
+    item(key = "hidden-head") { Text("Hidden (${list.size})", fontFamily = Display, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 12.dp)) }
+    items(list, key = { "hidden:" + ArrangeModel.keyOf(it) }) { e ->
+        ListLine(e.name, ArrangeModel.typeOf(e) + " · show", tv) {
+            ArrangeModel.change("Shown again") { Shared.setHidden(ArrangeModel.keyOf(e), false) }
+        }
+    }
+}
+
+/** A reset that asks twice: the first press says what it does, the second does it. */
+@Composable
+private fun ResetButton(label: String, sure: String, about: String, go: () -> Unit) {
+    var asked by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 12.dp)) {
+        if (asked) Text(about, fontFamily = Body, fontSize = 13.sp, color = Ink.amber)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(if (asked) sure else label, primary = asked) { if (asked) { asked = false; go() } else asked = true }
+            if (asked) Button("Cancel") { asked = false }
+        }
+    }
+}
+
+/** Browse as the add-ons give it: no order of yours, and rows moved here back to their folders. */
+private fun resetBrowse(d: Layout.Data) {
+    d.order.remove(Layout.FRONT)
+    d.folder.entries.removeIf { it.value.isEmpty() }
+}
+
+/** The Index as the add-ons give it; Browse (its order, rows moved to it) stays. */
+private fun resetIndex(d: Layout.Data, entries: List<Folders.Entry>) {
+    val front = entries.filter { it.folder == null }.map { ArrangeModel.keyOf(it) }.toSet()
+    d.folder.entries.removeIf { it.value.isNotEmpty() }
+    d.order.keys.removeIf { it != Layout.FRONT }
+    d.name.keys.removeIf { it !in front }
+    d.hidden.clear()
 }

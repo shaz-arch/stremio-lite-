@@ -8,6 +8,12 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(327, listOf(
+            "Modern: Arrange your rows opens on Browse and Index, each its own page; hidden rows sit at the bottom of Browse or their folder, to show again.",
+            "Modern: Reset Browse to default and Reset the Index to default, each asked twice.",
+            "Modern: an add-on in Your add-ons opens its details (version, server, connection, rows) with Edit its settings, its install link and Remove.",
+            "Modern: Install by link and Your add-ons work while add-ons are still loading.",
+        )),
         Note(326, listOf(
             "Modern: settings that didn't change when pressed now do (your country, rows' size, services and categories, watched films, follow shows).",
             "Modern: Reload my rows and add-ons says when it's done; Check for updates says when you're on the latest build.",
