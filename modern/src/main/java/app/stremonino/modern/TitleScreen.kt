@@ -62,6 +62,7 @@ import app.stremiolite.DetailExtras
 import app.stremiolite.Trailer
 import app.stremiolite.SearchRank
 import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.ClosedCaption
 import app.stremiolite.ForYou
 import app.stremiolite.Ratings
 import app.stremiolite.AccountLibrary
@@ -285,6 +286,7 @@ private fun Heads(
         val playing = w != null && Playback.videoId == w.videoId
         val line = if (mine) Playback.status + (if (playing) Playback.picked?.let { "  ·  " + it.summary } ?: "" else "") else ""
         if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = 12.sp, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        SubtitlePicker(m.id)
     }
     // Your lists, then waiting, then taking it off what it's on (Classic's next lines).
     QueueButtons(m, f, item)
@@ -419,7 +421,7 @@ private fun StreamPanel(w: Watch, startAt: Long, tv: Boolean, close: () -> Unit)
                     val same = prefer != null && prefer.group.isNotEmpty() && s.group == prefer.group
                     val detail = listOf(s.addon, s.group, if (same) "= last release" else "", if (Playback.picked?.url == s.url) "◄ picked" else "")
                         .filter { it.isNotEmpty() }.joinToString(" · ")
-                    StreamRow("${score!!.toInt()}  ${s.summary}", detail, Playback.picked?.url == s.url) { close(); Playback.play(w, s, startAt) }
+                    StreamRow("${score!!.toInt()}  ${s.summary}", listOf(detail, Playback.warning(s)).filter { it.isNotEmpty() }.joinToString("  "), Playback.picked?.url == s.url) { close(); Playback.play(w, s, startAt) }
                 }
                 if (out.isNotEmpty()) item(key = "out") { Text("Left out", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 6.dp)) }
                 items(out, key = { "o" + it.first.order }) { (s, _) ->
@@ -759,6 +761,41 @@ private fun EpisodeDetails(f: Full, v: Video, episodes: List<Video>, tv: Boolean
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (next != null) Button("Next: " + WatchState.label(next) + "  " + next.title.ifBlank { "Episode ${next.episode}" }, Modifier.weight(1f)) { pickNext(next) }
             Button("Back to the show") { pickNext(null) }
+        }
+    }
+}
+
+
+/**
+ * Subtitles for this title (a film, or the whole show): your usual language, another language or
+ * add-on from what was found, the file's own, or off. Remembered on this device.
+ */
+@Composable
+private fun SubtitlePicker(titleId: String) {
+    @Suppress("UNUSED_VARIABLE") val v = SubChoice.version
+    @Suppress("UNUSED_VARIABLE") val a = Playback.answers
+    var open by remember(titleId) { mutableStateOf(false) }
+    val usual = Playback.usualLanguage().name
+    Button("Subtitles: " + SubChoice.label(titleId, usual) + if (open) "  ▴" else "  ▾", Modifier.fillMaxWidth(), icon = Icons.Outlined.ClosedCaption) { open = !open }
+    if (!open) return
+    val found = if (Playback.titleId == titleId) Playback.subsFound() else emptyList()
+    // Each language and add-on found once, your usual language first.
+    val choices = found.groupBy { app.stremiolite.Languages.name(it.lang) to it.addon }.entries
+        .sortedWith(compareBy({ if (it.key.first == usual) 0 else 1 }, { it.key.first }, { it.key.second }))
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        fun pick(v: String?) { SubChoice.set(titleId, v); open = false }
+        Button("Your usual ($usual)", Modifier.fillMaxWidth(), primary = SubChoice.of(titleId) == null) { pick(null) }
+        Button("The file's own (pick them in the player)", Modifier.fillMaxWidth(), primary = SubChoice.of(titleId) == SubChoice.OWN) { pick(SubChoice.OWN) }
+        Button("Off for this title", Modifier.fillMaxWidth(), primary = SubChoice.of(titleId) == SubChoice.OFF) { pick(SubChoice.OFF) }
+        when {
+            Playback.titleId != titleId -> Text("Open Choose stream or Check streams to see which subtitles were found.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            found.isEmpty() && !Playback.subsDone() -> Text("Looking for subtitles…", fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            found.isEmpty() -> Text("No subtitle files found by your add-ons.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+        }
+        choices.forEach { (k, l) ->
+            val code = l.first().lang
+            val v = "$code|${k.second}"
+            Button("${k.first} · ${k.second} (${l.size})", Modifier.fillMaxWidth(), primary = SubChoice.of(titleId) == v) { pick(v) }
         }
     }
 }

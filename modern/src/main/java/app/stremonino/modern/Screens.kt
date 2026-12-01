@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.stremonino.modern
 
 import androidx.compose.foundation.background
@@ -231,6 +233,20 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
                 else -> "Just Player isn't installed: get it from the Play Store or Amazon Appstore. Until then VLC plays."
             },
             fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
+        // Playing: Autoplay, intros, the sleep timer.
+        Text("Playing", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink.text, modifier = Modifier.padding(top = 8.dp))
+        Button("Autoplay next episode: " + if (PlaySettings.autoplay) "on" else "off") { PlaySettings.toggleAutoplay() }
+        Button("Skip intros and recaps: " + if (PlaySettings.skipIntros) "on" else "off") { PlaySettings.toggleSkipIntros() }
+        Text("Episodes started from the beginning start after the recap and intro, where the intro databases know them. Reaching the credits counts as finished, so Autoplay starts sooner.",
+            fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
+        @Suppress("UNUSED_VARIABLE") val sv = SleepArm.version
+        Text("Sleep timer: " + app.stremiolite.Sleep.summary(), fontFamily = Body, fontSize = 14.sp, color = Ink.text)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            (app.stremiolite.Sleep.CHOICES + app.stremiolite.Sleep.END_OF_THIS).forEach { m ->
+                Button(if (m == app.stremiolite.Sleep.END_OF_THIS) "After this one" else app.stremiolite.Sleep.label(m)) { SleepArm.set(m) }
+            }
+            if (app.stremiolite.Sleep.on) Button("Turn it off") { SleepArm.set(null) }
+        }
         Text("Modern uses the same Stremio account, rows and settings as Classic; keep Classic installed alongside it.",
             fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
         Button("Sign out of Modern", click = onSignOut)

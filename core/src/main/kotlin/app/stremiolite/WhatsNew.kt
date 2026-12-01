@@ -8,6 +8,13 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(316, listOf(
+            "Modern: Autoplay — when an episode ends (or reaches its credits) the next starts after 10 seconds; Play now, Stop or Back.",
+            "Modern: Subtitles on a title's page — your usual, another language or add-on found, the file's own, or off; remembered for the film or whole show.",
+            "Modern: episodes from the start skip the recap and intro where they're known; You › Playing has Autoplay, Skip intros and the Sleep timer.",
+            "Play best checks a stream really opens before playing it and passes by placeholder clips; Choose stream warns about those and not-cached streams.",
+            "Subtitles: 'no English subtitles' now says when the video likely has its own (WEB-DL, 'ESub'), in both apps and Check out.",
+        )),
         Note(315, listOf(
             "Alerts: what changed in your Basket, newest first by day — titles checked, moves between lists, a stream turning up, release dates set or moved, a show's next episode dated. Shared across your devices.",
             "Check out: 'Take it out' is now 'Remove', and films that play say whether subtitles in your language were found.",

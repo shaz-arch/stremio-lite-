@@ -13,7 +13,9 @@ object NextStatus {
     /** [key] orders titles inside a group (Coming soon: the date, soonest first). */
     class Status(val group: Group, val detail: String, val key: Long = 0, val streams: Int = 0, val best: String = "",
                  /** The languages of the subtitles found for it (null = not looked). */
-                 val subLangs: List<String>? = null) {
+                 val subLangs: List<String>? = null,
+                 /** The best stream probably carries its own subtitles ([OwnSubs]). */
+                 val ownSubs: Boolean = false) {
         /** "9 streams · best 1080p H.264 WEB-DL", for Check Out. */
         val found get() = if (streams <= 0) "" else "$streams stream" + (if (streams == 1) "" else "s") + (if (best.isNotEmpty()) " · best $best" else "")
         val shape get() = if (group == Group.READY) Marks.READY else Marks.WAITING
@@ -33,18 +35,23 @@ object NextStatus {
     private fun metaFirst(addons: List<Addon>) = addons.filter { !it.isLocal }.sortedBy { if (AioRows.isAio(it)) 0 else 1 }
 
     /** How many streams Play best would take, and the one it would play. */
-    private fun playable(addons: List<Addon>, type: String, id: String): Pair<Int, String> {
+    private class Plays(val n: Int, val best: String, val stream: Stream?) {
+        operator fun component1() = n
+        operator fun component2() = best
+    }
+
+    private fun playable(addons: List<Addon>, type: String, id: String): Plays {
         val streamers = addons.filter { !it.isLocal && it.supports("stream", type, id) && Health.isStreamProvider(it) }
-        if (streamers.isEmpty()) return 0 to ""
+        if (streamers.isEmpty()) return Plays(0, "", null)
         val found = StreamParse.fetchAll(streamers, type, id)
         val minutes = if (type == "movie") 110.0 else 45.0
         val ok = found.filter { Best.score(it, minutes) != null }
         // Only a stream that really opens counts (a debrid "not cached" clip doesn't), the same
         // test Wait for better uses, so the two never disagree.
-        val pick = Best.pick(ok, minutes) ?: return 0 to ""
+        val pick = Best.pick(ok, minutes) ?: return Plays(0, "", null)
         val tries = (listOf(pick) + ok.filter { it !== pick }.sortedByDescending { Best.score(it, minutes) ?: 0.0 }).take(3)
-        val plays = tries.firstOrNull { !StreamCheck.broken(it.url) } ?: return 0 to ""
-        return ok.size to plays.summary
+        val plays = tries.firstOrNull { !StreamCheck.broken(it.url) } ?: return Plays(0, "", null)
+        return Plays(ok.size, plays.summary, plays)
     }
 
     /** Works out [e]'s status (blocking) and remembers it. */
@@ -69,8 +76,10 @@ object NextStatus {
     private fun film(addons: List<Addon>, e: NextWatch.Entry, full: Full?, today: Long, tmdbKey: String, region: String): Status {
         val day = ComingSoon.day(full?.releasedDay.orEmpty())
         // A stream Play best would play makes it ready, whatever the dates say (it's out early).
-        val (n, best) = playable(addons, "movie", e.id)
-        if (n > 0) return Status(Group.READY, "ready", streams = n, best = best, subLangs = subtitleLangs(addons, "movie", e.id))
+        val p = playable(addons, "movie", e.id)
+        val (n, best) = p
+        if (n > 0) return Status(Group.READY, "ready", streams = n, best = best, subLangs = subtitleLangs(addons, "movie", e.id),
+            ownSubs = OwnSubs.of(p.stream) != null)
         // Not out to stream yet (only in cinemas, digital later).
         if (tmdbKey.isNotBlank()) runCatching { WhereToWatch.load(tmdbKey, "movie", e.id, "", region) }.getOrNull()?.let { w ->
             if (w.notOutYet(today)) return Status(Group.SOON, w.notOutLabel(today), w.digitalFrom.takeIf { it > 0 } ?: Long.MAX_VALUE - 1)

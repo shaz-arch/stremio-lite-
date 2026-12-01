@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
                             HomeModel.forget()
                             signedIn = false
                         }
+                        UpNextBar(tv)
                     }
                 }
             }

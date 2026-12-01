@@ -49,6 +49,8 @@ object ModernPlatform {
         Shared.init(c)
         Library.init(c)
         Playback.init(c)
+        PlaySettings.init(c)
+        SleepArm.init(c)
         ForYouModel.init(c)
     }
 
