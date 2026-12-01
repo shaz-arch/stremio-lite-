@@ -88,6 +88,8 @@ object HomeModel {
                 // Rows already showing (from last time's add-ons) keep their posters; each row fetched itself fresh.
                 rearranged()
                 status = if (front.isEmpty()) "No rows on Browse ($why)." else ""
+                // Your streams, checked quietly (every few hours) so a problem shows before you sit down.
+                StreamWatch.check()
                 done()
             }.onFailure { e ->
                 status = "Couldn't load your add-ons: " + Http.describe(e)

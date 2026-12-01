@@ -55,6 +55,7 @@ object ModernPlatform {
         SleepArm.init(c)
         ForYouModel.init(c)
         Kids.init(c)
+        StreamWatch.init(c)
     }
 
     /** Runs [work] in the background, then [done] on the screen's thread. */
@@ -139,6 +140,7 @@ object Shared {
     /** A text setting here (keys, region); synced ones go to the account with [send]. */
     fun putText(key: String, v: String) { prefs.edit().putString(key, v).commit() }
     fun putFlag(key: String, v: Boolean) { prefs.edit().putBoolean(key, v).commit() }
+    fun putInt(key: String, v: Int) { prefs.edit().putInt(key, v).commit() }
 
     fun putLayout(d: Layout.Data) = prefs.edit().putString("layout", Layout.json(d)).commit()
     fun setHidden(key: String, hide: Boolean) {

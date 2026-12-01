@@ -1,0 +1,301 @@
+package app.stremonino.modern
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.stremiolite.Health
+import app.stremiolite.Http
+import app.stremiolite.Languages
+import app.stremiolite.Sleep
+import app.stremiolite.WhatsNew
+
+private fun LazyListScope.head(text: String) = item(key = "h:$text") {
+    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 14.dp))
+}
+
+private fun LazyListScope.note(text: String) = item {
+    Text(text, fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
+}
+
+private fun LazyListScope.line(label: String, value: String, tv: Boolean, click: () -> Unit) = item(key = "l:$label") { ListLine(label, value, tv, click) }
+
+private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
+
+@Composable
+private fun YouList(tv: Boolean, state: androidx.compose.foundation.lazy.LazyListState, content: LazyListScope.() -> Unit) = LazyColumn(
+    Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+    state = state,
+    contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+    content = content,
+)
+
+private val youScroll = androidx.compose.foundation.lazy.LazyListState()
+
+/**
+ * You: settings in sections, as Classic's Settings. Profiles; Playing; Lists; Your setup; Checks;
+ * About. Kept short: each line shows its value, and opens a page where there's more to it.
+ */
+@Composable
+fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
+    @Suppress("UNUSED_VARIABLE") val kv = Kids.version
+    @Suppress("UNUSED_VARIABLE") val sv = SleepArm.version
+    @Suppress("UNUSED_VARIABLE") val wv = StreamWatch.version
+    var ver by remember { mutableIntStateOf(0) }
+    @Suppress("UNUSED_VARIABLE") val v = ver
+    var unlocked by remember { mutableStateOf(false) }
+    var confirmOut by remember { mutableStateOf(false) }
+    val c = LocalContext.current
+    YouList(tv, youScroll) {
+        item(key = "head") { Heading("You", tv) }
+        item(key = "who") {
+            Text((Profiles.current()?.name ?: "You") + "  ·  " + Account.email.ifEmpty { "signed in" }, fontFamily = Body, fontSize = 15.sp, color = Ink.text)
+        }
+        // A locked (kids) profile: settings, profiles and signing out are behind the parent PIN.
+        if (Kids.locked() && !unlocked) {
+            note("This profile is locked." + (Kids.timeSummary()?.let { " $it." } ?: ""))
+            item { Button("Parent: unlock settings", primary = true) { Pin.ask("Parent PIN") { unlocked = true } } }
+            line("Version", BuildConfig.VERSION_NAME, tv) {}
+            return@YouList
+        }
+
+        head("Profiles")
+        line("Profiles", (Profiles.all().size.takeIf { it > 1 }?.let { "$it · " } ?: "") + "switch, add, kids lock ›", tv) { Pages.open(ProfilesPage) }
+
+        head("Playing")
+        line("Player", Playback.playerName() + " ›", tv) { Pages.open(PlayerPage) }
+        val langs = Languages.all
+        val li = Shared.int("subLang", 1).coerceIn(0, langs.size - 1)
+        line("Subtitle language", langs[li].name + " ›", tv) {
+            Shared.putInt("subLang", (li + 1) % langs.size); Shared.send(); ver++
+        }
+        line("Autoplay next episode", if (PlaySettings.autoplay) "on" else "off", tv) { PlaySettings.toggleAutoplay() }
+        line("Skip intros and recaps", if (PlaySettings.skipIntros) "on" else "off", tv) { PlaySettings.toggleSkipIntros() }
+        line("Sleep timer", (if (Sleep.on) Sleep.summary() else "off") + " ›", tv) { Pages.open(SleepPage) }
+
+        head("Lists")
+        line("Watched films in lists", if (Shared.flag("hideWatched")) "hidden" else "shown", tv) {
+            Shared.putFlag("hideWatched", !Shared.flag("hideWatched")); Shared.send(); ver++
+        }
+        line("Follow shows I start watching", if (Shared.flag("autoFollow")) "on" else "off", tv) {
+            Shared.putFlag("autoFollow", !Shared.flag("autoFollow")); Shared.send(); ver++
+        }
+        line("Arrange your rows", "move, hide, file into folders ›", tv) { HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangePage.Folder("")) }
+
+        head("Your setup")
+        line("Set up Stremonino", "step by step ›", tv) { HomeModel.loadOnce(); SetupFlow.begin(); Pages.open(SetupPage.Overview) }
+        line("Your keys", "TMDB, debrid, MDBList, Gemini, country ›", tv) { Pages.open(SetupPage.Keys) }
+        line("Your streams", "AIOStreams ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Streams) }
+        line("Your rows", "AIOMetadata ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Rows) }
+        line("Reload my rows and add-ons", "${HomeModel.rows.size} rows ›", tv) { HomeModel.forget(); HomeModel.loadOnce(); StreamWatch.check(force = true) }
+
+        head("Checks")
+        line("Streams", StreamWatch.line() + " ›", tv) { Pages.open(HealthPage()) }
+        line("Is everything working?", "check it all ›", tv) { Pages.open(HealthPage()) }
+        line("Setup check", "rows, streams, keys ›", tv) { Pages.open(SetupPage.Check) }
+
+        head("About")
+        val up = Updates.available
+        line(if (up != null) "Install build $up" else "Check for updates", Updates.status.ifEmpty { "build " + BuildConfig.VERSION_NAME }, tv) {
+            if (up != null) Updates.install(c) else Updates.check(force = true)
+        }
+        line("What's new", "›", tv) { Pages.open(WhatsNewPage) }
+        line(if (confirmOut) "Yes, sign out" else "Sign out of this profile", if (confirmOut) "press again" else "", tv) {
+            if (confirmOut) onSignOut() else confirmOut = true
+        }
+        note("Modern uses the same Stremio account, rows and settings as Classic.")
+    }
+}
+
+/** You › Profiles. */
+object ProfilesPage : Page()
+
+@Composable
+fun ProfilesScreen(tv: Boolean) {
+    YouList(tv, ProfilesPage.list) {
+        item { Button("Back") { Pages.back() } }
+        item { Heading("Profiles", tv) }
+        item { ProfilesSection(tv) }
+    }
+}
+
+/** You › Player: which player, and how each handles subtitles. */
+object PlayerPage : Page()
+
+@Composable
+fun PlayerScreen(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val p = Playback.player
+    YouList(tv, PlayerPage.list) {
+        item { Button("Back") { Pages.back() } }
+        item { Heading("Player", tv) }
+        note("Subtitles are automatic: a subtitle file in your language when your add-ons have one, otherwise the video's own.")
+        listOf(Playback.MPV, Playback.JUST, Playback.VLC).forEach { pkg ->
+            val name = Playback.playerName(pkg)
+            val has = Playback.installed(pkg)
+            line((if (Playback.player == pkg) "✓ " else "    ") + name, if (has) "installed" else "not installed", tv) { Playback.choosePlayer(pkg) }
+            note(when (pkg) {
+                Playback.MPV -> "Stremio's player. Set your subtitle language once in mpv's own settings and it picks the video's own English track itself." +
+                    if (has) "" else " Get \"mpv\" (mpv-android) from the Play Store or GitHub."
+                Playback.JUST -> "Loads subtitle links itself. For the video's own tracks it may pick the file's default language: switch in its subtitle menu." +
+                    if (has) "" else " Get it from the Play Store or Amazon Appstore."
+                else -> "Takes subtitles only as a file on this device, so it needs All files access (Android Settings › Apps › VLC › Permissions)."
+            })
+        }
+    }
+}
+
+/** You › Sleep timer. */
+object SleepPage : Page()
+
+@Composable
+fun SleepScreen(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val sv = SleepArm.version
+    YouList(tv, SleepPage.list) {
+        item { Button("Back") { Pages.back() } }
+        item { Heading("Sleep timer", tv) }
+        note(if (Sleep.on) Sleep.summary() else "Off. When time's up, Stremonino comes to the front so the player pauses, and Autoplay doesn't start the next episode.")
+        (Sleep.CHOICES + Sleep.END_OF_THIS).forEach { m ->
+            line(if (m == Sleep.END_OF_THIS) "After this film or episode" else Sleep.label(m), "", tv) { SleepArm.set(m); Pages.back() }
+        }
+        if (Sleep.on) line("Turn it off", "", tv) { SleepArm.set(null); Pages.back() }
+    }
+}
+
+/** You › What's new: the notes for each build. */
+object WhatsNewPage : Page()
+
+@Composable
+fun WhatsNewScreen(tv: Boolean) {
+    YouList(tv, WhatsNewPage.list) {
+        item { Button("Back") { Pages.back() } }
+        item { Heading("What's new", tv) }
+        WhatsNew.NOTES.take(15).forEach { n ->
+            head("Build ${n.build}")
+            n.lines.forEach { note("• $it") }
+        }
+    }
+}
+
+/** You › Is everything working?: each link in the chain, as Classic's check. */
+class HealthPage : Page() {
+    val results = mutableStateListOf<Pair<String, Health.Outcome?>>()
+    var round by mutableIntStateOf(0)
+}
+
+@Composable
+fun HealthScreen(p: HealthPage, tv: Boolean) {
+    LaunchedEffect(p.round) {
+        HomeModel.loadOnce()
+        StreamWatch.check(force = true)
+        val checks = Health.checks(Account.authKey, HomeModel.addonsNow().takeIf { it.isNotEmpty() }, Shared.text("tmdbKey"), { Http.describe(it) })
+        p.results.clear(); p.results.addAll(checks.map { it.name to null })
+        checks.forEachIndexed { i, chk ->
+            val mine = p.round
+            ModernPlatform.async({ chk.run() }) { r ->
+                if (mine != p.round || i >= p.results.size) return@async
+                p.results[i] = chk.name to r.getOrElse { Health.Outcome(false, Http.describe(it)) }
+            }
+        }
+    }
+    YouList(tv, p.list) {
+        item { Button("Back") { Pages.back() } }
+        item { Heading("Is everything working?", tv) }
+        val done = p.results.count { it.second != null }
+        val failed = p.results.count { it.second?.ok == false }
+        note(Health.summary(done, p.results.size, failed))
+        items(p.results.toList()) { (name, r) ->
+            Column {
+                ListLine(name, when { r == null -> "checking…"; r.ok -> "✓ " + r.text; else -> "✗ " + r.text }, tv) {}
+                if (r != null && !r.ok && r.help.isNotEmpty())
+                    Text(r.help, fontFamily = Body, fontSize = 13.sp, color = Ink.amber, modifier = Modifier.padding(start = 14.dp, top = 2.dp))
+            }
+        }
+        item { Button("Check again") { p.round++ } }
+        note("Streams are checked with ${Health.TEST_NAME}.")
+    }
+}
+
+/**
+ * Checks quietly that your streams still work (as Classic): every 3 hours, every 10 minutes while
+ * something's wrong. A problem shows at the top of Basket and Browse, with Check ›.
+ */
+object StreamWatch {
+    private const val EVERY_MS = 3 * 3_600_000L
+    private const val WHILE_BROKEN_MS = 10 * 60_000L
+    private var prefs: SharedPreferences? = null
+    private var running = false
+    var version by mutableIntStateOf(0)
+        private set
+
+    fun init(c: Context) { prefs = c.getSharedPreferences(Profiles.name("streamwatch"), Context.MODE_PRIVATE) }
+
+    fun problem(): String = prefs?.getString("problem", "") ?: ""
+    private fun at(): Long = prefs?.getLong("at", 0L) ?: 0L
+
+    /** "working · checked 2 h ago", or the problem. */
+    fun line(): String {
+        val p = problem()
+        val t = at()
+        val ago = if (t == 0L) "not checked yet" else "checked " + ago(System.currentTimeMillis() - t)
+        return if (p.isEmpty()) (if (t == 0L) ago else "working ✓ · $ago") else "⚠ " + Health.problemText(p)
+    }
+
+    private fun ago(ms: Long): String = when {
+        ms < 90_000 -> "just now"
+        ms < 3_600_000 -> "${ms / 60_000} min ago"
+        else -> "${ms / 3_600_000} h ago"
+    }
+
+    /** The banner text for Basket and Browse, or "". */
+    fun banner(): String {
+        val p = problem().ifEmpty { return "" }
+        return (if (Health.usingFailsafe(p)) "AIOStreams isn't working (your fail-safes are covering): " else "Streams aren't working: ") + Health.problemText(p)
+    }
+
+    fun check(force: Boolean = false) {
+        val pr = prefs ?: return
+        val wait = if (problem().isEmpty()) EVERY_MS else WHILE_BROKEN_MS
+        if (running || (!force && System.currentTimeMillis() - at() < wait)) return
+        val addons = HomeModel.addons
+        if (addons.isEmpty() || Account.authKey == null) return
+        running = true
+        ModernPlatform.async({ Health.streamProblem(addons) }) { r ->
+            running = false
+            pr.edit().putLong("at", System.currentTimeMillis()).putString("problem", r.getOrNull() ?: "").apply()
+            version++
+        }
+    }
+}
+
+/** The stream problem, at the top of Basket and Browse (nothing when all's well). */
+@Composable
+fun StreamBanner(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = StreamWatch.version
+    val b = StreamWatch.banner()
+    if (b.isEmpty()) return
+    ListLine("⚠ $b", "Check ›", tv) { Pages.open(HealthPage()) }
+}
