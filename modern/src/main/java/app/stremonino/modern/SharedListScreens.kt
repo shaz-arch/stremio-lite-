@@ -312,6 +312,7 @@ private fun SharedRow(i: SharedLists.Item, tv: Boolean, open: () -> Unit, action
 }
 
 /** On a title's page: add it to one of your shared lists (or see which it's on). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SharedListButtons(id: String, type: String, name: String, year: String, say: (String) -> Unit) {
     @Suppress("UNUSED_VARIABLE") val v = SharedModel.version
@@ -332,14 +333,17 @@ fun SharedListButtons(id: String, type: String, name: String, year: String, say:
     ) {
         when {
             mine.isEmpty() -> say("Make or join a list first, in Basket › Shared lists")
-            mine.size == 1 && on.isEmpty() -> add(mine[0])
             else -> picking = !picking
         }
     }
-    if (picking) mine.forEach { m ->
-        val already = m in on
-        Button(if (already) "${m.name}: already on it ✓" else "Add to ${m.name}") {
-            if (!already) { add(m); picking = false }
+    // Always asks which list (even with one), so a tap never adds by accident.
+    if (picking) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        mine.forEach { m ->
+            val already = m in on
+            Button(if (already) "${m.name} ✓" else "Add to ${m.name}", primary = !already) {
+                if (!already) { add(m); picking = false }
+            }
         }
+        Button("Cancel") { picking = false }
     }
 }
