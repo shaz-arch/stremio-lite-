@@ -225,7 +225,7 @@ private fun Step(i: Int, tv: Boolean) {
             }
             "home" -> {
                 note("Browse and the Index: order, folders and hidden rows.")
-                line("Arrange your rows", "›", tv) { ArrangeModel.start(); Pages.open(ArrangePage.Folder("")) }
+                line("Arrange your rows", "›", tv) { ArrangeModel.start(); Pages.open(ArrangePage.Top) }
                 val hide = Shared.flag("hideWatched")
                 line("Watched films in lists", if (hide) "hidden" else "shown", tv) {
                     Shared.change({ Shared.putFlag("hideWatched", !hide) }) { Setup.changed() }

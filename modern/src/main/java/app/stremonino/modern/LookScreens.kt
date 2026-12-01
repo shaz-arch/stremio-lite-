@@ -180,18 +180,17 @@ fun AddonsScreen(p: AddonsPage, tv: Boolean) {
         }
     }
     PageList(tv, p, "Your add-ons") {
-        if (list.isEmpty()) { say("Your add-ons are still loading."); return@PageList }
+        if (list.isEmpty()) say(HomeModel.status.ifEmpty { "Your add-ons are loading…" })
         val done = list.count { it.transportUrl in p.checks }
         val failed = list.count { p.checks[it.transportUrl]?.startsWith("FAILED") == true }
-        say(if (done < list.size) "Checking ${list.size} add-ons… $done done"
+        if (list.isNotEmpty()) say(if (done < list.size) "Checking ${list.size} add-ons… $done done"
             else "${list.size} add-ons: ${list.size - failed} connect" + if (failed > 0) ", $failed FAILED" else "", amber = failed > 0)
         list.forEach { a ->
             item(key = "a:" + a.transportUrl) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ListLine(a.name, "v${a.version}  " + (p.checks[a.transportUrl] ?: "checking…"), tv) {
-                        p.open = if (p.open == a.transportUrl) null else a.transportUrl
+                    ListLine(a.name, "v${a.version}  " + (p.checks[a.transportUrl] ?: "checking…") + " ›", tv) {
+                        Pages.open(AddonPage(a, p))
                     }
-                    if (p.open == a.transportUrl) Text(about(a), fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.padding(start = 14.dp))
                 }
             }
         }
@@ -216,6 +215,65 @@ object AddonInstall {
         ModernPlatform.async({ app.stremiolite.Stremio.installAddon(key, link.trim()) }) { r ->
             r.onSuccess { name -> done("Installed: $name. Your rows and add-ons are reloading."); HomeModel.reload() }
                 .onFailure { e -> done("Couldn't install: " + if (e is app.stremiolite.Stremio.ApiError) e.message else Http.describe(e)) }
+        }
+    }
+}
+
+/** One add-on, as Classic's: what it is and gives, its rows, and editing, keeping or removing it. */
+class AddonPage(val a: Addon, val from: AddonsPage) : Page() {
+    var qr by mutableStateOf("")
+    var removing by mutableStateOf(false)
+    var note by mutableStateOf("")
+}
+
+@Composable
+fun AddonScreen(p: AddonPage, tv: Boolean) {
+    val a = p.a
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    fun open(url: String) {
+        if (tv) { p.qr = url; return }
+        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }.onFailure { p.qr = url }
+    }
+    fun copy(text: String, what: String) {
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText(what, text)); p.note = "$what copied"
+    }
+    val configure = a.transportUrl.removeSuffix("/manifest.json").trimEnd('/') + "/configure"
+    PageList(tv, p, a.name) {
+        val searchOnly = a.catalogs.count { it.required.isNotEmpty() }
+        listOf(
+            "Version" to a.version, "Server" to a.host,
+            "Connection" to (p.from.checks[a.transportUrl] ?: "not checked yet"),
+            "Types" to a.types.joinToString(", ").ifEmpty { "-" },
+            "Provides" to a.resources.joinToString(", ").ifEmpty { "-" },
+            "Catalogue rows" to "${a.catalogs.size}" + if (searchOnly > 0) " ($searchOnly only for search)" else "",
+        ).forEach { (k, v) -> item(key = "i:$k") { ListLine(k, v, tv) {} } }
+        if (!a.isLocal) {
+            part("This add-on")
+            item(key = "edit") { ListLine("Edit its settings", if (tv) "QR code ›" else "opens its page ›", tv) { open(configure) } }
+            item(key = "link") {
+                ListLine(if (tv) "Show its install link" else "Copy its install link", "to keep a copy", tv) { if (tv) p.qr = a.transportUrl else copy(a.transportUrl, "Install link") }
+            }
+            if (!tv) item(key = "cfg") { ListLine("Copy its settings page link", "", tv) { copy(configure, "Settings page link") } }
+            if (p.qr.isNotEmpty()) item(key = "qr") { LinkQr(p.qr) }
+            item(key = "rm") {
+                ListLine(if (p.removing) "Yes, remove it from this Stremio account" else "Remove from this account", if (p.removing) "press again" else "", tv) {
+                    if (!p.removing) { p.removing = true; return@ListLine }
+                    val key = Account.authKey ?: return@ListLine
+                    p.note = "Removing…"
+                    ModernPlatform.async({ app.stremiolite.Stremio.removeAddon(key, a.transportUrl) }) { r ->
+                        r.onSuccess { p.note = "Removed ${a.name}"; HomeModel.reload(); Pages.back() }
+                            .onFailure { p.note = "Couldn't remove: " + Http.describe(it) }
+                    }
+                }
+            }
+            if (p.note.isNotEmpty()) say(p.note, amber = true)
+        }
+        if (a.catalogs.isNotEmpty()) {
+            part("Catalogue rows")
+            a.catalogs.forEachIndexed { i, c ->
+                item(key = "c:$i") { ListLine(c.name, app.stremiolite.MetaParse.typeLabel(c.type) + if (c.required.isNotEmpty()) " · search only" else "", tv) {} }
+            }
         }
     }
 }
