@@ -131,6 +131,7 @@ object DemoMenus {
     fun about() = Screen("About", listOf(
         Row(info("Stremonino", BuildConfig.VERSION_NAME)),
         Row(info("Install on a Fire Stick", "Downloader code 4200313")),
+        Row(info("Modern (posters, Fire TV 4K)", "Downloader code 3823409")),
         Row("Source: github.com/shaz-arch/stremio-lite-"),
     ))
 

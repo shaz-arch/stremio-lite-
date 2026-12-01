@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
                                 signedIn = false
                             }
                             UpNextBar(tv)
+                            ReadyBar(tv)
                         }
                     }
                     PinDialog()

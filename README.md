@@ -9,6 +9,8 @@ It's a client for **your own Stremio account and add-ons**. It doesn't come with
 
 - **Fire Stick / Android TV:** in the Downloader app, enter the code **4200313**
   (or the full link `github.com/shaz-arch/stremio-lite-/releases/latest/download/stremonino.apk`)
+- **Modern** (posters and the Basket; phones, Fire TV 4K, Android TV, Android 8+): Downloader code **3823409**
+  (or `github.com/shaz-arch/stremio-lite-/releases/latest/download/stremonino-modern.apk`)
 - **Android phone:** open the same link in the browser and allow the install.
 - **Linux:** see [below](#linux-terminal-app).
 

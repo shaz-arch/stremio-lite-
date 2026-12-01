@@ -8,6 +8,11 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(328, listOf(
+            "Modern has its own Downloader code: 3823409 (Classic stays 4200313).",
+            "Modern: create a free Stremio account on the sign-in screen (after agreeing to Stremio's terms).",
+            "Modern: titles newly Ready pop up when Stremonino opens (for TVs, which have no notifications), and the Basket tab shows how many alerts are new.",
+        )),
         Note(327, listOf(
             "Modern: Arrange your rows opens on Browse and Index, each its own page; hidden rows sit at the bottom of Browse or their folder, to show again.",
             "Modern: Reset Browse to default and Reset the Index to default, each asked twice.",

@@ -58,6 +58,7 @@ object ModernPlatform {
         StreamWatch.init(c)
         Look.init(c)
         Speed.init(c)
+        ReadyNote.init(c)
     }
 
     /** Runs [work] in the background, then [done] on the screen's thread. */
