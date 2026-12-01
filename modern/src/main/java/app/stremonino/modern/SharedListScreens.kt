@@ -17,11 +17,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Theaters
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +99,7 @@ object SharedModel {
 }
 
 class SharedListsPage : Page()
+class MakeListPage : Page()
 class SharedListPage(val listId: String) : Page() {
     var confirm by mutableStateOf("")
 }
@@ -121,19 +123,18 @@ private fun Section(t: String) = Text(t, fontFamily = Display, fontWeight = Font
 
 private fun padOf(tv: Boolean) = PaddingValues(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp)
 
-/** Basket › Shared lists: the lists you're in, and making or joining one. */
+/** Basket › Shared lists: the lists you're in, joining one with a code, and Make a new list ›. */
 @Composable
 fun SharedListsScreen(p: SharedListsPage, tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val v = SharedModel.version
     @Suppress("UNUSED_VARIABLE") val lv = Library.version
     LaunchedEffect(Unit) { SharedModel.refresh(force = true) }
     var me by remember { mutableStateOf(SharedModel.lastName()) }
-    var name by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    var joining by remember { mutableStateOf(false) }
     val mine = SharedModel.mine()
     LazyColumn(
-        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()).imePadding(),
         state = p.list, contentPadding = padOf(tv), verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { Button("Back") { Pages.back() } }
@@ -141,44 +142,62 @@ fun SharedListsScreen(p: SharedListsPage, tv: Boolean) {
         item { Text("Lists you share with friends or your partner: everyone adds titles and votes, and on the night the top one's ready to play.",
             fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
         if (SharedModel.note.isNotEmpty()) item { Small(SharedModel.note, Ink.amber) }
-        if (mine.isEmpty()) item { Small("You're not in any yet: make one, or join with a code someone sent you.") }
+        if (mine.isEmpty()) item { Small("You're not in any yet: join with a code someone sent you, or make one.") }
         items(mine, key = { it.list }) { m ->
             val view = SharedModel.views[m.list]
             ListLine(view?.name ?: m.name, view?.let { "${it.toWatch.size} to watch · ${it.members.size} " + (if (it.members.size == 1) "person" else "people") + " ›" } ?: "opening… ›", tv) {
                 Pages.open(SharedListPage(m.list))
             }
         }
-        item { Section("Your name on lists") }
-        item { Field(me, "Your name (what others see)") { me = it.take(30) } }
-        item { Section("Make a list") }
-        item { Field(name, "List name, e.g. Friday films") { name = it.take(40) } }
-        item {
-            Button(if (busy) "Making…" else "Make the list", Modifier.fillMaxWidth(), primary = true, icon = Icons.Outlined.Groups) {
-                if (busy) return@Button
-                if (name.isBlank() || me.isBlank()) { SharedModel.note = "Give the list a name, and your name"; return@Button }
-                busy = true
-                ModernPlatform.async({ SharedLists.create(name, me) }) { r ->
-                    busy = false
-                    r.onSuccess { m -> SharedModel.keep(m); SharedModel.note = "Made ${m.name}: invite people with its code"; name = ""; Pages.open(SharedListPage(m.list)) }
-                        .onFailure { SharedModel.note = "Couldn't make it: " + Http.describe(it) }
-                }
-            }
-        }
+        item { ListLine("Make a new list", "›", tv) { Pages.open(MakeListPage()) } }
         item { Section("Join a list") }
         item { Field(code, "The 6-letter code") { code = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(6) } }
+        item { Field(me, "Your name (what others on the list see)") { me = it.take(30) } }
         item {
-            Button(if (busy) "Joining…" else "Join", Modifier.fillMaxWidth()) {
-                if (busy) return@Button
+            Button(if (joining) "Joining…" else "Join", Modifier.fillMaxWidth(), primary = code.length == 6) {
+                if (joining) return@Button
                 if (code.length < 6 || me.isBlank()) { SharedModel.note = "Type the 6-letter code, and your name"; return@Button }
-                busy = true
+                joining = true
                 ModernPlatform.async({ SharedLists.join(code, me) }) { r ->
-                    busy = false
+                    joining = false
                     r.onSuccess { m -> SharedModel.keep(m); SharedModel.note = "Joined ${m.name}"; code = ""; Pages.open(SharedListPage(m.list)) }
                         .onFailure { SharedModel.note = "Couldn't join: " + Http.describe(it) }
                 }
             }
         }
         item { Small("Only list names, titles, display names and votes are kept on the list service: never your accounts or keys. Lists nobody opens for 6 months are deleted.") }
+    }
+}
+
+/** Shared lists › Make a new list. */
+@Composable
+fun MakeListScreen(p: MakeListPage, tv: Boolean) {
+    var me by remember { mutableStateOf(SharedModel.lastName()) }
+    var name by remember { mutableStateOf("") }
+    var making by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()).imePadding(),
+        state = p.list, contentPadding = padOf(tv), verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item { Button("Shared lists") { Pages.back() } }
+        item { Heading("Make a new list", tv) }
+        item { Text("You'll get a 6-letter code to send to the people you want on it. Up to 10 people.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+        if (note.isNotEmpty()) item { Small(note, Ink.amber) }
+        item { Field(name, "List name, e.g. Friday films") { name = it.take(40) } }
+        item { Field(me, "Your name (what others on the list see)") { me = it.take(30) } }
+        item {
+            Button(if (making) "Making…" else "Make the list", Modifier.fillMaxWidth(), primary = true, icon = Icons.Outlined.Groups) {
+                if (making) return@Button
+                if (name.isBlank() || me.isBlank()) { note = "Give the list a name, and your name"; return@Button }
+                making = true
+                ModernPlatform.async({ SharedLists.create(name, me) }) { r ->
+                    making = false
+                    r.onSuccess { m -> SharedModel.keep(m); SharedModel.note = "Made ${m.name}: invite people with its code"; Pages.back(); Pages.open(SharedListPage(m.list)) }
+                        .onFailure { note = "Couldn't make it: " + Http.describe(it) }
+                }
+            }
+        }
     }
 }
 
@@ -283,7 +302,7 @@ private fun SharedRow(i: SharedLists.Item, tv: Boolean, open: () -> Unit, action
                     fontSize = if (tv) 17.sp else 15.sp, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Small("added by ${i.byName}" + if (i.voters.isNotEmpty()) " · votes: " + i.voters.joinToString(", ") else "")
             }
-            Glyph(if (i.type == "movie") Icons.Outlined.Movie else Icons.Outlined.Tv, Ink.dim, 18.dp)
+            Glyph(if (i.type == "movie") Icons.Outlined.Theaters else Icons.Outlined.LiveTv, Ink.dim, 18.dp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button("Open", click = open)
@@ -306,10 +325,10 @@ fun SharedListButtons(id: String, type: String, name: String, year: String, say:
     }
     Button(
         when {
-            on.isNotEmpty() -> "On " + on.joinToString(", ") { it.name } + " ✓"
-            else -> "Add to a shared list"
+            on.isNotEmpty() -> "Shared: " + on.joinToString(", ") { it.name } + " ✓"
+            else -> "Shared list"
         },
-        Modifier.fillMaxWidth(), icon = Icons.Outlined.Groups,
+        icon = Icons.Outlined.Groups,
     ) {
         when {
             mine.isEmpty() -> say("Make or join a list first, in Basket › Shared lists")
@@ -319,7 +338,7 @@ fun SharedListButtons(id: String, type: String, name: String, year: String, say:
     }
     if (picking) mine.forEach { m ->
         val already = m in on
-        Button(if (already) "${m.name}: already on it ✓" else "Add to ${m.name}", Modifier.fillMaxWidth()) {
+        Button(if (already) "${m.name}: already on it ✓" else "Add to ${m.name}") {
             if (!already) { add(m); picking = false }
         }
     }

@@ -62,8 +62,8 @@ import androidx.compose.material.icons.outlined.ShoppingBasket
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Tv
-import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Theaters
 import app.stremiolite.AccountLibrary
 import app.stremiolite.Basket
 import app.stremiolite.Following
@@ -599,7 +599,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             )
         }
         else -> listOf("" to items)
-    }.map { (h, l) -> h to sort.apply(l) }
+    }.map { (h, l) -> h to sort.apply(l) }.let { g -> if (f == WFolder.ALERTS || f == WFolder.CALENDAR || f == WFolder.WAITING) g else byKind(g) }
     LazyColumn(
         state = QueueNav.list(f),
         modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -617,8 +617,8 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                 if (f == WFolder.CONTINUE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val k = QueueNav.continueKind
                     Button("Both", primary = k == null) { QueueNav.pickKind(null) }
-                    Button("Films · ${items.count { it.type == "movie" }}", primary = k == "movie", icon = Icons.Outlined.Movie) { QueueNav.pickKind("movie") }
-                    Button("Shows · ${items.count { it.type != "movie" }}", primary = k == "series", icon = Icons.Outlined.Tv) { QueueNav.pickKind("series") }
+                    Button("Films · ${items.count { it.type == "movie" }}", primary = k == "movie", icon = Icons.Outlined.Theaters) { QueueNav.pickKind("movie") }
+                    Button("Shows · ${items.count { it.type != "movie" }}", primary = k == "series", icon = Icons.Outlined.LiveTv) { QueueNav.pickKind("series") }
                 }
                 if (f != WFolder.CALENDAR && f != WFolder.ALERTS) Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
                 if (f == WFolder.WAITING) {
@@ -656,7 +656,10 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
         }
         groups.forEach { (heading, list) ->
             if (heading.isNotEmpty()) item(key = "g$heading") {
-                Text(heading, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
+                Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
+                    Text(heading, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim)
+                }
             }
             items(list, key = { heading + "/" + it.id }) { i ->
             // Straight to its page: everything you can do with it is there.
@@ -733,6 +736,19 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     }
 }
 
+/** Each section split into Films and Shows ("Ready · Films"); a section of one kind keeps its name. */
+private fun byKind(groups: List<Pair<String, List<Queue.Item>>>): List<Pair<String, List<Queue.Item>>> = groups.flatMap { (h, l) ->
+    val films = l.filter { it.type == "movie" }
+    val shows = l.filter { it.type != "movie" }
+    fun name(k: String) = if (h.isEmpty()) k else "$h · $k"
+    when {
+        l.isEmpty() -> emptyList()
+        films.isEmpty() -> listOf((if (h.isEmpty()) "Shows" else h) to shows)
+        shows.isEmpty() -> listOf((if (h.isEmpty()) "Films" else h) to films)
+        else -> listOf(name("Films") to films, name("Shows") to shows)
+    }
+}
+
 @Composable
 private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = null, click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
@@ -756,8 +772,8 @@ private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = nul
         }
         // Film or show, on the right (out of the way of the status).
         when (i.type) {
-            "movie" -> Glyph(Icons.Outlined.Movie, Ink.dim, 18.dp)
-            "series" -> Glyph(Icons.Outlined.Tv, Ink.dim, 18.dp)
+            "movie" -> Glyph(Icons.Outlined.Theaters, Ink.dim, 18.dp)
+            "series" -> Glyph(Icons.Outlined.LiveTv, Ink.dim, 18.dp)
         }
         if (pin != null) PinButton(pin, i)
         else Text("►", fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
