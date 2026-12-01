@@ -91,6 +91,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 is HealthPage -> HealthScreen(page, tv)
                 is RatingsPage -> RatingsScreen(tv)
                 is AddonsPage -> AddonsScreen(page, tv)
+                is FindAddonsPage -> FindAddonsScreen(page, tv)
                 is SpeedPage -> SpeedScreen(tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { open = it }
                 else -> {}

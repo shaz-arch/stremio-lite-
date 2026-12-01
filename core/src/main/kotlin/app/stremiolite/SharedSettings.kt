@@ -35,6 +35,8 @@ object SharedSettings {
         Key("textSize", Kind.INT, look = true),
         Key("rice", Kind.TEXT, look = true),
         Key("customTheme", Kind.TEXT, look = true),
+        // Modern's theme (follow system, dark, light): part of the look, like Classic's.
+        Key("modernTheme", Kind.INT, look = true),
         Key("autoNext", Kind.BOOL),
         Key("hideWatched", Kind.BOOL),
         Key("autoFollow", Kind.BOOL),
