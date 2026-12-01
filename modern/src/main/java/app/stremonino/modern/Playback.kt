@@ -60,6 +60,14 @@ class Watch(
 object Playback {
     const val VLC = "org.videolan.vlc"
     const val JUST = "com.brouken.player"
+    /** mpv (mpv-android), Stremio's player: picks the video's own subtitles by the language set in its settings. */
+    const val MPV = "is.xyz.mpv"
+
+    /** The player's name, for lines and Settings. */
+    fun playerName(p: String = player) = when (p) { JUST -> "Just Player"; MPV -> "mpv"; else -> "VLC" }
+
+    /** Settings › Player: VLC → Just Player → mpv → VLC. */
+    fun nextPlayer(): String = when (player) { VLC -> JUST; JUST -> MPV; else -> VLC }
 
     /** The player (Settings › Player): VLC, or Just Player, which loads subtitle links itself. */
     var player by mutableStateOf(VLC)
@@ -325,10 +333,14 @@ object Playback {
         app.stremiolite.Platform.async.later(20_000) { go() }
     }
 
-    /** Just Player: takes the subtitle links as they are (MX Player's way), the first in your language switched on. */
-    private fun justIntent(url: String, title: String, startAt: Long): Intent = Intent(Intent.ACTION_VIEW).apply {
+    /**
+     * Just Player or mpv: take the subtitle links as they are (MX Player's way), the first in your
+     * language switched on. With none in your language, none are sent, so the player picks the
+     * video's own (mpv by the language set in its settings).
+     */
+    private fun justIntent(url: String, title: String, startAt: Long, pkg: String = JUST): Intent = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(Uri.parse(url), "video/*")
-        setPackage(JUST)
+        setPackage(pkg)
         putExtra("title", title)
         val mine = mineFound().take(8)
         if (mine.isNotEmpty()) {
@@ -342,7 +354,7 @@ object Playback {
     }
 
     private fun launch(s: Stream, w: Watch, startAt: Long, playing: String, subFile: String? = null) {
-        if (player == JUST && installed(JUST)) { launchJust(s, w, startAt, playing); return }
+        if ((player == JUST || player == MPV) && installed(player)) { launchJust(s, w, startAt, playing); return }
         val first = subtitle()
         // VLC only takes a subtitle file on the device: fetch it and save it first.
         if (first != null && subFile == null) {
@@ -398,20 +410,20 @@ object Playback {
             .putLong("launched", System.currentTimeMillis()).apply()
         val sub = subtitle()
         val mine = subs?.found?.count { Languages.matches(it, language()) } ?: 0
+        val name = playerName()
         subNote = when {
-            sub != null -> "${Languages.name(sub.lang)} subtitles ($mine found, ${sub.addon}) · Just Player"
-            SubChoice.of(titleId) == SubChoice.OFF -> "subtitles off · Just Player"
-            SubChoice.of(titleId) == SubChoice.OWN -> "the file's own subtitles (pick them in the player) · Just Player"
-            language().codes.isEmpty() -> "Just Player"
-            subs?.done != true -> "subtitles still coming · Just Player"
-            else -> "no ${language().name} subtitle files" + ownHint(s).let { if (it.isEmpty()) "" else " · $it" } + " · Just Player"
+            sub != null -> "${Languages.name(sub.lang)} subtitles ($mine found, ${sub.addon}) · $name"
+            language().codes.isEmpty() -> name
+            subs?.done != true -> "subtitles still coming · $name"
+            player == MPV -> "no ${language().name} subtitle files: mpv picks the video's own ${language().name} · $name"
+            else -> "no ${language().name} subtitle files: the player picks the video's own · $name"
         }
         status += " · $subNote"
         try {
-            launcher.launch(justIntent(s.url, w.title, startAt))
+            launcher.launch(justIntent(s.url, w.title, startAt, player))
             Sleep.started(startAt)
         } catch (e: Exception) {
-            status = "Just Player didn't open: choose VLC in Settings."
+            status = "$name didn't open: choose another player in You."
         }
     }
 
@@ -428,7 +440,8 @@ object Playback {
             position = num("extra_position", "position"),
             reportedDuration = num("extra_duration", "duration"),
             knownDuration = known,
-            endByCompletion = extras?.getString("end_by") == "playback_completion",
+            endByCompletion = extras?.getString("end_by") == "playback_completion" ||
+                (data?.action == "is.xyz.mpv.MPVActivity.result" && extras?.containsKey("position") != true),
             launched = launched, runtime = w.runtime, videoId = w.videoId,
         )
         videoId = w.videoId
