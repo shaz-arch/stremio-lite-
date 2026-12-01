@@ -36,6 +36,7 @@ object CheckOut {
         val mine = langs.count { Languages.matches(Sub("", it, ""), lang) }
         return when {
             mine > 0 -> "${lang.name} subtitles ✓ ($mine)"
+            s.ownSubs -> "no ${lang.name} subtitle files, but likely ${lang.name} in the file itself"
             langs.isEmpty() -> "no subtitles found"
             else -> "no ${lang.name} subtitles (${langs.size} in others)"
         }

@@ -141,6 +141,8 @@ object Playback {
         prefer = if (w.type == "series") StreamMemory.lastFor(w.id) else null
         minutes = Best.minutes(w.runtime) ?: if (w.type == "movie") 110.0 else 45.0
         doneAt = 0L
+        if (PlaySettings.skipIntros && ':' in w.videoId && app.stremiolite.Skips.known(w.videoId) == null)
+            app.stremiolite.Platform.async.background({ app.stremiolite.Skips.find(w.videoId) }) { }
         // Subtitles in your language (Settings › Subtitles, from Classic), found while the streams are.
         subs = if (language().codes.isEmpty()) null else SubtitleFetch.get(w.type, w.videoId, HomeModel.addons)
         val f = StreamFetch(w.type, w.videoId, HomeModel.addons)
@@ -152,13 +154,51 @@ object Playback {
 
     private var subs: SubtitleFetch? = null
 
-    private fun language() = Languages.all.getOrElse(Shared.int("subLang", 1)) { Languages.all[1] }
+    /** Your usual subtitle language (Settings › Subtitles, from Classic). */
+    fun usualLanguage() = Languages.all.getOrElse(Shared.int("subLang", 1)) { Languages.all[1] }
 
-    /** The subtitle VLC gets: the first found in your language (as Classic). */
-    private fun subtitle(): Sub? {
+    /** This title's language: chosen for it ([SubChoice]), else your usual; none when set Off or to the file's own. */
+    private fun language(): app.stremiolite.Language {
+        val c = SubChoice.of(titleId)
+        if (c == SubChoice.OFF || c == SubChoice.OWN) return Languages.all[0]
+        return SubChoice.lang(titleId) ?: usualLanguage()
+    }
+
+    /** The subtitles found in this title's language, the chosen add-on's first. */
+    private fun mineFound(): List<Sub> {
         val lang = language()
-        if (lang.codes.isEmpty()) return null
-        return subs?.found?.toList()?.firstOrNull { Languages.matches(it, lang) }
+        if (lang.codes.isEmpty()) return emptyList()
+        val want = SubChoice.addon(titleId)
+        return subs?.found?.toList().orEmpty().filter { Languages.matches(it, lang) }.sortedBy { if (want.isNotEmpty() && it.addon == want) 0 else 1 }
+    }
+
+    /** The subtitle VLC gets: the first found in this title's language. */
+    private fun subtitle(): Sub? = mineFound().firstOrNull()
+
+    /** Every subtitle found for what's showing (for choosing one), and whether all add-ons have answered. */
+    fun subsFound(): List<Sub> = subs?.found?.toList().orEmpty()
+    fun subsDone(): Boolean = subs?.done == true
+
+    /** When nothing in your language was found: the hint that the file may have its own. */
+    private fun ownHint(s: Stream?): String {
+        if (SubChoice.of(titleId) == SubChoice.OWN) return "using the file's own subtitles"
+        return app.stremiolite.OwnSubs.note(s, (SubChoice.lang(titleId) ?: usualLanguage()).name)
+    }
+
+    /** A line of its own on the title page (the sleep timer, Autoplay stopping). */
+    fun note(text: String) { status = text }
+
+    /** A player is open now (launched, not yet back). */
+    fun playing(): Boolean = prefs.getString("pending", null) != null
+
+    /** Streams found not to open (a tiny clip, an error): Play best passes them by, the list warns. */
+    private val bad = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** "⚠ …" for a stream in the list: one that doesn't open, or a not-cached one that may be slow to start. */
+    fun warning(s: Stream): String = when {
+        s.url in bad -> "⚠ didn't open: a placeholder clip, not the film"
+        s.cached == false -> "⚠ not cached: may take a while to start, or not play"
+        else -> ""
     }
 
     /** What was sent with the last play ("English subtitles (SubSense)"), kept for the line after the player closes. */
@@ -186,23 +226,38 @@ object Playback {
 
     /** "English subtitles: 3 found (SubSense)", as Classic's Subtitles line; "" with subtitles off. */
     fun subtitleLine(): String {
+        when (SubChoice.of(titleId)) {
+            SubChoice.OFF -> return "subtitles off for this title"
+            SubChoice.OWN -> return "subtitles: the file's own (pick them in the player)"
+        }
         val lang = language()
         if (lang.codes.isEmpty()) return ""
         val s = subs ?: return "subtitles: still looking"
-        val mine = s.found.filter { Languages.matches(it, lang) }
+        val mine = mineFound()
+        val best = fetch?.let { f -> Best.pick(f.found, minutes, prefer) }
+        val hint = ownHint(best).let { if (it.isEmpty()) "" else " · $it" }
         return when {
             mine.isNotEmpty() -> "${lang.name} subtitles: ${mine.size} found (" + mine.map { it.addon }.distinct().joinToString(", ") + ")"
             !s.done -> "subtitles: still looking"
-            s.found.isEmpty() -> "no subtitles found"
-            else -> "no ${lang.name} subtitles (${s.found.size} in other languages)"
+            s.found.isEmpty() -> "no subtitle files found$hint"
+            else -> "no ${lang.name} subtitle files (${s.found.size} in other languages)$hint"
         }
     }
 
-    private fun next(w: Watch, startAt: Long) {
+    private fun next(w: Watch, startAt: Long, checked: Boolean = false) {
         val f = fetch ?: return
-        val s = Best.pick(f.found.filter { it.url !in tried }, minutes, prefer)
+        val s = Best.pick(f.found.filter { it.url !in tried && it.url !in bad }, minutes, prefer)
         if (s == null) {
             status = if (f.found.isEmpty()) "No streams found for this one yet." else "None of the streams played. Choose one from the list."
+            return
+        }
+        // A quick look that it's the real thing (not a "not cached" clip) before handing it to the player.
+        if (!checked) {
+            status = "Checking the stream opens…"
+            app.stremiolite.Platform.async.background({ app.stremiolite.StreamCheck.broken(s.url) }) { r ->
+                if (r.getOrDefault(false)) { bad += s.url; status = "Skipped a stream that doesn't open: trying the next…"; next(w, startAt) }
+                else next(w, startAt, checked = true)
+            }
             return
         }
         tried += s.url
@@ -228,7 +283,12 @@ object Playback {
     }
 
     /** Gives the subtitles up to 20s more if they're still coming (as Stremio waits for them), then plays. */
-    private fun start(s: Stream, w: Watch, startAt: Long) {
+    private fun start(s: Stream, w: Watch, startAtAsked: Long) {
+        // An episode from the start: after its recap and intro, when they're known (You › Playing).
+        val opening = if (startAtAsked == 0L && PlaySettings.skipIntros && ':' in w.videoId)
+            app.stremiolite.Skips.known(w.videoId)?.let { app.stremiolite.Skips.startAfterOpening(it) } ?: 0L else 0L
+        val startAt = if (opening > 0) opening else startAtAsked
+        if (opening > 0) status = status + " · skipping the intro (from " + PlayOutcome.clock(opening) + ")"
         // Asked again at Play when the earlier ask (from opening the page) found nothing or ran before
         // the add-ons had loaded, as Classic does each time its play screen opens.
         if (language().codes.isNotEmpty() && subtitle() == null && subs?.done != false) subs = SubtitleFetch.get(w.type, w.videoId, HomeModel.addons)
@@ -247,8 +307,7 @@ object Playback {
         setDataAndType(Uri.parse(url), "video/*")
         setPackage(JUST)
         putExtra("title", title)
-        val lang = language()
-        val mine = subs?.found?.toList().orEmpty().filter { Languages.matches(it, lang) }.take(8)
+        val mine = mineFound().take(8)
         if (mine.isNotEmpty()) {
             val uris: Array<android.os.Parcelable> = mine.map { Uri.parse(it.url) as android.os.Parcelable }.toTypedArray()
             putExtra("subs", uris)
@@ -281,10 +340,12 @@ object Playback {
         subNote = when {
             sub != null && subFile.isNullOrEmpty() -> "${Languages.name(sub.lang)} subtitles found ($mine) but none would download"
             sub != null -> "${Languages.name(sub.lang)} subtitles ($mine found, ${sub.addon})"
+            SubChoice.of(titleId) == SubChoice.OFF -> "subtitles off"
+            SubChoice.of(titleId) == SubChoice.OWN -> "the file's own subtitles (pick them in VLC)"
             language().codes.isEmpty() -> ""
             subs?.done != true -> "subtitles still coming"
-            all == 0 -> "no subtitles found"
-            else -> "no ${language().name} subtitles ($all in other languages)"
+            all == 0 -> "no subtitle files found" + ownHint(s).let { if (it.isEmpty()) "" else " · $it" }
+            else -> "no ${language().name} subtitle files ($all in other languages)" + ownHint(s).let { if (it.isEmpty()) "" else " · $it" }
         }
         if (subNote.isNotEmpty()) status += " · $subNote"
         val tries = listOf(vlcIntent(s.url, w.title, startAt, true, subFile), vlcIntent(s.url, w.title, startAt, false, subFile))
@@ -316,9 +377,11 @@ object Playback {
         val mine = subs?.found?.count { Languages.matches(it, language()) } ?: 0
         subNote = when {
             sub != null -> "${Languages.name(sub.lang)} subtitles ($mine found, ${sub.addon}) · Just Player"
+            SubChoice.of(titleId) == SubChoice.OFF -> "subtitles off · Just Player"
+            SubChoice.of(titleId) == SubChoice.OWN -> "the file's own subtitles (pick them in the player) · Just Player"
             language().codes.isEmpty() -> "Just Player"
             subs?.done != true -> "subtitles still coming · Just Player"
-            else -> "no ${language().name} subtitles · Just Player"
+            else -> "no ${language().name} subtitle files" + ownHint(s).let { if (it.isEmpty()) "" else " · $it" } + " · Just Player"
         }
         status += " · $subNote"
         try {
@@ -355,18 +418,30 @@ object Playback {
             return
         }
         retry = null
+        // Reaching the credits counts as the end (for Autoplay and the watched mark).
+        val credits = app.stremiolite.Skips.known(w.videoId)?.let { app.stremiolite.Skips.creditsAt(it) }
+        val ended = o.finished || (credits != null && (o.position ?: 0) >= credits)
         if (o.position != null || o.completed) {
             AccountLibrary.recordPlay(
                 Account.authKey, w.id, w.type, w.name, w.videoId,
-                pos = o.position ?: 0, dur = o.duration ?: 0, done = o.finished, positionKnown = o.position != null,
+                pos = o.position ?: 0, dur = o.duration ?: 0, done = ended, positionKnown = o.position != null,
                 videoIds = w.videoIds, alsoDone = emptySet(), nextVideoId = w.nextVideoId,
             )
         }
         // Binge: the next episode leans towards the same release.
         picked?.let { if (w.type == "series") StreamMemory.remember(w.id, it) }
+        // Autoplay: the next episode after a countdown, unless the sleep timer says stop.
+        if (ended && !o.slept && w.type == "series") {
+            val nw = Autoplay.nextOf(w)
+            when {
+                nw == null -> {}
+                Sleep.stopsNext() -> { status = "Watched ✓ · Sleep timer: stopped before the next episode"; SleepArm.set(null); return }
+                PlaySettings.autoplay -> { status = "Watched ✓"; Autoplay.begin(nw); return }
+            }
+        }
         status = when {
             o.slept -> "Sleep timer: stopped at " + PlayOutcome.clock(o.position ?: 0)
-            o.finished -> "Watched ✓"
+            ended -> "Watched ✓"
             else -> "Stopped at " + PlayOutcome.clock(o.position ?: 0) + (o.duration?.let { " of " + PlayOutcome.clock(it) } ?: "")
         } + (if (subNote.isNotEmpty()) " · $subNote" else "")
     }

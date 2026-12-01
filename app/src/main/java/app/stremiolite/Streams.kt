@@ -71,8 +71,9 @@ object Streams {
                 lang.codes.isEmpty() -> "off (change in Settings)"
                 !done && subs.isEmpty() -> "looking…"
                 c != null -> Subtitles.languageName(c.lang) + " · " + c.addon + "  (${subs.size} found)  ►"
-                subs.isEmpty() -> "none found"
-                else -> "off  (${subs.size} found)  ►"
+                // Files only: the video itself often carries its own (WEB-DL, "ESub"): the player's subtitle menu.
+                subs.isEmpty() -> "no files found · the video may have its own"
+                else -> "off  (${subs.size} found, none in ${lang.name} · the video may have its own)  ►"
             }
         }
 
