@@ -44,7 +44,7 @@ jobs:
           echo "SERVICE_URL=$URL"
           for i in $(seq 1 24); do curl -fsS "$URL/" && break; echo " (not answering yet, retrying)"; sleep 5; done; echo
           j() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s);const v=process.argv[1].split(".").reduce((a,k)=>a==null?a:a[k],o);console.log(v??"")})' "$1"; }
-          MADE=$(curl -sS -X POST "$URL/lists" -H 'content-type: application/json' -d '{"name":"CI test","me":"Robot A"}'); echo "$MADE" | head -c 300; echo
+          MADE=$(curl -sS -X POST "$URL/lists" -H 'content-type: application/json' -d '{"name":"CI test","me":"Robot A"}'); echo "$MADE" | sed -E 's/"token":"[^"]+"/"token":"…"/' | head -c 300; echo
           L=$(echo "$MADE" | j list); T=$(echo "$MADE" | j token); C=$(echo "$MADE" | j code)
           test -n "$L" && test -n "$T"
           JOINED=$(curl -sS -X POST "$URL/join" -H 'content-type: application/json' -d "{\"code\":\"$C\",\"me\":\"Robot B\"}")

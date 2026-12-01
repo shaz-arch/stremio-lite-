@@ -8,6 +8,9 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(331, listOf(
+            "Modern: Shared lists (Basket › Shared lists): make a list for movie nights or for you and your partner, invite with a 6-letter code, add titles from their page, vote, Watch this plays the top one, and Watched together keeps what you've seen.",
+        )),
         Note(330, listOf(
             "Modern: Alerts split into To act on (a stream turned up, checked in Check out, added from your watchlist, stopped playing, anything pinned) at the top until dealt with, and the rest for info. Only the ones to act on count on the Basket tab.",
             "Modern: Continue watching is checked in the background (✓ plays or no stream right now) and has a Films / Shows switch.",

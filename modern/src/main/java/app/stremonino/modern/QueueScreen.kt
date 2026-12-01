@@ -61,6 +61,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ShoppingBasket
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Movie
 import app.stremiolite.AccountLibrary
@@ -306,6 +307,8 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     CALENDAR("Calendar", Icons.Outlined.CalendarMonth),
     WATCHED("Watched", Icons.Outlined.Visibility),
     FAVOURITES("Favourites", Icons.Outlined.FavoriteBorder),
+    /** Lists shared with friends or your partner (opens its own page). */
+    SHARED("Shared lists", Icons.Outlined.Groups),
 }
 
 /** Which Watching folder is open, and which title in it is picked (kept while a title's page is open on top). */
@@ -363,7 +366,8 @@ private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
     // The Calendar's titles (one poster each) for its drawer.
     val cal = CalendarModel.groups().flatMap { it.second }.distinctBy { it.titleId }
     return m + (WFolder.ALL to ALL_PARTS.flatMap { m[it].orEmpty() }.distinctBy { it.titleId.ifEmpty { it.id } }) +
-        (WFolder.ALERTS to AlertsModel.items()) + (WFolder.PINNED to pinned) + (WFolder.CALENDAR to cal)
+        (WFolder.ALERTS to AlertsModel.items()) + (WFolder.PINNED to pinned) + (WFolder.CALENDAR to cal) +
+        (WFolder.SHARED to SharedModel.toWatch().map { Queue.Item(it.title, it.type, it.name, it.year, "", it.title) })
 }
 
 private fun contentsOf(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
@@ -407,6 +411,7 @@ private fun contentsOf(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
 /** The folder's status, as Classic shows it under each Watching line. */
 private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
     WFolder.CALENDAR -> CalendarModel.summary()
+    WFolder.SHARED -> SharedModel.mine().size.let { n -> if (n == 0) "make a list or join one with a code" else "$n list" + (if (n == 1) "" else "s") + " · ${items.size} to watch" }
     WFolder.PINNED -> if (items.isEmpty()) "pin titles from their page or any list" else "${items.size}"
     WFolder.CONTINUE -> if (items.isEmpty()) "nothing yet" else {
         val films = items.count { it.type == "movie" }
@@ -478,8 +483,9 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         while (true) { Library.pull(force = true); kotlinx.coroutines.delay(60_000) }
     }
     val cv = CalendarModel.version
-    LaunchedEffect(Unit) { CalendarModel.summary() }
-    val all = remember(version, checked, picks, wv, rv, cv) { contents(q) }
+    val sv = SharedModel.version
+    LaunchedEffect(Unit) { CalendarModel.summary(); SharedModel.refresh() }
+    val all = remember(version, checked, picks, wv, rv, cv, sv) { contents(q) }
     // What changed since last time goes to Alerts (moves, checks, dates).
     LaunchedEffect(all) { AlertsModel.observe(all) }
     val open = QueueNav.folder
@@ -507,7 +513,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                     }
                 }
                 items(WFolder.entries.drop(split), key = { it.name }) { f ->
-                    FolderCard(f, all[f].orEmpty(), tv) { QueueNav.folder = f }
+                    FolderCard(f, all[f].orEmpty(), tv) { if (f == WFolder.SHARED) Pages.open(SharedListsPage()) else QueueNav.folder = f }
                 }
             }
         } else {

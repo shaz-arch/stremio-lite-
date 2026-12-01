@@ -506,6 +506,8 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
             MyQueue.togglePin(id, type, name, year); note = if (pinned) "Unpinned" else "Pinned: in Basket › Pinned, and its alerts are ones to act on"
         }
     }
+    // Shared lists (movie nights): add it for everyone on the list to vote on.
+    if (!Kids.locked()) SharedListButtons(id, type, name, year) { note = it }
     if (type == "series") {
         val rec = AccountLibrary.raw(app.stremiolite.Following.ID)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
         val followed = app.stremiolite.Following.isFollowed(id, AccountLibrary.infos(), rec, Shared.flag("autoFollow"))
