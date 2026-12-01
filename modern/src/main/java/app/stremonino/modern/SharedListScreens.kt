@@ -17,7 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Theaters
+import androidx.compose.material.icons.outlined.CameraRoll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
@@ -302,7 +302,7 @@ private fun SharedRow(i: SharedLists.Item, tv: Boolean, open: () -> Unit, action
                     fontSize = if (tv) 17.sp else 15.sp, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Small("added by ${i.byName}" + if (i.voters.isNotEmpty()) " · votes: " + i.voters.joinToString(", ") else "")
             }
-            Glyph(if (i.type == "movie") Icons.Outlined.Theaters else Icons.Outlined.LiveTv, Ink.dim, 18.dp)
+            Glyph(if (i.type == "movie") Icons.Outlined.CameraRoll else Icons.Outlined.LiveTv, Ink.dim, 18.dp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button("Open", click = open)

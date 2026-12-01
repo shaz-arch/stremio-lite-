@@ -63,7 +63,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LiveTv
-import androidx.compose.material.icons.outlined.Theaters
+import androidx.compose.material.icons.outlined.CameraRoll
 import app.stremiolite.AccountLibrary
 import app.stremiolite.Basket
 import app.stremiolite.Following
@@ -617,7 +617,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                 if (f == WFolder.CONTINUE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val k = QueueNav.continueKind
                     Button("Both", primary = k == null) { QueueNav.pickKind(null) }
-                    Button("Films · ${items.count { it.type == "movie" }}", primary = k == "movie", icon = Icons.Outlined.Theaters) { QueueNav.pickKind("movie") }
+                    Button("Films · ${items.count { it.type == "movie" }}", primary = k == "movie", icon = Icons.Outlined.CameraRoll) { QueueNav.pickKind("movie") }
                     Button("Shows · ${items.count { it.type != "movie" }}", primary = k == "series", icon = Icons.Outlined.LiveTv) { QueueNav.pickKind("series") }
                 }
                 if (f != WFolder.CALENDAR && f != WFolder.ALERTS) Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
@@ -772,7 +772,7 @@ private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = nul
         }
         // Film or show, on the right (out of the way of the status).
         when (i.type) {
-            "movie" -> Glyph(Icons.Outlined.Theaters, Ink.dim, 18.dp)
+            "movie" -> Glyph(Icons.Outlined.CameraRoll, Ink.dim, 18.dp)
             "series" -> Glyph(Icons.Outlined.LiveTv, Ink.dim, 18.dp)
         }
         if (pin != null) PinButton(pin, i)
