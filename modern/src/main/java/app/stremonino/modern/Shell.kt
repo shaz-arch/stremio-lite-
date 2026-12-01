@@ -101,6 +101,8 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 is FindAddonsPage -> FindAddonsScreen(page, tv)
                 is AddonPage -> AddonScreen(page, tv)
                 is SharePage -> ShareScreen(page, tv)
+                is SharedListsPage -> SharedListsScreen(page, tv)
+                is SharedListPage -> SharedListScreen(page, tv) { open = it }
                 is SpeedPage -> SpeedScreen(tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { open = it }
                 else -> {}
