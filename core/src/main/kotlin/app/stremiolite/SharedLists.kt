@@ -55,14 +55,22 @@ object SharedLists {
     // ---- the service (all blocking) -----------------------------------------------------------
 
     /** The service said no: its own words (e.g. "No list has that code"). [gone]: you're no longer in it. */
-    class Refused(message: String, val gone: Boolean) : Exception(message)
+    class Refused(message: String, val gone: Boolean, val status: Int = 400) : Exception(message)
 
-    private fun call(method: String, path: String, body: JSONObject? = null, token: String? = null): JSONObject {
+    private fun call(method: String, path: String, body: JSONObject? = null, token: String? = null): JSONObject =
+        try { call1(method, path, body, token) } catch (e: Refused) {
+            // A hiccup on the service's side (not a "no"): once more after a moment.
+            if (e.status < 500) throw e
+            Thread.sleep(1500)
+            call1(method, path, body, token)
+        }
+
+    private fun call1(method: String, path: String, body: JSONObject?, token: String?): JSONObject {
         val (code, text) = Http.sendJson(BASE + path, method, body?.toString(), timeoutMs = 20_000,
             headers = if (token != null) kotlin.collections.mapOf("Authorization" to "Bearer $token") else emptyMap())
         val o = runCatching { JSONObject(text) }.getOrNull()
-        if (code >= 400) throw Refused(o?.optString("error")?.ifEmpty { null } ?: "The list service answered $code", code == 403 || code == 404)
-        return o ?: throw Refused("The list service gave an odd answer", false)
+        if (code >= 400) throw Refused(o?.optString("error")?.ifEmpty { null } ?: "The list service answered $code", code == 403 || code == 404, code)
+        return o ?: throw Refused("The list service gave an odd answer", false, 502)
     }
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 

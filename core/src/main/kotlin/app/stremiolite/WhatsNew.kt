@@ -8,6 +8,10 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(335, listOf(
+            "Modern: Shared lists' page has your lists and Join, with Make a new list on its own page; what you type stays above the keyboard; a smaller Shared list button on title pages; a hiccup on the list service is tried again.",
+            "Modern: every Basket folder splits into Films and Shows sections, and the film and TV icons are easier to tell apart.",
+        )),
         Note(331, listOf(
             "Modern: Shared lists (Basket › Shared lists): make a list for movie nights or for you and your partner, invite with a 6-letter code, add titles from their page, vote, Watch this plays the top one, and Watched together keeps what you've seen.",
         )),
