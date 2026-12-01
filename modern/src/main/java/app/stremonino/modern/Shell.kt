@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,12 @@ enum class Tab(val label: String) { Basket("Basket"), Browse("Browse"), Search("
 fun Shell(tv: Boolean, onSignOut: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.Basket) }
     var open by remember { mutableStateOf<Meta?>(null) }
+    // The Ready pop-up's Open (and anything else outside asking for a tab).
+    val asked = TabNav.request
+    LaunchedEffect(asked) { if (asked != null) { open = null; Pages.stack.clear(); tab = asked; TabNav.request = null } }
+    // Newly Ready titles, said once (a pop-up: a TV has no notifications), as the library changes.
+    val lv = Library.version
+    LaunchedEffect(lv) { ReadyNote.check() }
     BackHandler(enabled = open != null) { open = null }
     BackHandler(enabled = open == null && Pages.stack.isEmpty() && tab != Tab.Basket) { tab = Tab.Basket }
     BackHandler(enabled = open == null && Pages.stack.isNotEmpty()) { Pages.back() }
@@ -173,7 +180,7 @@ private fun BottomTabs(current: Tab, pick: (Tab) -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     TabIcon(t, color)
-                    Text(t.label, fontFamily = Body, fontSize = 11.sp, color = color)
+                    Text(t.label + badge(t), fontFamily = Body, fontSize = 11.sp, color = if (badge(t).isNotEmpty() && t != current) Ink.amber else color)
                 }
             }
         }
@@ -188,7 +195,7 @@ private fun Rail(current: Tab, pick: (Tab) -> Unit) {
     ) {
         Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Ink.text,
             modifier = Modifier.padding(start = 12.dp, bottom = 20.dp))
-        shownTabs().forEach { t -> RailItem(t.label, t == current) { pick(t) } }
+        shownTabs().forEach { t -> RailItem(t.label + badge(t), t == current) { pick(t) } }
         // The clock (You › Look), under the menu.
         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         Box(Modifier.padding(start = 12.dp)) { ClockText(tv = true) }
@@ -232,4 +239,15 @@ private fun TabIcon(t: Tab, color: Color) {
 private fun shownTabs(): List<Tab> {
     @Suppress("UNUSED_VARIABLE") val v = Kids.version
     return Tab.entries.filter { it != Tab.Search || !Kids.hides() }
+}
+
+
+/** " · 3" on the Basket tab: alerts not seen yet (moves, a stream turning up, new dates). */
+@Composable
+private fun badge(t: Tab): String {
+    if (t != Tab.Basket) return ""
+    @Suppress("UNUSED_VARIABLE") val v = Library.version
+    @Suppress("UNUSED_VARIABLE") val s = AlertsModel.seenAt
+    val n = AlertsModel.newCount()
+    return if (n > 0) " · $n" else ""
 }

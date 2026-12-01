@@ -70,6 +70,27 @@ fun SignInScreen(tv: Boolean, done: () -> Unit) {
         codeNote = "The code ran out. Come back to this screen for a new one."
     }
 
+    var creating by remember { mutableStateOf(false) }
+    var agreed by remember { mutableStateOf(false) }
+
+    /** A new free Stremio account (after agreeing to Stremio's terms), signed straight in. */
+    fun create() {
+        val mail = email.trim()
+        when {
+            busy -> return
+            !agreed -> { note = "Tick that you agree to Stremio's Terms of Service and Privacy Policy first."; return }
+            !mail.contains('@') -> { note = "Type the email for the new account."; return }
+            password.length < 6 -> { note = "Choose a password of 6 or more characters."; return }
+        }
+        busy = true
+        note = "Creating your Stremio account…"
+        ModernPlatform.async({ Stremio.register(mail, password) }) { r ->
+            busy = false
+            r.onSuccess { key -> Account.signedIn(key, mail); done() }
+                .onFailure { e -> note = "Couldn't create it: " + (if (e is Stremio.ApiError) e.message else Http.describe(e)) }
+        }
+    }
+
     fun login() {
         if (busy || email.isBlank() || password.isEmpty()) return
         busy = true
@@ -128,7 +149,18 @@ fun SignInScreen(tv: Boolean, done: () -> Unit) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), colors = fieldColors,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Button(if (busy) "Signing in…" else "Sign in", Modifier.fillMaxWidth(), primary = true) { login() }
+            if (!creating) {
+                Button(if (busy) "Signing in…" else "Sign in", Modifier.fillMaxWidth(), primary = true) { login() }
+                Text("NEW TO STREMIO?", fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+                Button("Create a free Stremio account", Modifier.fillMaxWidth()) { creating = true; note = "" }
+            } else {
+                Text("A free Stremio account keeps your add-ons, library and watched marks, and works in Stremio's own apps too. " +
+                    "Type the email and a password (6+ characters) above.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                Button((if (agreed) "✓ " else "☐ ") + "I agree to Stremio's Terms of Service (stremio.com/tos) and Privacy Policy (stremio.com/privacy)",
+                    Modifier.fillMaxWidth()) { agreed = !agreed }
+                Button(if (busy) "Creating…" else "Create the account", Modifier.fillMaxWidth(), primary = true) { create() }
+                Button("I already have one: sign in", Modifier.fillMaxWidth()) { creating = false; note = "" }
+            }
             if (note.isNotEmpty()) Text(note, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
         }
     }
