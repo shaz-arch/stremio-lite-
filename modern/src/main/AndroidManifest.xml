@@ -14,6 +14,7 @@
     <queries>
         <package android:name="org.videolan.vlc" />
         <package android:name="com.brouken.player" />
+        <package android:name="is.xyz.mpv" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" />
