@@ -26,7 +26,7 @@ object ForYouModel {
     private var tried = 0L
 
     fun init(c: Context) {
-        prefs = c.getSharedPreferences("foryou", Context.MODE_PRIVATE)
+        prefs = c.getSharedPreferences(Profiles.name("foryou"), Context.MODE_PRIVATE)
         result = ForYou.parse(prefs.getString("forYou", null))
     }
 

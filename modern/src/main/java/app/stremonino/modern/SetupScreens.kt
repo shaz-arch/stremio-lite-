@@ -49,7 +49,7 @@ object Setup {
     fun changed() { version++ }
 
     private lateinit var aio: android.content.SharedPreferences
-    fun init(c: Context) { aio = c.getSharedPreferences("aio", Context.MODE_PRIVATE) }
+    fun init(c: Context) { aio = c.getSharedPreferences(Profiles.name("aio"), Context.MODE_PRIVATE) }
 
     // ── Keys (debrid ones stay on this device; TMDB, region, MDBList and Gemini sync to your own devices) ──
     fun debrid(): List<Pair<String, String>> = StreamSetup.parseKeys(Shared.text("debridKeys"))

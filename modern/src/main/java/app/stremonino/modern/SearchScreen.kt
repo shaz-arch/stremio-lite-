@@ -47,7 +47,7 @@ import app.stremiolite.SearchRank
  */
 object SearchModel {
     private lateinit var prefs: android.content.SharedPreferences
-    fun init(c: Context) { prefs = c.getSharedPreferences("search", Context.MODE_PRIVATE) }
+    fun init(c: Context) { prefs = c.getSharedPreferences(Profiles.name("search"), Context.MODE_PRIVATE) }
 
     var recent by mutableStateOf<List<String>>(emptyList())
         private set
@@ -155,7 +155,7 @@ fun SearchGroupScreen(p: Page.SearchGroup, tv: Boolean, onOpen: (Meta) -> Unit) 
                 Button("Sort: ${sort.label}") { p.sort = MetaSort.next(sort) }
             }
         }
-        items(MetaSort.apply(p.items, sort) { it }, key = { it.type + it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
+        items(MetaSort.apply(Kids.visible(p.items), sort) { it }, key = { it.type + it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
     }
 }
 
@@ -226,7 +226,9 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
             return@LazyColumn
         }
         // As Classic: best matches here, then each kind as its own list (with Sort).
-        val g = SearchRank.group(SearchModel.found, q, { it.second }) { it.second.id in SearchModel.collections }
+        @Suppress("UNUSED_VARIABLE") val kv = Kids.version
+        val allowed = Kids.visible(SearchModel.found.map { it.second }).mapTo(HashSet()) { it.id }
+        val g = SearchRank.group(SearchModel.found.filter { it.second.id in allowed }, q, { it.second }) { it.second.id in SearchModel.collections }
         if (g.best.isNotEmpty()) {
             item(key = "h:best") { Text("Best matches", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
             items(g.best, key = { "best:" + it.second.type + it.second.id }) { (_, m) -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }

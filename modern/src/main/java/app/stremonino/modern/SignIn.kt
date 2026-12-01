@@ -97,7 +97,13 @@ fun SignInScreen(tv: Boolean, done: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 34.sp, color = Ink.text)
-            Text("Sign in with your Stremio account: the same one Classic uses.", fontFamily = Body, fontSize = 15.sp, color = Ink.dim)
+            if (Profiles.canCancel()) {
+                // Adding a profile: its own Stremio account (a child's, a partner's…).
+                Text("Add a profile: sign in with that person's Stremio account. It gets its own add-ons, Basket and history.",
+                    fontFamily = Body, fontSize = 15.sp, color = Ink.dim)
+                val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+                Button("Cancel: back to your profile") { act?.let { Profiles.cancelNew(it) } }
+            } else Text("Sign in with your Stremio account: the same one Classic uses.", fontFamily = Body, fontSize = 15.sp, color = Ink.dim)
 
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised)

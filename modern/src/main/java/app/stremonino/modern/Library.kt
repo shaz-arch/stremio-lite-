@@ -26,7 +26,7 @@ object Library {
     private val save = Runnable { write() }
 
     fun init(c: Context) {
-        file = File(c.filesDir, "library.json")
+        file = File(Profiles.dir(c), "library.json")
         runCatching {
             val o = JSONObject(file.readText())
             val recs = o.optJSONObject("records") ?: JSONObject()

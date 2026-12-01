@@ -34,17 +34,25 @@ class MainActivity : ComponentActivity() {
         setContent {
             StremoninoTheme {
                 var signedIn by remember { mutableStateOf(Account.authKey != null) }
+                // "Who's watching?" when the app starts with two or more profiles (not after a switch,
+                // and not from a locked profile, which needs the PIN to leave).
+                var choose by remember {
+                    mutableStateOf(signedIn && !Profiles.consumeChosen() && Profiles.askAtStart && Profiles.all().size > 1 && !Kids.locked())
+                }
                 Box(Modifier.fillMaxSize().background(Ink.ground)) {
-                    if (!signedIn) {
-                        SignInScreen(tv) { signedIn = true }
-                    } else {
-                        Shell(tv) {
-                            Account.signOut()
-                            HomeModel.forget()
-                            signedIn = false
+                    when {
+                        !signedIn -> SignInScreen(tv) { signedIn = true }
+                        choose -> WhoScreen(tv) { choose = false }
+                        else -> {
+                            Shell(tv) {
+                                Account.signOut()
+                                HomeModel.forget()
+                                signedIn = false
+                            }
+                            UpNextBar(tv)
                         }
-                        UpNextBar(tv)
                     }
+                    PinDialog()
                 }
             }
         }
@@ -52,7 +60,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (Account.authKey != null) Library.pull()
+        if (Account.authKey != null) { Library.pull(); Kids.syncIn() }
         Updates.check()
     }
 

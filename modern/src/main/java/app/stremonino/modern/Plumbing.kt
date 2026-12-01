@@ -28,7 +28,9 @@ object ModernPlatform {
         val c = context.applicationContext
         Http.userAgent = "Stremonino Modern/${BuildConfig.VERSION_NAME} (Android)"
         app.stremiolite.AgeRatings.dir = c.filesDir
-        HomeModel.dir = c.filesDir
+        // Each profile keeps its own sign-in, settings, library and caches ([Profiles]).
+        Profiles.init(c)
+        HomeModel.dir = Profiles.dir(c)
         Platform.async = object : Async {
             override fun <T> background(work: () -> T, done: (Result<T>) -> Unit) = async(work, done)
             override fun later(delayMs: Long, block: () -> Unit) {
@@ -52,6 +54,7 @@ object ModernPlatform {
         PlaySettings.init(c)
         SleepArm.init(c)
         ForYouModel.init(c)
+        Kids.init(c)
     }
 
     /** Runs [work] in the background, then [done] on the screen's thread. */
@@ -69,14 +72,15 @@ object Account {
     private lateinit var prefs: SharedPreferences
 
     fun init(c: Context) {
-        prefs = c.getSharedPreferences("account", Context.MODE_PRIVATE)
+        prefs = c.getSharedPreferences(Profiles.name("account"), Context.MODE_PRIVATE)
     }
 
     val authKey: String? get() = prefs.getString("authKey", null)
     val email: String get() = prefs.getString("email", null) ?: ""
 
     fun signedIn(key: String, email: String) {
-        prefs.edit().putString("authKey", key).putString("email", email).apply()
+        prefs.edit().putString("authKey", key).putString("email", email).commit()
+        Profiles.signedIn(email)
     }
 
     fun signOut() {
@@ -98,7 +102,7 @@ object Shared {
     private lateinit var prefs: SharedPreferences
 
     fun init(c: Context) {
-        prefs = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        prefs = c.getSharedPreferences(Profiles.name("settings"), Context.MODE_PRIVATE)
     }
 
     fun forget() = prefs.edit().clear().apply()

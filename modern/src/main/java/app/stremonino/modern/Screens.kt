@@ -141,7 +141,8 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
             Text(row.tag, fontFamily = Body, fontSize = 12.sp, color = Ink.dim, maxLines = 1)
             Text("All ›", fontFamily = Body, fontSize = 12.sp, color = Ink.amber, maxLines = 1)
         }
-        val metas = row.items
+        @Suppress("UNUSED_VARIABLE") val kv = Kids.version
+        val metas = row.items?.let { Kids.visible(it) }
         if (metas == null || metas.isEmpty()) {
             val note = when {
                 row.failed -> "Couldn't load this row."
@@ -209,9 +210,19 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Heading("You", tv)
-        Info("Account", Account.email.ifEmpty { "signed in" })
-        Text("Settings, your keys, the player and updates. Live TV, News, the sleep timer and profiles will join them here.",
+        // A locked (kids) profile: settings, profiles and signing out are behind the parent PIN.
+        @Suppress("UNUSED_VARIABLE") val kv = Kids.version
+        var unlocked by remember { mutableStateOf(false) }
+        Info("Profile", (Profiles.current()?.name ?: "") + "  ·  " + Account.email.ifEmpty { "signed in" })
+        if (Kids.locked() && !unlocked) {
+            Text("This profile is locked." + (Kids.timeSummary()?.let { " $it." } ?: ""), fontFamily = Body, fontSize = 15.sp, color = Ink.text)
+            Button("Parent: unlock settings", primary = true) { Pin.ask("Parent PIN") { unlocked = true } }
+            Info("Version", BuildConfig.VERSION_NAME)
+            return@Column
+        }
+        Text("Settings, profiles, your keys, the player and updates. Live TV and News will join them here.",
             fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
+        ProfilesSection(tv)
         Info("Version", BuildConfig.VERSION_NAME)
         val c = androidx.compose.ui.platform.LocalContext.current
         val up = Updates.available
