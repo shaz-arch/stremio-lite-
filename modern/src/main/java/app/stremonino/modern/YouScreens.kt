@@ -31,6 +31,7 @@ import app.stremiolite.Health
 import app.stremiolite.Http
 import app.stremiolite.Languages
 import app.stremiolite.Sleep
+import app.stremiolite.SetupFlow
 import app.stremiolite.WhatsNew
 
 private fun LazyListScope.head(text: String) = item(key = "h:$text") {
