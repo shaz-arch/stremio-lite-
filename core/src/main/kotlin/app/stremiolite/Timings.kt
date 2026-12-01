@@ -10,6 +10,8 @@ object Timings {
         t.last = ms; t.count++; if (ms > t.slowest) t.slowest = ms
     }
 
+    @Synchronized fun clear() = all.clear()
+
     /** Times [block] as [name]. */
     inline fun <R> time(name: String, block: () -> R): R {
         val start = System.nanoTime()

@@ -518,7 +518,8 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val cv = CalendarModel.version
     val sv = SharedModel.version
     LaunchedEffect(Unit) { CalendarModel.summary(); SharedModel.refresh() }
-    val all = remember(version, checked, picks, wv, rv, cv, sv) { contents(q) }
+    val all = remember(version, checked, picks, wv, rv, cv, sv) { app.stremiolite.Timings.time("· Basket lists") { contents(q) } }
+    LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; Perf.openedOnce("Basket") }
     // What changed since last time goes to Alerts (moves, checks, dates).
     LaunchedEffect(all) { AlertsModel.observe(all) }
     val open = QueueNav.folder

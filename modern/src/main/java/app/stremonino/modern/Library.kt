@@ -50,9 +50,11 @@ object Library {
         val all = AccountLibrary.all()
         val unsent = AccountLibrary.unsentIds()
         ModernPlatform.async({
+            val done = Perf.start("· Saving library")
             val recs = JSONObject()
             all.forEach { (id, raw) -> recs.put(id, raw) }
             file.writeText(JSONObject().put("records", recs).put("unsent", JSONArray(unsent)).toString())
+            done()
         }) {}
     }
 

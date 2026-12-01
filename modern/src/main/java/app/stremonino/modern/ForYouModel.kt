@@ -49,7 +49,7 @@ object ForYouModel {
         val next = NextWatch.parse(AccountLibrary.raw(NextWatch.ID)).map { it.id }
         val exclude = (infos.filter { it.filmWatched || it.continuing || Following.started(it) }.map { it.id } + next).toSet()
         val avoid = if (force) have?.top?.map { it.id }?.toSet().orEmpty() else emptySet()
-        ModernPlatform.async({ ForYou.build(key, recent, favs, exclude, avoid = avoid) }) { r ->
+        ModernPlatform.async({ app.stremiolite.Timings.time("For you: suggestions") { ForYou.build(key, recent, favs, exclude, avoid = avoid) } }) { r ->
             building = false
             r.onSuccess { res -> result = res; note = ""; prefs.edit().putString("forYou", ForYou.json(res)).apply() }
                 .onFailure { note = "Couldn't find suggestions: " + app.stremiolite.Http.describe(it) }
