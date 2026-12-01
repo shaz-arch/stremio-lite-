@@ -161,9 +161,11 @@ object HomeModel {
         r.loading = true
         r.failed = false
         val url = CataloguePages.url(r.addon, r.catalog, 0)
+        val savedDone = Perf.start("Browse row: saved posters")
+        val freshDone = Perf.start("Browse row: from the add-on")
         // Last time's posters at once, then this time's.
         ModernPlatform.async({ runCatching { rowFile(url)?.takeIf { it.exists() }?.readText() }.getOrNull()?.let { MetaParse.parse(it) } }) { saved ->
-            saved.getOrNull()?.takeIf { it.isNotEmpty() && r.items == null }?.let { r.items = it.distinctBy { m -> m.id } }
+            saved.getOrNull()?.takeIf { it.isNotEmpty() && r.items == null }?.let { savedDone(); r.items = it.distinctBy { m -> m.id } }
             ModernPlatform.async({
                 val text = Http.get(url)
                 val metas = MetaParse.parse(text)
@@ -171,7 +173,7 @@ object HomeModel {
                 metas
             }) { res ->
                 r.loading = false
-                res.onSuccess { r.items = it.distinctBy { m -> m.id } }.onFailure { if (r.items == null) r.failed = true }
+                res.onSuccess { freshDone(); r.items = it.distinctBy { m -> m.id } }.onFailure { if (r.items == null) r.failed = true }
             }
         }
     }

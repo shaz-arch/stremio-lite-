@@ -114,8 +114,10 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     val scope = rememberCoroutineScope()
     LaunchedEffect(m.id) {
         Library.pull()
+        val done = Perf.start("Title page: details")
         // Your AIOMetadata first (as Classic: its details follow your country), then any other add-on.
         ModernPlatform.async({ HomeModel.addonsNow().let { all -> TitleDetails.load(all, HomeModel.metaSource(all, m.type, m.id), m.type, m.id) } }) { r ->
+            done()
             r.onSuccess { full = it }.onFailure { error = "Couldn't load this title: " + Http.describe(it) }
         }
     }

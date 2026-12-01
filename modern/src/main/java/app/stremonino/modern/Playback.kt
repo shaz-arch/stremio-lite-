@@ -129,6 +129,7 @@ object Playback {
 
     fun playBest(w: Watch, startAt: Long) {
         if (kidsStop(w) { playBest(w, startAt) }) return
+        toPlayer = Perf.start("Play best: press to player")
         val f = fetch.takeIf { videoId == w.videoId && it?.done == true }
         if (f != null) { tried.clear(); next(w, startAt); return }
         begin(w)
@@ -325,7 +326,11 @@ object Playback {
     }
 
     /** Gives the subtitles up to 20s more if they're still coming (as Stremio waits for them), then plays. */
+    /** Play best's timing, finished when the player opens. */
+    private var toPlayer: (() -> Unit)? = null
+
     private fun start(s: Stream, w: Watch, startAtAsked: Long) {
+        toPlayer?.invoke(); toPlayer = null
         // An episode from the start: after its recap and intro, when they're known (You › Playing).
         val opening = if (startAtAsked == 0L && PlaySettings.skipIntros && ':' in w.videoId)
             app.stremiolite.Skips.known(w.videoId)?.let { app.stremiolite.Skips.startAfterOpening(it) } ?: 0L else 0L

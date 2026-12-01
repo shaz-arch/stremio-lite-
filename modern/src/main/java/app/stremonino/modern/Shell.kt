@@ -70,6 +70,21 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
     BackHandler(enabled = open == null && Pages.stack.isEmpty() && tab != Tab.Basket) { tab = Tab.Basket }
     BackHandler(enabled = open == null && Pages.stack.isNotEmpty()) { Pages.back() }
 
+    // Which screen is showing, so dropped frames are counted against it (You › Checks › Timings).
+    val folder = QueueNav.folder
+    androidx.compose.runtime.SideEffect {
+        val p = Pages.stack.lastOrNull()
+        Perf.screen = when {
+            open != null -> "Title page"
+            p != null -> when (p) {
+                is Page.Catalogue -> "Catalogue list"
+                is Page.Folder -> "Index folder"
+                else -> p::class.simpleName.orEmpty().removeSuffix("Page").ifEmpty { "Page" }
+            }
+            tab == Tab.Basket && folder != null -> "Basket › " + folder.title
+            else -> tab.name
+        }
+    }
     val title = open
     if (title != null) {
         // A title on its own, so the remote can't wander onto the rows behind it.
@@ -105,6 +120,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 is MakeListPage -> MakeListScreen(page, tv)
                 is SharedListPage -> SharedListScreen(page, tv) { open = it }
                 is SpeedPage -> SpeedScreen(tv)
+                is TimingsPage -> TimingsScreen(tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { open = it }
                 else -> {}
             }

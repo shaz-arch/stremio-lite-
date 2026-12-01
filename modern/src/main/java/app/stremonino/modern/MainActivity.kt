@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         ModernPlatform.install(this)
+        Perf.watch(this)
         Setup.init(this)
         SearchModel.init(this)
         // Waiting is checked in the background on a phone; a notification opens Ready.

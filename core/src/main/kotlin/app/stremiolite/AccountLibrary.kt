@@ -110,6 +110,7 @@ object AccountLibrary {
     @Synchronized
     private fun readAll() {
         if (parsedAt == version) return
+        val started = System.nanoTime()
         val next = HashMap<String, Parsed>(records.size * 2)
         val list = ArrayList<LibraryItems.Info>(records.size)
         for ((id, raw) in records) {
@@ -123,6 +124,7 @@ object AccountLibrary {
             p.info?.let { list += it }
         }
         parsed = next; infoList = list; parsedAt = version
+        Timings.record("· Library read (${records.size} records)", (System.nanoTime() - started) / 1_000_000)
     }
 
     // ---- changing ----------------------------------------------------------------------------

@@ -155,6 +155,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             }
         }
         line("Setup check", "rows, streams, keys ›", tv) { Pages.open(SetupPage.Check) }
+        line("Timings", "speed and smoothness on this device ›", tv) { Pages.open(TimingsPage) }
 
         head("About")
         val up = Updates.available
@@ -359,3 +360,30 @@ fun StreamBanner(tv: Boolean) {
         Text("Streams " + line, fontFamily = Mono, fontSize = 12.sp, color = Ink.green)
     }
 }
+
+/** You › Checks › Timings. */
+object TimingsPage : Page() {
+    var version by androidx.compose.runtime.mutableIntStateOf(0)
+}
+
+@Composable
+fun TimingsScreen(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = TimingsPage.version
+    // Kept up to date while it's open.
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2_000); TimingsPage.version++ } }
+    YouList(tv, TimingsPage.list) {
+        item { Button("Back") { Pages.back() } }
+        item { Heading("Timings", tv) }
+        note("How long things take on this device, and how smoothly each screen draws. Kept in memory only (cleared when the app closes), never sent anywhere.")
+        head("Smoothness")
+        val frames = Perf.lines()
+        if (frames.isEmpty()) note("Nothing drawn yet.") else frames.forEach { (k, s) -> info(k, s, tv) }
+        note("A dropped frame took longer than the screen's refresh (a stutter); a hitch is over 100 ms (a visible pause).")
+        head("Timings")
+        val t = Timings.lines()
+        if (t.isEmpty()) note("Nothing timed yet.") else t.forEach { (k, s) -> info(k, s, tv) }
+        item { Button("Clear and start again") { Perf.clear(); TimingsPage.version++ } }
+    }
+}
+
+private fun LazyListScope.info(k: String, s: String, tv: Boolean) = item { ListLine(k, s, tv) {} }
