@@ -36,16 +36,65 @@ object AlertsModel {
 
     fun alerts(): List<Alerts.Alert> = Alerts.read(AccountLibrary.raw(Alerts.ID)).alerts
 
-    fun newCount() = seen().let { s -> alerts().count { it.at > s } }
+    /**
+     * "Act on": a stream turning up (Ready), a title checked in Check out or added from your
+     * watchlist, something that stopped playing, and anything about a title you've pinned. The rest
+     * (dates set or moved, moves between lists) is for info.
+     */
+    fun act(a: Alerts.Alert, pins: Set<String> = pins()): Boolean =
+        a.kind == "watchlist" || a.id.substringBefore(':') in pins ||
+            (a.kind == "where" && a.text.endsWith("to Ready")) ||
+            (a.kind == "status" && (a.text.startsWith("a stream turned up") || a.text.startsWith("no longer plays") || a.text.startsWith("checked:")))
+
+    private fun pins() = app.stremiolite.Pinned.ids(AccountLibrary.raw(app.stremiolite.Pinned.ID))
+
+    /**
+     * Act-on alerts that still need you: kept at the top until you've dealt with the title (it left
+     * Ready or Check out), or, for the rest, until you've seen them.
+     */
+    fun pending(): List<Alerts.Alert> {
+        val pins = pins()
+        val q = MyQueue.lists().folders
+        val ready = q[Queue.Folder.READY].orEmpty().map { it.titleId }.toSet() + q[Queue.Folder.NEXT].orEmpty().map { it.titleId }
+        val basket = q[Queue.Folder.BASKET].orEmpty().map { it.titleId }.toSet()
+        val s = seen()
+        return alerts().filter { act(it, pins) }.filter { a ->
+            val id = a.id.substringBefore(':')
+            when {
+                a.kind == "watchlist" || a.text.startsWith("checked:") -> id in basket
+                a.text.startsWith("a stream turned up") -> id in ready || id in basket
+                a.kind == "where" -> id in q[Queue.Folder.READY].orEmpty().map { it.titleId }
+                else -> a.at > s
+            }
+        }.distinctBy { it.id.substringBefore(':') + "|" + it.kind }
+    }
+
+    fun actCount() = pending().size
+
+    /** The Basket tab's count: act-on alerts you haven't seen yet (info alerts don't count). */
+    fun newCount() = seen().let { s -> val pins = pins(); alerts().count { it.at > s && act(it, pins) } }
+
+    fun infoNew() = seen().let { s -> val pins = pins(); alerts().count { it.at > s && !act(it, pins) } }
 
     fun items(): List<Queue.Item> = alerts().map { Queue.Item(it.key, it.type, it.name, "", it.text, it.id.substringBefore(':')) }
 
     /** The feed by day ("Today", "Yesterday", "Mon 30 Nov"), newest first; new ones marked. */
     fun groups(): List<Pair<String, List<Queue.Item>>> {
         val s = seen()
-        return alerts().groupBy { Alerts.dayName(it.at) }.map { (day, l) ->
+        val top = pending()
+        val keys = top.map { it.key }.toSet()
+        val head = if (top.isEmpty()) emptyList() else listOf("To act on" to top.map { a ->
+            Queue.Item(a.key, a.type, a.name, "", (if (a.at > s) "● " else "") + a.text + " · " + Alerts.dayName(a.at).lowercase(), a.id.substringBefore(':'))
+        })
+        return head + alerts().filter { it.key !in keys }.groupBy { Alerts.dayName(it.at) }.map { (day, l) ->
             day to l.map { a -> Queue.Item(a.key, a.type, a.name, "", (if (a.at > s) "● " else "") + a.text, a.id.substringBefore(':')) }
         }
+    }
+
+    /** One alert for something that happened (a title added from your watchlist, say). */
+    fun add(kind: String, id: String, type: String, name: String, text: String) {
+        val raw = AccountLibrary.raw(Alerts.ID)
+        AccountLibrary.put(Account.authKey, Alerts.record(raw, Alerts.add(raw, Alerts.Alert("$kind|$id", System.currentTimeMillis(), kind, id, type, name, text))))
     }
 
     fun clear() = AccountLibrary.put(Account.authKey, Alerts.record(AccountLibrary.raw(Alerts.ID), Alerts.cleared(AccountLibrary.raw(Alerts.ID))))

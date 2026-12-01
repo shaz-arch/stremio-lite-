@@ -60,6 +60,9 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ShoppingBasket
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.Movie
 import app.stremiolite.AccountLibrary
 import app.stremiolite.Basket
 import app.stremiolite.Following
@@ -118,6 +121,41 @@ object MyQueue {
         // Into Next watch: it's decided, so it leaves the basket (and Check Out).
         if (adding) outOfBasket(id)
     }
+
+    fun isPinned(id: String) = id in app.stremiolite.Pinned.ids(AccountLibrary.raw(app.stremiolite.Pinned.ID))
+
+    fun togglePin(id: String, type: String, name: String, year: String): Boolean {
+        val raw = AccountLibrary.raw(app.stremiolite.Pinned.ID)
+        val on = !isPinned(id)
+        put(if (on) app.stremiolite.Pinned.with(raw, NextWatch.Entry(id, type, name.replace(Regex("""\s*\(\d{4}[^)]*\)$"""), ""), year)) else app.stremiolite.Pinned.without(raw, id))
+        return on
+    }
+
+    /** What Continue watching's Play would play: a film, or the episode you're up to. */
+    fun continueKey(i: Queue.Item): String? =
+        if (i.type == "movie") i.id else Library.info(i.id)?.videoId?.takeIf { ':' in it }
+
+    /**
+     * Continue watching checked in the background (a few at a time, each kept 6 hours): whether
+     * what you'd play next has a stream that really opens, so you know before you sit down.
+     */
+    fun checkContinue() {
+        if (continueChecking || Account.authKey == null) return
+        val todo = Library.continuing().map { Queue.Item(it.id, it.type, it.name, "", "", it.id) }
+            .mapNotNull { i -> continueKey(i)?.let { k -> i to k } }.filter { NextStatus.of(it.second) == null }.take(12)
+        if (todo.isEmpty()) return
+        continueChecking = true
+        fun step(n: Int) {
+            if (n >= todo.size) { continueChecking = false; return }
+            val (i, k) = todo[n]
+            ModernPlatform.async({ NextStatus.checkPlay(HomeModel.addonsNow(), if (i.type == "movie") "movie" else "series", k) }) {
+                QueueNav.checked++
+                step(n + 1)
+            }
+        }
+        step(0)
+    }
+    private var continueChecking = false
 
     fun removeWaiting(id: String) = put(Queue.withoutWaiting(AccountLibrary.raw(WaitingList.ID), id))
 
@@ -261,6 +299,8 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     WAITING("Waiting", Icons.Outlined.Schedule, Queue.Folder.WAITING),
     /** What you've added to the basket: each checked in the background, then you choose where it goes. */
     CHECKOUT("Check out", Icons.Outlined.ShoppingBasket),
+    /** Your priority list: the titles you're keeping the closest eye on (each stays in its own place too). */
+    PINNED("Pinned", Icons.Outlined.PushPin),
     /** Everything on its way, together: Continue, Next watch, Ready, Waiting and Check out, in sections. */
     ALL("All", Icons.Outlined.Inventory2),
     CALENDAR("Calendar", Icons.Outlined.CalendarMonth),
@@ -280,6 +320,13 @@ object QueueNav {
     var note by mutableStateOf("")
     /** Goes up as Next watch's titles are checked, so the list redraws with their status. */
     var checked by mutableStateOf(0)
+    /** Continue watching's Films / Shows switch (null: both), kept between visits. */
+    var continueKind by mutableStateOf(runCatching { HomeModel.dir?.let { java.io.File(it, "continue-kind").readText().trim() } }.getOrNull()?.ifEmpty { null })
+        private set
+    fun pickKind(k: String?) {
+        continueKind = k
+        ModernPlatform.async({ HomeModel.dir?.let { java.io.File(it, "continue-kind").writeText(k.orEmpty()) } }) {}
+    }
 }
 
 /**
@@ -306,8 +353,17 @@ private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
     val m = contentsOf(q) + (WFolder.WAITING to (g.stream + g.better + g.episodes + g.seasons).distinctBy { it.id })
     lastAll = m
     ReleaseInfo.want(m.values.flatten())
+    // Pinned: each with where it is now ("Waiting · no stream yet").
+    val pinned = app.stremiolite.Pinned.parse(AccountLibrary.raw(app.stremiolite.Pinned.ID)).map { e ->
+        val at = ALL_PARTS.firstNotNullOfOrNull { f -> m[f].orEmpty().firstOrNull { it.titleId == e.id || it.id == e.id }?.let { f to it } }
+        val where = at?.let { (f, i) -> f.title + if (i.line.isNotEmpty()) " · " + i.line else "" }
+            ?: if (Library.info(e.id)?.filmWatched == true) "Watched" else "not in your basket's lists"
+        Queue.Item(e.id, e.type, e.name, e.year, where, e.id)
+    }
+    // The Calendar's titles (one poster each) for its drawer.
+    val cal = CalendarModel.groups().flatMap { it.second }.distinctBy { it.titleId }
     return m + (WFolder.ALL to ALL_PARTS.flatMap { m[it].orEmpty() }.distinctBy { it.titleId.ifEmpty { it.id } }) +
-        (WFolder.ALERTS to AlertsModel.items())
+        (WFolder.ALERTS to AlertsModel.items()) + (WFolder.PINNED to pinned) + (WFolder.CALENDAR to cal)
 }
 
 private fun contentsOf(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
@@ -322,6 +378,16 @@ private fun contentsOf(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
             f == WFolder.CHECKOUT -> q.folders[Queue.Folder.BASKET].orEmpty().map {
                 val subs = CheckOut.subs(it.id, app.stremiolite.Languages.all.getOrElse(Shared.int("subLang", 1)) { app.stremiolite.Languages.all[1] })
                 Queue.Item(it.id, it.type, it.name, it.year, if (NextStatus.of(it.id) == null) "checking streams…" else CheckOut.line(it.id) + (if (subs.isNotEmpty()) " · $subs" else ""), it.titleId)
+            }
+            // Continue watching, with whether what you'd play next plays (checked in the background).
+            f == WFolder.CONTINUE -> q.folders[Queue.Folder.CONTINUE].orEmpty().map { i ->
+                val s = MyQueue.continueKey(i)?.let { NextStatus.of(it) }
+                val st = when {
+                    s == null -> "checking…"
+                    s.group == NextStatus.Group.READY -> "✓ plays" + (s.best.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
+                    else -> s.detail
+                }
+                Queue.Item(i.id, i.type, i.name, i.year, listOf(i.line, st).filter { it.isNotEmpty() }.joinToString(" · "), i.titleId)
             }
             f.queue != null -> q.folders[f.queue].orEmpty()
             f == WFolder.WATCHED -> infos.filter { it.filmWatched || (it.type == "series" && (it.timesWatched > 0 || it.watchedField.isNotEmpty())) }
@@ -341,7 +407,14 @@ private fun contentsOf(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
 /** The folder's status, as Classic shows it under each Watching line. */
 private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
     WFolder.CALENDAR -> CalendarModel.summary()
-    WFolder.CONTINUE, WFolder.READY -> if (items.isEmpty()) "nothing yet" else "${items.size}"
+    WFolder.PINNED -> if (items.isEmpty()) "pin titles from their page or any list" else "${items.size}"
+    WFolder.CONTINUE -> if (items.isEmpty()) "nothing yet" else {
+        val films = items.count { it.type == "movie" }
+        val plays = items.count { it.line.contains("✓ plays") }
+        listOfNotNull("$films film" + (if (films == 1) "" else "s"), "${items.size - films} show" + (if (items.size - films == 1) "" else "s"),
+            plays.takeIf { it > 0 }?.let { "$it play now" }).joinToString(" · ")
+    }
+    WFolder.READY -> if (items.isEmpty()) "nothing yet" else "${items.size}"
     WFolder.WATCHED -> if (items.isEmpty()) "" else "${items.size}"
     WFolder.WAITING -> WaitingModel.groups(MyQueue.lists()).let { g ->
         val shows = g.seasons.size + g.episodes.size
@@ -354,7 +427,9 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
         listOfNotNull(ok.takeIf { it > 0 }?.let { "$it play now" }, (items.size - checking - ok).takeIf { it > 0 }?.let { "$it to wait for" },
             checking.takeIf { it > 0 }?.let { "$it checking" }).joinToString(" · ")
     }
-    WFolder.ALERTS -> AlertsModel.newCount().let { n -> if (n > 0) "$n new" else if (items.isEmpty()) "nothing yet" else "nothing new" }
+    WFolder.ALERTS -> listOfNotNull(AlertsModel.actCount().takeIf { it > 0 }?.let { "$it to act on" },
+        AlertsModel.infoNew().takeIf { it > 0 }?.let { "$it for info" }).joinToString(" · ")
+        .ifEmpty { if (items.isEmpty()) "nothing yet" else "nothing new" }
     WFolder.ALL -> if (items.isEmpty()) "nothing on its way" else "${items.size} titles · " + ALL_PARTS.mapNotNull { p ->
         lastAll[p].orEmpty().size.takeIf { it > 0 }?.let { "$it ${p.title.lowercase()}" } }.joinToString(" · ")
     WFolder.NEXT -> if (items.isEmpty()) "empty" else {
@@ -393,7 +468,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val picks = ForYouModel.result
     LaunchedEffect(version) { ForYouModel.refresh() }
     // The basket's titles are checked (to Check Out) and Next watch's films too, while Watching is open.
-    LaunchedEffect(version) { MyQueue.checkQueue { true } }
+    LaunchedEffect(version) { MyQueue.checkQueue { true }; MyQueue.checkContinue(); WatchlistSync.check() }
     val wv = WaitingModel.version
     val rv = ReleaseInfo.version
     LaunchedEffect(Unit) { WaitingModel.load() }
@@ -402,7 +477,9 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     LaunchedEffect(Unit) {
         while (true) { Library.pull(force = true); kotlinx.coroutines.delay(60_000) }
     }
-    val all = remember(version, checked, picks, wv, rv) { contents(q) }
+    val cv = CalendarModel.version
+    LaunchedEffect(Unit) { CalendarModel.summary() }
+    val all = remember(version, checked, picks, wv, rv, cv) { contents(q) }
     // What changed since last time goes to Alerts (moves, checks, dates).
     LaunchedEffect(all) { AlertsModel.observe(all) }
     val open = QueueNav.folder
@@ -443,7 +520,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
 private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
-    val lit = f == WFolder.READY && items.isNotEmpty()
+    val lit = (f == WFolder.READY && items.isNotEmpty()) || (f == WFolder.ALERTS && AlertsModel.actCount() > 0)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(if (lit) Color(0xFF2A1F0C) else Ink.raised)
             .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (lit) Ink.amber else Ink.line, shape)
@@ -507,6 +584,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
         WFolder.ALERTS -> AlertsModel.groups()
         WFolder.ALL -> ALL_PARTS.map { it.title to lastAll[it].orEmpty() }.filter { it.second.isNotEmpty() }
         WFolder.CALENDAR -> CalendarModel.groups()
+        WFolder.CONTINUE -> listOf("" to items.filter { i -> when (QueueNav.continueKind) { "movie" -> i.type == "movie"; "series" -> i.type != "movie"; else -> true } })
         WFolder.WATCHED -> listOf("" to items.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) })
         WFolder.WAITING -> waitGroups!!.let { g ->
             listOf(
@@ -529,6 +607,12 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     Heading(f.title, tv)
                     Spacer(Modifier.weight(1f))
                     if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
+                }
+                if (f == WFolder.CONTINUE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val k = QueueNav.continueKind
+                    Button("Both", primary = k == null) { QueueNav.pickKind(null) }
+                    Button("Films · ${items.count { it.type == "movie" }}", primary = k == "movie", icon = Icons.Outlined.Movie) { QueueNav.pickKind("movie") }
+                    Button("Shows · ${items.count { it.type != "movie" }}", primary = k == "series", icon = Icons.Outlined.Tv) { QueueNav.pickKind("series") }
                 }
                 if (f != WFolder.CALENDAR && f != WFolder.ALERTS) Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
                 if (f == WFolder.WAITING) {
@@ -570,7 +654,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             }
             items(list, key = { heading + "/" + it.id }) { i ->
             // Straight to its page: everything you can do with it is there.
-            ListRow(markFor(f, marks, i), i, tv) {
+            ListRow(markFor(f, marks, i), i, tv, pin = if (f == WFolder.ALERTS) null else i.titleId.ifEmpty { i.id }) {
                 onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)))
             }
             // Check Out: what it can be, from what was found.
@@ -590,6 +674,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             WFolder.READY -> "Clear Ready"
             WFolder.CHECKOUT -> "Empty the basket"
             WFolder.ALERTS -> "Clear alerts"
+            WFolder.PINNED -> "Unpin all"
             WFolder.WAITING -> "Stop waiting for all films"
             else -> null
         }
@@ -616,6 +701,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                         WFolder.READY -> items.forEach { MyQueue.removeWaiting(it.id) }
                         WFolder.CHECKOUT -> MyQueue.takeOut(items.map { it.id })
                         WFolder.ALERTS -> AlertsModel.clear()
+                        WFolder.PINNED -> AccountLibrary.put(Account.authKey, app.stremiolite.NextWatch.record(AccountLibrary.raw(app.stremiolite.Pinned.ID), emptyList(), app.stremiolite.Pinned.ID))
                         WFolder.WAITING -> WaitingModel.stopFilms(waitGroups!!)
                         else -> {}
                     }
@@ -630,6 +716,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                         WFolder.NEXT -> "Takes all ${items.size} off Next watch, on every device."
                         WFolder.READY -> "Dismisses all ${items.size} from Ready, on every device."
                         WFolder.CHECKOUT -> "Takes all ${items.size} out of the basket, on every device."
+                        WFolder.PINNED -> "Unpins all ${items.size}, on every device. They stay where they are."
                         WFolder.ALERTS -> "Clears all ${items.size} alerts, on every device."
                         WFolder.WAITING -> "Stops waiting for all $clearCount films, on every device."
                         else -> "Takes all ${items.size} out, on every device. Whatever you chose for them (Next watch, Waiting) stays."
@@ -641,7 +728,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
 }
 
 @Composable
-private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, click: () -> Unit) {
+private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = null, click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Row(
@@ -661,8 +748,32 @@ private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, click: () -> Unit)
             }
             if (i.line.isNotEmpty()) Text(i.line, fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Text("►", fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
+        // Film or show, on the right (out of the way of the status).
+        when (i.type) {
+            "movie" -> Glyph(Icons.Outlined.Movie, Ink.dim, 18.dp)
+            "series" -> Glyph(Icons.Outlined.Tv, Ink.dim, 18.dp)
+        }
+        if (pin != null) PinButton(pin, i)
+        else Text("►", fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
     }
+}
+
+/** Pin or unpin a title from any Basket list (amber when pinned). */
+@Composable
+private fun PinButton(id: String, i: Queue.Item) {
+    @Suppress("UNUSED_VARIABLE") val v = Library.version
+    val on = MyQueue.isPinned(id)
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier.size(34.dp).clip(RoundedCornerShape(8.dp))
+            .border(if (focused) 2.dp else 0.dp, if (focused) Ink.text else Color.Transparent, RoundedCornerShape(8.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable {
+                val now = MyQueue.togglePin(id, i.type, i.name, i.year)
+                QueueNav.note = if (now) "${i.name}: pinned" else "${i.name}: unpinned"
+            },
+        contentAlignment = Alignment.Center,
+    ) { Glyph(Icons.Outlined.PushPin, if (on) Ink.amber else Ink.line, 18.dp) }
 }
 
 

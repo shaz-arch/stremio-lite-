@@ -1,5 +1,7 @@
 package app.stremonino.modern
 
+import androidx.compose.material.icons.outlined.PushPin
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -497,6 +499,11 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
         }
         Tile("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, next, Modifier.weight(1f)) {
             MyQueue.toggleNext(id, type, name, year); note = if (next) "Removed from Next watch" else "Added to Next watch"
+        }
+        // Pinned: your priority list in Basket (it stays wherever else it is too).
+        val pinned = MyQueue.isPinned(id)
+        Tile("Pinned", androidx.compose.material.icons.Icons.Outlined.PushPin, pinned, Modifier.weight(1f)) {
+            MyQueue.togglePin(id, type, name, year); note = if (pinned) "Unpinned" else "Pinned: in Basket › Pinned, and its alerts are ones to act on"
         }
     }
     if (type == "series") {

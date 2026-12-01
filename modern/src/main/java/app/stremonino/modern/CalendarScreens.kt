@@ -87,7 +87,11 @@ object CalendarModel {
     fun summary(): String {
         install()
         if (!started) { FollowedShows.warm { version++ } }
-        return FollowedShows.weekCount()?.let { if (it == 0) "nothing this week" else "$it this week" } ?: "next 30 days"
+        val week = FollowedShows.weekCount() ?: return "next 30 days"
+        val month = FollowedShows.shows().sumOf { Releases.upcoming(it).size } + FollowedShows.filmEvents().orEmpty().size
+        val recent = FollowedShows.shows().sumOf { Releases.recent(it, Releases.day(RECENT)).size }
+        return listOfNotNull("$month in the next 30 days", week.takeIf { it > 0 }?.let { "$it this week" }, recent.takeIf { it > 0 }?.let { "$it just out" })
+            .joinToString(" · ")
     }
 
     fun status(): String {
@@ -102,13 +106,17 @@ object CalendarModel {
         }
     }
 
-    /** Episodes and films together, by day; each opens its show's or film's page. */
+    /** How many days back "just out" goes (episodes that came out while you were away). */
+    private const val RECENT = 3
+
+    /** Episodes and films together, by day (the last few days first, marked "just out"); each opens its page. */
     fun groups(): List<Pair<String, List<Queue.Item>>> {
         val films = FollowedShows.filmEvents().orEmpty()
-        val eps = FollowedShows.shows().flatMap { sh -> Releases.upcoming(sh).map { sh to it } }
+        val today = Releases.day()
+        val eps = FollowedShows.shows().flatMap { sh -> (Releases.recent(sh, Releases.day(RECENT)) + Releases.upcoming(sh)).distinctBy { it.id }.map { sh to it } }
         val days = (eps.map { it.second.released } + films.map { it.day }).distinct().sorted()
         return days.map { day ->
-            Releases.dayName(day) to (
+            (if (day < today) "Just out · " + Releases.dayName(day) else Releases.dayName(day)) to (
                 eps.filter { it.second.released == day }
                     .sortedWith(compareBy<Pair<Full, app.stremiolite.Video>> { it.first.name }.thenBy { it.second.season }.thenBy { it.second.episode })
                     .map { (sh, ep) ->

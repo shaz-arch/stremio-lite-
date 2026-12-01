@@ -94,6 +94,9 @@ object HomeModel {
                 Look.refresh()
                 // This connection's speed, re-measured every few hours (Play best keeps to it).
                 Speed.maybe()
+                // Continue watching checked for streams, and new watchlist titles into the basket.
+                MyQueue.checkContinue()
+                WatchlistSync.check()
                 done()
             }.onFailure { e ->
                 status = "Couldn't load your add-ons: " + Http.describe(e)

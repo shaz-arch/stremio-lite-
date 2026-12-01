@@ -8,6 +8,14 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(330, listOf(
+            "Modern: Alerts split into To act on (a stream turned up, checked in Check out, added from your watchlist, stopped playing, anything pinned) at the top until dealt with, and the rest for info. Only the ones to act on count on the Basket tab.",
+            "Modern: Continue watching is checked in the background (✓ plays or no stream right now) and has a Films / Shows switch.",
+            "Modern: Pinned, your priority list above All. Pin from a title's page or the pin on any Basket list line.",
+            "Modern: a film or TV icon on the right of every Basket list line.",
+            "Modern: the Calendar drawer shows posters and covers the next 30 days plus episodes just out.",
+            "Modern: new titles on your watchlist row go into the basket by themselves, checked and waiting in Check out.",
+        )),
         Note(329, listOf(
             "Modern: a new profile's sign-in has Back to your other profiles, even after closing the app; signing in to an account already on the device goes to that profile instead of a second copy.",
             "Modern: You › Share Stremonino, as Classic's: Modern, Classic and Linux links to share (or QR codes on a TV) with both Downloader codes. Classic's share page lists Modern too.",

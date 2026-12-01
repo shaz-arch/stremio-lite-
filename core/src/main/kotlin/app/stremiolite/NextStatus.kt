@@ -63,6 +63,17 @@ object NextStatus {
         return s
     }
 
+    /**
+     * Whether [id] (a film, or the episode you're up to) plays right now: for Continue watching,
+     * checked in the background so you know before you press Play. Remembered like [check].
+     */
+    fun checkPlay(addons: List<Addon>, type: String, id: String, now: Long = System.currentTimeMillis()): Status {
+        val p = playable(addons, type, id)
+        val s = if (p.n > 0) Status(Group.READY, "plays", streams = p.n, best = p.best) else Status(Group.WAITING, "no stream right now")
+        known[id] = s to now
+        return s
+    }
+
     /** The languages of [id]'s subtitles from your subtitle add-ons (asked one after another; [] if none). */
     fun subtitleLangs(addons: List<Addon>, type: String, id: String): List<String> =
         addons.filter { it.supports("subtitles", type, id) }.flatMap { a ->
