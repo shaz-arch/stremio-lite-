@@ -152,6 +152,12 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         )
     }
     val targetWatch = watchFor(target?.video)
+    // Streams and subtitles start coming as soon as the page opens (as Classic), so Check streams
+    // and the Subtitles choice have answers by the time you look.
+    LaunchedEffect(targetWatch?.videoId) {
+        val w = targetWatch ?: return@LaunchedEffect
+        if (Playback.videoId != w.videoId && !Playback.playing() && Autoplay.next == null) Playback.look(w)
+    }
 
     BackHandler(enabled = panel) { panel = false }
     val play = remember { FocusRequester() }

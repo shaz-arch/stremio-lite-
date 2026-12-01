@@ -8,6 +8,11 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(317, listOf(
+            "Check streams tests that Play best's pick really opens, as Play best does: 'none opens… Wait for a stream' when they're placeholder clips.",
+            "Basket fetches the latest from your account whenever it's open (and every minute), so titles played on another device move straight away.",
+            "A title's streams and subtitles start coming as soon as its page opens, so the Subtitles choice is ready sooner.",
+        )),
         Note(316, listOf(
             "Modern: Autoplay — when an episode ends (or reaches its credits) the next starts after 10 seconds; Play now, Stop or Back.",
             "Modern: Subtitles on a title's page — your usual, another language or add-on found, the file's own, or off; remembered for the film or whole show.",
