@@ -98,7 +98,7 @@ object SharedModel {
 }
 
 class SharedListsPage : Page()
-class SharedListPage(val list: String) : Page() {
+class SharedListPage(val listId: String) : Page() {
     var confirm by mutableStateOf("")
 }
 
@@ -187,10 +187,10 @@ fun SharedListsScreen(p: SharedListsPage, tv: Boolean) {
 fun SharedListScreen(p: SharedListPage, tv: Boolean, onOpen: (Meta) -> Unit) {
     @Suppress("UNUSED_VARIABLE") val v = SharedModel.version
     val ctx = LocalContext.current
-    val m = SharedModel.of(p.list)
-    val view = SharedModel.views[p.list]
+    val m = SharedModel.of(p.listId)
+    val view = SharedModel.views[p.listId]
     var note by remember { mutableStateOf("") }
-    LaunchedEffect(p.list) { m?.let { SharedModel.run(it, { x -> SharedLists.load(x) }) { e -> if (e != null) note = e } } }
+    LaunchedEffect(p.listId) { m?.let { SharedModel.run(it, { x -> SharedLists.load(x) }) { e -> if (e != null) note = e } } }
     fun act(work: (SharedLists.Membership) -> SharedLists.View, said: String) {
         val mm = m ?: return
         note = "…"
