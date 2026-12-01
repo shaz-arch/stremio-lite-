@@ -25,6 +25,9 @@ object Library {
     private val main = Handler(Looper.getMainLooper())
     private val save = Runnable { write() }
 
+    /** For the background check: the saved copy, read once (the app may not be open). */
+    fun initOnce(c: Context) { if (!::file.isInitialized) init(c) }
+
     fun init(c: Context) {
         file = File(Profiles.dir(c), "library.json")
         runCatching {

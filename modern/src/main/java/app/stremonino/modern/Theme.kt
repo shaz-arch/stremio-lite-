@@ -30,6 +30,7 @@ object Ink {
     val line get() = if (light) Color(0xFFD9CCB6) else Color(0xFF2E261A)
     val text get() = if (light) Color(0xFF221B11) else Color(0xFFF4EBDD)
     val dim get() = if (light) Color(0xFF6B5E4A) else Color(0xFFB3A58E)
+    val green get() = if (light) Color(0xFF2E7D32) else Color(0xFF7BC67E)
     val amber get() = if (light) Color(0xFF9A6410) else Color(0xFFF2B53F)
     val onAmber get() = if (light) Color(0xFFFFFFFF) else Color(0xFF1A1206)
 }

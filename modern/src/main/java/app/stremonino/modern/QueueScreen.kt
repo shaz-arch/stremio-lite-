@@ -269,6 +269,20 @@ object MyQueue {
     var checkNote by mutableStateOf("")
         private set
 
+    /** Waiting checked on opening the app when the last check (here or in the background) is over 6 hours old. */
+    fun checkWaitingIfDue() {
+        val f = HomeModel.dir?.let { java.io.File(it, "waiting-checked") } ?: return
+        val last = runCatching { f.readText().trim().toLong() }.getOrDefault(0L)
+        if (System.currentTimeMillis() - last < 6 * 3_600_000L) return
+        if (WaitingList.parse(AccountLibrary.raw(WaitingList.ID)).none { it.ready == 0L }) return
+        checkNow()
+    }
+
+    fun noteWaitingChecked() {
+        val t = System.currentTimeMillis()
+        ModernPlatform.async({ HomeModel.dir?.let { java.io.File(it, "waiting-checked").writeText(t.toString()) } }) {}
+    }
+
     /** Checks everything waiting now (Classic also checks in the background every few hours). */
     fun checkNow() {
         val key = Account.authKey ?: return
@@ -282,6 +296,7 @@ object MyQueue {
             got to fresh
         }) { r ->
             checking = false
+            if (r.isSuccess) noteWaitingChecked()
             r.onSuccess { (got, fresh) ->
                 fresh?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.forEach { AccountLibrary.took(it) } }
                 checkNote = if (got.isEmpty()) "Checked: nothing new yet." else "Checked: ${got.size} ready ✓ (see Ready)"

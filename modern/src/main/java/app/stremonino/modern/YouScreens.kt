@@ -3,6 +3,10 @@ package app.stremonino.modern
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -316,11 +320,24 @@ object StreamWatch {
     }
 }
 
-/** The stream problem, at the top of Basket and Browse (nothing when all's well). */
+/** The streams' state at the top of Basket and Browse: a problem, or a quiet "working" line. */
 @Composable
 fun StreamBanner(tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val v = StreamWatch.version
     val b = StreamWatch.banner()
-    if (b.isEmpty()) return
-    ListLine("⚠ $b", "Check ›", tv) { Pages.open(HealthPage()) }
+    if (b.isNotEmpty()) { ListLine("⚠ $b", "Check ›", tv) { Pages.open(HealthPage()) }; return }
+    val line = StreamWatch.line()
+    if (!line.startsWith("working")) return
+    var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.foundation.layout.Row(
+        androidx.compose.ui.Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .border(if (focused) 2.dp else 0.dp, if (focused) Ink.text else androidx.compose.ui.graphics.Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { Pages.open(HealthPage()) }.padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("●", fontSize = 10.sp, color = Ink.green)
+        Text("Streams " + line, fontFamily = Mono, fontSize = 12.sp, color = Ink.green)
+    }
 }
