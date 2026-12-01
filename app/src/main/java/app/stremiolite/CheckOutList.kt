@@ -56,7 +56,7 @@ object CheckOutList {
                 val label = Marks.title(Marks.BASKET, e.name) + if (e.year.isNotEmpty()) " (${e.year})" else ""
                 if (NextStatus.of(e.id) == null) Row(label, "checking streams…  ►",
                     opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) })
-                else Row(label, CheckOut.line(e.id) + "  ►", opens = { choose(app, e) })
+                else Row(label, CheckOut.line(e.id) + CheckOut.subs(e.id, Settings.subtitleLanguage(app)).let { if (it.isEmpty()) "" else " · $it" } + "  ►", opens = { choose(app, e) })
             } + listOf(Row("────────────────────"), Row("Empty the basket", "►", opens = {
                 confirmScreen(app, "Take all out?", "Takes all ${list.size} out of the basket, on every device.", "Yes, all ${list.size}") {
                     list.forEach { BasketList.done(app, it.id) }; app.toast("Taken out"); app.back()
@@ -72,6 +72,7 @@ object CheckOutList {
     private fun choose(app: MainActivity, e: NextWatch.Entry): Screen {
         val rows = mutableListOf(
             Row(CheckOut.line(e.id)),
+            *listOfNotNull(CheckOut.subs(e.id, Settings.subtitleLanguage(app)).takeIf { it.isNotEmpty() }?.let { Row(it) }).toTypedArray(),
             Row("Open its page", "►", opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) }),
             Row("────────────────────"),
         )

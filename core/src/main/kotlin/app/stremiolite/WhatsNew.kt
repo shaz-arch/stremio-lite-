@@ -8,6 +8,11 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(315, listOf(
+            "Alerts: what changed in your Basket, newest first by day — titles checked, moves between lists, a stream turning up, release dates set or moved, a show's next episode dated. Shared across your devices.",
+            "Check out: 'Take it out' is now 'Remove', and films that play say whether subtitles in your language were found.",
+            "Waiting: Your order is the order you added them; date sorts use a show's next episode date.",
+        )),
         Note(314, listOf(
             "Modern Basket: All counts every waiting film and followed show; Check out sits under Waiting; Calendar, Watched and Favourites sit a little apart.",
             "Newest / Oldest sort by the real release date. Waiting's films show their release date, and Waiting can be sorted.",
