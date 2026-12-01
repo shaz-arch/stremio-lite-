@@ -90,6 +90,8 @@ object HomeModel {
                 status = if (front.isEmpty()) "No rows on Browse ($why)." else ""
                 // Your streams, checked quietly (every few hours) so a problem shows before you sit down.
                 StreamWatch.check()
+                // This connection's speed, re-measured every few hours (Play best keeps to it).
+                Speed.maybe()
                 done()
             }.onFailure { e ->
                 status = "Couldn't load your add-ons: " + Http.describe(e)

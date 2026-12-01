@@ -1,0 +1,295 @@
+package app.stremonino.modern
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.stremiolite.Addon
+import app.stremiolite.Best
+import app.stremiolite.Health
+import app.stremiolite.Http
+import app.stremiolite.Ratings
+import app.stremiolite.SpeedTest
+import kotlinx.coroutines.delay
+
+/** You › Look: the theme (this device), the clock and ratings (shared with Classic). */
+object Look {
+    private var prefs: SharedPreferences? = null
+    const val SYSTEM = 0
+    const val DARK = 1
+    const val LIGHT = 2
+
+    var mode by mutableIntStateOf(SYSTEM)
+        private set
+    var clockVersion by mutableIntStateOf(0)
+        private set
+
+    fun init(c: Context) {
+        prefs = c.getSharedPreferences("look", Context.MODE_PRIVATE)
+        mode = prefs?.getInt("mode", SYSTEM) ?: SYSTEM
+    }
+
+    fun nextMode() { mode = (mode + 1) % 3; prefs?.edit()?.putInt("mode", mode)?.apply() }
+    fun modeLabel() = when (mode) { DARK -> "Dark"; LIGHT -> "Light"; else -> "Follow system" }
+
+    /** Classic's clock choices, in the same order (the setting is shared with Classic). */
+    val clocks = listOf(
+        "Day/month, 24 h" to "dd/MM HH:mm",
+        "Weekday, day/month, 24 h" to "EEE dd/MM HH:mm",
+        "Time only, 24 h" to "HH:mm",
+        "Day/month, 12 h" to "dd/MM h:mm a",
+        "Off" to "",
+        "Day/month, 24 h, seconds" to "dd/MM HH:mm:ss",
+        "Weekday, day/month, 24 h, seconds" to "EEE dd/MM HH:mm:ss",
+        "Time only, 24 h, seconds" to "HH:mm:ss",
+        "Day/month, 12 h, seconds" to "dd/MM h:mm:ss a",
+    )
+
+    fun clock(): Pair<String, String> = clocks.getOrElse(Shared.int("clock", 0)) { clocks[0] }
+    fun nextClock() { Shared.putInt("clock", (Shared.int("clock", 0) + 1) % clocks.size); Shared.send(); clockVersion++ }
+}
+
+/** The clock (Classic's choice), ticking; nothing when it's off. */
+@Composable
+fun ClockText(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = Look.clockVersion
+    val pattern = Look.clock().second
+    if (pattern.isEmpty()) return
+    val fmt = remember(pattern) { java.text.SimpleDateFormat(pattern, java.util.Locale.UK) }
+    var now by remember { mutableStateOf(fmt.format(java.util.Date())) }
+    LaunchedEffect(pattern) {
+        while (true) { now = fmt.format(java.util.Date()); delay(if ("ss" in pattern) 1_000 else 10_000) }
+    }
+    Text(now, fontFamily = Mono, fontSize = if (tv) 14.sp else 13.sp, color = Ink.dim)
+}
+
+private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
+
+@Composable
+private fun PageList(tv: Boolean, page: Page, title: String, content: LazyListScope.() -> Unit) = LazyColumn(
+    Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+    state = page.list,
+    contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    item { Button("Back") { Pages.back() } }
+    item { Heading(title, tv) }
+    content()
+}
+
+private fun LazyListScope.say(text: String, amber: Boolean = false) = item {
+    Text(text, fontFamily = Body, fontSize = 13.sp, color = if (amber) Ink.amber else Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
+}
+
+private fun LazyListScope.part(text: String) = item {
+    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 12.dp))
+}
+
+// ── Ratings ───────────────────────────────────────────────────────────
+
+/** You › Look › Ratings: which scores, in what order, vote counts, percentages (shared with Classic). */
+object RatingsPage : Page()
+
+@Composable
+fun RatingsScreen(tv: Boolean) {
+    var ver by remember { mutableIntStateOf(0) }
+    @Suppress("UNUSED_VARIABLE") val v = ver
+    val order = Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null })
+    fun name(k: String) = Ratings.SOURCES.firstOrNull { it.first == k }?.second ?: k
+    fun setOrder(o: List<String>) { Shared.putText("ratingsOrder", o.joinToString(",")); Shared.send(); ver++ }
+    fun flip(k: String) { Shared.putFlag(k, !Shared.flag(k)); Shared.send(); ver++ }
+    PageList(tv, RatingsPage, "Ratings") {
+        item { ListLine("Vote counts", if (Shared.flag("ratingsVotes")) "on" else "off", tv) { flip("ratingsVotes") } }
+        item { ListLine("Show as percentages", if (Shared.flag("ratingsPercent")) "on" else "off", tv) { flip("ratingsPercent") } }
+        part("Shown, in this order")
+        itemsIndexed(order, key = { _, k -> "o:$k" }) { i, k ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${i + 1}. ${name(k)}", fontFamily = Body, fontSize = 15.sp, color = Ink.text)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (i > 0) Button("Up") { setOrder(order.toMutableList().also { java.util.Collections.swap(it, i, i - 1) }) }
+                    if (i < order.size - 1) Button("Down") { setOrder(order.toMutableList().also { java.util.Collections.swap(it, i, i + 1) }) }
+                    Button("Hide") { setOrder(order - k) }
+                }
+            }
+        }
+        val hidden = Ratings.SOURCES.map { it.first }.filter { it !in order }
+        if (hidden.isNotEmpty()) {
+            part("Not shown")
+            hidden.forEach { k -> item(key = "h:$k") { ListLine(name(k), "add", tv) { setOrder(order + k) } } }
+        }
+        say("The same scores and order show in Classic. Some need an MDBList key (You › Your keys).")
+    }
+}
+
+// ── Your add-ons ──────────────────────────────────────────────────────
+
+/** You › Your setup › Your add-ons: each one, its version, whether it connects, and what it gives. */
+class AddonsPage : Page() {
+    val checks = mutableStateMapOf<String, String>()
+    var open by mutableStateOf<String?>(null)
+}
+
+@Composable
+fun AddonsScreen(p: AddonsPage, tv: Boolean) {
+    val list = HomeModel.addons
+    LaunchedEffect(list.size) {
+        HomeModel.loadOnce()
+        list.filter { it.transportUrl !in p.checks }.forEach { a ->
+            if (a.isLocal) { p.checks[a.transportUrl] = "built in"; return@forEach }
+            val t = System.currentTimeMillis()
+            ModernPlatform.async({ Http.get(a.transportUrl, timeoutMs = 10_000) }) { r ->
+                val ms = System.currentTimeMillis() - t
+                p.checks[a.transportUrl] = r.fold({ if (ms > 4_000) "slow: $ms ms" else "OK  $ms ms" }, { "FAILED: " + Http.describe(it) })
+            }
+        }
+    }
+    PageList(tv, p, "Your add-ons") {
+        if (list.isEmpty()) { say("Your add-ons are still loading."); return@PageList }
+        val done = list.count { it.transportUrl in p.checks }
+        val failed = list.count { p.checks[it.transportUrl]?.startsWith("FAILED") == true }
+        say(if (done < list.size) "Checking ${list.size} add-ons… $done done"
+            else "${list.size} add-ons: ${list.size - failed} connect" + if (failed > 0) ", $failed FAILED" else "", amber = failed > 0)
+        list.forEach { a ->
+            item(key = "a:" + a.transportUrl) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ListLine(a.name, "v${a.version}  " + (p.checks[a.transportUrl] ?: "checking…"), tv) {
+                        p.open = if (p.open == a.transportUrl) null else a.transportUrl
+                    }
+                    if (p.open == a.transportUrl) Text(about(a), fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.padding(start = 14.dp))
+                }
+            }
+        }
+        say("Add, remove or change add-ons on stremio.com or in Stremio itself; Set up Stremonino adds AIOStreams and AIOMetadata.")
+    }
+}
+
+private fun about(a: Addon): String {
+    val gives = listOfNotNull(
+        a.catalogs.size.takeIf { it > 0 }?.let { "$it rows" },
+        "streams".takeIf { a.resources.contains("stream") },
+        "subtitles".takeIf { a.resources.contains("subtitles") },
+        "details".takeIf { a.resources.contains("meta") },
+    )
+    return "Gives: " + (if (gives.isEmpty()) "nothing Stremonino uses" else gives.joinToString(", ")) +
+        "\nFor: " + a.types.joinToString(", ").ifEmpty { "—" } +
+        "\n" + a.transportUrl.substringBefore("/manifest.json").let { u -> u.substringBefore("://") + "://" + u.substringAfter("://").substringBefore('/') + "/…" }
+}
+
+// ── Stream speed ──────────────────────────────────────────────────────
+
+/** This device's stream speed tests (as Classic's): Play best keeps to what the connection keeps up with. */
+object Speed {
+    private var prefs: SharedPreferences? = null
+    var version by mutableIntStateOf(0)
+        private set
+    private var running = false
+
+    fun init(c: Context) { prefs = c.getSharedPreferences("speed", Context.MODE_PRIVATE); apply() }
+
+    fun history() = SpeedTest.parse(prefs?.getString("tests", null))
+    private fun apply() { Best.linkMbps = SpeedTest.usable(SpeedTest.typical(history())) }
+
+    fun record(mbps: Double) {
+        prefs?.edit()?.putString("tests", SpeedTest.write(SpeedTest.added(history(), SpeedTest.Result(System.currentTimeMillis(), mbps))))?.apply()
+        apply(); version++
+    }
+
+    /** "18 Mbps usually (last 01/12 14:20)". */
+    fun summary(): String {
+        val h = history()
+        val t = SpeedTest.typical(h) ?: return "not measured"
+        val last = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.UK).format(java.util.Date(h.last().at))
+        return "%.0f Mbps usually (last %s)".format(java.util.Locale.UK, t, last)
+    }
+
+    /** A few seconds' test when the last is over 6 hours old; never while something plays. */
+    fun maybe() {
+        if (running || Playback.playing() || !SpeedTest.due(history())) return
+        val addons = HomeModel.addons.takeIf { it.isNotEmpty() } ?: return
+        running = true
+        ModernPlatform.async({ SpeedTest.testUrl(addons)?.let { SpeedTest.measure(it) } }) { r ->
+            running = false
+            r.getOrNull()?.let { record(it) }
+        }
+    }
+}
+
+object SpeedPage : Page()
+
+@Composable
+fun SpeedScreen(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = Speed.version
+    var testing by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<Health.Outcome?>(null) }
+    val fmt = remember { java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.UK) }
+    PageList(tv, SpeedPage, "Stream speed") {
+        val h = Speed.history()
+        val usual = SpeedTest.typical(h)
+        say(if (usual == null) "Not measured yet." else SpeedTest.advice(usual))
+        item {
+            Button(if (testing) "Testing… (a few seconds)" else "Test now", primary = !testing) {
+                if (testing) return@Button
+                val addons = HomeModel.addons.filter { !it.isLocal && it.supports("stream", "movie", Health.TEST_ID) }
+                if (addons.isEmpty()) { result = Health.Outcome(false, "no stream add-on to test with"); return@Button }
+                testing = true; result = null
+                val check = Health.speedCheck(addons, { Http.describe(it) }) { mbps -> ModernPlatform.async({ }) { Speed.record(mbps) } }
+                ModernPlatform.async({ check.run() }) { r -> testing = false; result = r.getOrNull() }
+            }
+        }
+        result?.let { r ->
+            say((if (r.ok) "✓ " else "✗ ") + r.text, amber = !r.ok)
+            if (!r.ok && r.help.isNotEmpty()) say(r.help)
+        }
+        if (h.isNotEmpty()) {
+            part("Recent tests")
+            h.reversed().forEach { t -> item { ListLine(fmt.format(java.util.Date(t.at)), "%.0f Mbps".format(java.util.Locale.UK, t.mbps), tv) {} } }
+        }
+        say("Tested with a stream for ${Health.TEST_NAME} through your stream add-on, so it's the speed your films actually come at. Play best keeps to what this connection keeps up with.")
+    }
+}
+
+// ── A link for another device ─────────────────────────────────────────
+
+/** A link as a QR code to scan with a phone, with the address underneath (for a TV). */
+@Composable
+fun LinkQr(url: String) {
+    val bmp = remember(url) {
+        runCatching {
+            val size = 360
+            val m = com.google.zxing.qrcode.QRCodeWriter().encode(url, com.google.zxing.BarcodeFormat.QR_CODE, size, size,
+                mapOf(com.google.zxing.EncodeHintType.MARGIN to 2))
+            val px = IntArray(size * size) { i -> if (m[i % size, i / size]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+            android.graphics.Bitmap.createBitmap(px, size, size, android.graphics.Bitmap.Config.RGB_565)
+        }.getOrNull()
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        bmp?.let { Image(it.asImageBitmap(), "QR code for $url", Modifier.size(180.dp)) }
+        Text(url, fontFamily = Mono, fontSize = 14.sp, color = Ink.amber)
+        Text("Scan it with your phone, or type the address on your phone or computer.", fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+    }
+}

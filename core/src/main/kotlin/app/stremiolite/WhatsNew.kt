@@ -8,6 +8,11 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(324, listOf(
+            "Modern: Look — Theme (follow system, dark or light), Clock (Classic's choices, beside the headings or under the menu on a TV) and Ratings (which scores, order, votes, percentages).",
+            "Modern: Your keys' Get key opens the key's page (or shows a QR code to scan on a TV).",
+            "Modern: Your add-ons (versions, whether each connects, what each gives) and Stream speed (usual speed, recent tests, Test now).",
+        )),
         Note(322, listOf(
             "Modern: You is tidied into sections like Classic's Settings: Profiles, Playing, Lists, Your setup, Checks and About, each line showing its value.",
             "Modern: subtitle language, watched films in lists and following shows you start can be changed here (shared with Classic).",

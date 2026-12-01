@@ -98,6 +98,12 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         line("Skip intros and recaps", if (PlaySettings.skipIntros) "on" else "off", tv) { PlaySettings.toggleSkipIntros() }
         line("Sleep timer", (if (Sleep.on) Sleep.summary() else "off") + " ›", tv) { Pages.open(SleepPage) }
 
+        head("Look")
+        line("Theme", Look.modeLabel(), tv) { Look.nextMode() }
+        @Suppress("UNUSED_VARIABLE") val cv = Look.clockVersion
+        line("Clock", Look.clock().first, tv) { Look.nextClock() }
+        line("Ratings", "which scores, in what order ›", tv) { Pages.open(RatingsPage) }
+
         head("Lists")
         line("Watched films in lists", if (Shared.flag("hideWatched")) "hidden" else "shown", tv) {
             Shared.putFlag("hideWatched", !Shared.flag("hideWatched")); Shared.send(); ver++
@@ -112,11 +118,14 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         line("Your keys", "TMDB, debrid, MDBList, Gemini, country ›", tv) { Pages.open(SetupPage.Keys) }
         line("Your streams", "AIOStreams ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Streams) }
         line("Your rows", "AIOMetadata ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Rows) }
+        line("Your add-ons", "${HomeModel.addons.size} · versions, connecting ›", tv) { HomeModel.loadOnce(); Pages.open(AddonsPage()) }
         line("Reload my rows and add-ons", "${HomeModel.rows.size} rows ›", tv) { HomeModel.forget(); HomeModel.loadOnce(); StreamWatch.check(force = true) }
 
         head("Checks")
         line("Streams", StreamWatch.line() + " ›", tv) { Pages.open(HealthPage()) }
         line("Is everything working?", "check it all ›", tv) { Pages.open(HealthPage()) }
+        @Suppress("UNUSED_VARIABLE") val spv = Speed.version
+        line("Stream speed", Speed.summary() + " ›", tv) { HomeModel.loadOnce(); Pages.open(SpeedPage) }
         line("Setup check", "rows, streams, keys ›", tv) { Pages.open(SetupPage.Check) }
 
         head("About")

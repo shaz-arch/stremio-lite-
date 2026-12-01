@@ -128,9 +128,11 @@ private fun LazyListScope.line(label: String, detail: String, tv: Boolean, click
 
 /** Asks for text: a key (hidden while typed), a password, or a link. */
 @Composable
-fun AskText(title: String, message: String, initial: String = "", secret: Boolean = false, done: (String?) -> Unit) {
+fun AskText(title: String, message: String, initial: String = "", secret: Boolean = false, link: String = "", tv: Boolean = false, done: (String?) -> Unit) {
     var text by remember { mutableStateOf(initial) }
     var show by remember { mutableStateOf(!secret) }
+    var qr by remember { mutableStateOf(tv) }
+    val ctx = LocalContext.current
     AlertDialog(
         onDismissRequest = { done(null) },
         containerColor = Ink.raised,
@@ -138,6 +140,14 @@ fun AskText(title: String, message: String, initial: String = "", secret: Boolea
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (message.isNotEmpty()) Text(message, color = Ink.dim, fontSize = 14.sp)
+                // Get key: the page in the browser on a phone; on a TV (or if no browser opens) a QR code to scan.
+                if (link.isNotEmpty()) {
+                    if (!tv) Button("Get key ›") {
+                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
+                            .onFailure { qr = true }
+                    }
+                    if (qr) LinkQr(link) else if (!tv) Button("Show a QR code instead") { qr = true }
+                }
                 OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true,
                     visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
@@ -301,7 +311,7 @@ private fun Keys(tv: Boolean) {
         }
     }
     asking?.let { a ->
-        AskText(a.title, a.about + "\nGet it: " + a.page + if (a.current.isNotBlank()) "\nLeave it empty to remove it." else "", a.current, secret = true) { v ->
+        AskText(a.title, a.about + if (a.current.isNotBlank()) "\nLeave it empty to remove it." else "", a.current, secret = true, link = a.page, tv = tv) { v ->
             asking = null
             if (v != null) a.save(v)
         }
