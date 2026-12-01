@@ -13,7 +13,7 @@ package app.stremiolite
  * for a stream, and comes back to Ready by itself once one turns up.
  */
 object CheckOut {
-    enum class Choice(val label: String) { NEXT("Next watch"), WAIT_STREAM("Wait for a stream"), WAIT_BETTER("Wait for a better version"), REMOVE("Take it out") }
+    enum class Choice(val label: String) { NEXT("Next watch"), WAIT_STREAM("Wait for a stream"), WAIT_BETTER("Wait for a better version"), REMOVE("Remove") }
 
     /** The basket split: (checked → Check Out, still to check → Basket). */
     fun split(basket: List<NextWatch.Entry>): Pair<List<NextWatch.Entry>, List<NextWatch.Entry>> =
@@ -25,6 +25,19 @@ object CheckOut {
         return when (s.group) {
             NextStatus.Group.READY -> s.found.ifEmpty { s.detail }
             else -> s.detail
+        }
+    }
+
+    /** Check out's subtitle note for a title that plays: "English subtitles ✓ (4)", "no English subtitles (6 in others)". */
+    fun subs(id: String, lang: Language): String {
+        val s = NextStatus.of(id)?.takeIf { it.group == NextStatus.Group.READY } ?: return ""
+        val langs = s.subLangs ?: return ""
+        if (lang.codes.isEmpty()) return ""
+        val mine = langs.count { Languages.matches(Sub("", it, ""), lang) }
+        return when {
+            mine > 0 -> "${lang.name} subtitles ✓ ($mine)"
+            langs.isEmpty() -> "no subtitles found"
+            else -> "no ${lang.name} subtitles (${langs.size} in others)"
         }
     }
 

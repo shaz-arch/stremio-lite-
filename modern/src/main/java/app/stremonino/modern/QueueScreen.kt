@@ -77,6 +77,7 @@ import androidx.compose.material.icons.outlined.Checklist
 import app.stremiolite.CheckOut
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Refresh
 import app.stremiolite.WatchState
 import app.stremiolite.NextWatch
@@ -252,14 +253,16 @@ object MyQueue {
 
 /** Watching's folders, in Classic's order. [queue]: the queue folder it shows (each title in one of those only). */
 enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Folder? = null, val later: String = "") {
-    /** Everything on its way, together: Continue, Next watch, Ready, Waiting and Check out, in sections. */
-    ALL("All", Icons.Outlined.Inventory2),
+    /** What changed (moves, checks, dates), newest first: the shared Alerts feed. */
+    ALERTS("Alerts", Icons.Outlined.NotificationsActive),
     CONTINUE("Continue watching", Icons.Outlined.History, Queue.Folder.CONTINUE),
     NEXT("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, Queue.Folder.NEXT),
     READY("Ready", Icons.Outlined.CheckCircle, Queue.Folder.READY),
     WAITING("Waiting", Icons.Outlined.Schedule, Queue.Folder.WAITING),
     /** What you've added to the basket: each checked in the background, then you choose where it goes. */
     CHECKOUT("Check out", Icons.Outlined.ShoppingBasket),
+    /** Everything on its way, together: Continue, Next watch, Ready, Waiting and Check out, in sections. */
+    ALL("All", Icons.Outlined.Inventory2),
     CALENDAR("Calendar", Icons.Outlined.CalendarMonth),
     WATCHED("Watched", Icons.Outlined.Visibility),
     FAVOURITES("Favourites", Icons.Outlined.FavoriteBorder),
@@ -303,7 +306,8 @@ private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
     val m = contentsOf(q) + (WFolder.WAITING to (g.stream + g.better + g.episodes + g.seasons).distinctBy { it.id })
     lastAll = m
     ReleaseInfo.want(m.values.flatten())
-    return m + (WFolder.ALL to ALL_PARTS.flatMap { m[it].orEmpty() }.distinctBy { it.titleId.ifEmpty { it.id } })
+    return m + (WFolder.ALL to ALL_PARTS.flatMap { m[it].orEmpty() }.distinctBy { it.titleId.ifEmpty { it.id } }) +
+        (WFolder.ALERTS to AlertsModel.items())
 }
 
 private fun contentsOf(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
@@ -315,7 +319,10 @@ private fun contentsOf(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
                 Queue.Item(i.id, i.type, i.name, i.year, nextStatus(i.id, w)?.detail ?: "checking…", i.titleId, i.show)
             }
             // Everything in the basket: "checking streams…" until its check is done, then what was found.
-            f == WFolder.CHECKOUT -> q.folders[Queue.Folder.BASKET].orEmpty().map { Queue.Item(it.id, it.type, it.name, it.year, if (NextStatus.of(it.id) == null) "checking streams…" else CheckOut.line(it.id), it.titleId) }
+            f == WFolder.CHECKOUT -> q.folders[Queue.Folder.BASKET].orEmpty().map {
+                val subs = CheckOut.subs(it.id, app.stremiolite.Languages.all.getOrElse(Shared.int("subLang", 1)) { app.stremiolite.Languages.all[1] })
+                Queue.Item(it.id, it.type, it.name, it.year, if (NextStatus.of(it.id) == null) "checking streams…" else CheckOut.line(it.id) + (if (subs.isNotEmpty()) " · $subs" else ""), it.titleId)
+            }
             f.queue != null -> q.folders[f.queue].orEmpty()
             f == WFolder.WATCHED -> infos.filter { it.filmWatched || (it.type == "series" && (it.timesWatched > 0 || it.watchedField.isNotEmpty())) }
                 .sortedByDescending { maxOf(it.lastWatched, it.updated) }
@@ -347,6 +354,7 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
         listOfNotNull(ok.takeIf { it > 0 }?.let { "$it play now" }, (items.size - checking - ok).takeIf { it > 0 }?.let { "$it to wait for" },
             checking.takeIf { it > 0 }?.let { "$it checking" }).joinToString(" · ")
     }
+    WFolder.ALERTS -> AlertsModel.newCount().let { n -> if (n > 0) "$n new" else if (items.isEmpty()) "nothing yet" else "nothing new" }
     WFolder.ALL -> if (items.isEmpty()) "nothing on its way" else "${items.size} titles · " + ALL_PARTS.mapNotNull { p ->
         lastAll[p].orEmpty().size.takeIf { it > 0 }?.let { "$it ${p.title.lowercase()}" } }.joinToString(" · ")
     WFolder.NEXT -> if (items.isEmpty()) "empty" else {
@@ -390,6 +398,8 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val rv = ReleaseInfo.version
     LaunchedEffect(Unit) { WaitingModel.load() }
     val all = remember(version, checked, picks, wv, rv) { contents(q) }
+    // What changed since last time goes to Alerts (moves, checks, dates).
+    LaunchedEffect(all) { AlertsModel.observe(all) }
     val open = QueueNav.folder
     BackHandler(enabled = open != null) { QueueNav.folder = null; QueueNav.note = "" }
     val pad = if (tv) 40.dp else 20.dp
@@ -473,6 +483,8 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     @Suppress("UNUSED_VARIABLE") val cv = CalendarModel.version
     if (f == WFolder.CALENDAR) LaunchedEffect(f) { CalendarModel.open() }
     val waitGroups = if (f == WFolder.WAITING) WaitingModel.groups(MyQueue.lists()) else null
+    // Opening Alerts counts as seeing them (marked "new" until you leave).
+    if (f == WFolder.ALERTS) androidx.compose.runtime.DisposableEffect(Unit) { AlertsModel.seen(); onDispose { AlertsModel.markSeen() } }
 
     val w = remember(Library.version, QueueNav.checked) { waits() }
     // Next watch, as Classic: what plays now first, then what's on its way (coming soon, waiting, still checking).
@@ -486,6 +498,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             )
         }
         // The overview: each part of the journey as a section.
+        WFolder.ALERTS -> AlertsModel.groups()
         WFolder.ALL -> ALL_PARTS.map { it.title to lastAll[it].orEmpty() }.filter { it.second.isNotEmpty() }
         WFolder.CALENDAR -> CalendarModel.groups()
         WFolder.WATCHED -> listOf("" to items.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) })
@@ -511,7 +524,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     Spacer(Modifier.weight(1f))
                     if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
                 }
-                if (f != WFolder.CALENDAR) Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
+                if (f != WFolder.CALENDAR && f != WFolder.ALERTS) Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
                 if (f == WFolder.WAITING) {
                     val ready = MyQueue.lists().folders[Queue.Folder.READY].orEmpty().size
                     ListLine("Moved to Ready", (if (ready == 0) "none yet" else "$ready") + " ›", tv) { QueueNav.folder = WFolder.READY }
@@ -570,6 +583,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             WFolder.NEXT -> "Clear Next watch"
             WFolder.READY -> "Clear Ready"
             WFolder.CHECKOUT -> "Empty the basket"
+            WFolder.ALERTS -> "Clear alerts"
             WFolder.WAITING -> "Stop waiting for all films"
             else -> null
         }
@@ -595,6 +609,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                         WFolder.NEXT -> MyQueue.clearNext()
                         WFolder.READY -> items.forEach { MyQueue.removeWaiting(it.id) }
                         WFolder.CHECKOUT -> MyQueue.takeOut(items.map { it.id })
+                        WFolder.ALERTS -> AlertsModel.clear()
                         WFolder.WAITING -> WaitingModel.stopFilms(waitGroups!!)
                         else -> {}
                     }
@@ -609,6 +624,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                         WFolder.NEXT -> "Takes all ${items.size} off Next watch, on every device."
                         WFolder.READY -> "Dismisses all ${items.size} from Ready, on every device."
                         WFolder.CHECKOUT -> "Takes all ${items.size} out of the basket, on every device."
+                        WFolder.ALERTS -> "Clears all ${items.size} alerts, on every device."
                         WFolder.WAITING -> "Stops waiting for all $clearCount films, on every device."
                         else -> "Takes all ${items.size} out, on every device. Whatever you chose for them (Next watch, Waiting) stays."
                     }, fontFamily = Body, fontSize = 12.sp, color = Ink.dim,
@@ -704,10 +720,14 @@ object WaitingModel {
         val better = waiting.filter { it.better }.map { Queue.Item(it.id, it.type, it.name, it.year, "have: " + it.have, it.id) }
         val (season, eps) = followed().mapNotNull { (id, name) ->
             val full = shows[id]
+            // Date sorts go by the next episode's date for a show (none known: last).
+            ReleaseInfo.next[id] = full?.let { app.stremiolite.Releases.upcoming(it, 3650).firstOrNull()?.released }
+                ?.let { ComingSoon.day(it) }?.takeIf { it > 0 } ?: 0L
             if (full != null && app.stremiolite.Following.ended(full)) null
             else Queue.Item(id, "series", name, "", full?.let { app.stremiolite.Following.nextText(it) } ?: "checking…", id) to app.stremiolite.Following.mode(rec, id)
         }.partition { it.second == app.stremiolite.Following.SEASONS }
-        return Groups(stream.map { ReleaseInfo.withDate(it) }.sortedBy { it.name }, better.map { ReleaseInfo.withDate(it) }.sortedBy { it.name }, season.map { it.first }.sortedBy { it.name }, eps.map { it.first })
+        // In the order you added them (Sort changes it).
+        return Groups(stream.map { ReleaseInfo.withDate(it) }, better.map { ReleaseInfo.withDate(it) }, season.map { it.first }, eps.map { it.first })
     }
 
     fun stopFilms(g: Groups) {
@@ -764,13 +784,20 @@ object ReleaseInfo {
 
     private fun idOf(i: Queue.Item) = i.titleId.ifEmpty { i.id }.substringBefore(':')
 
+    /** Shows in Waiting: their next episode's day (0 = no date yet), which date sorts go by. */
+    val next = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     /** The day it came (or comes) out, in ms; else 1 Jan of its year; else 0. */
     fun date(i: Queue.Item): Long {
         load()
+        next[idOf(i)]?.let { return it }
         days[idOf(i)]?.takeIf { it > 0 }?.let { return it }
         val y = i.year.take(4).toIntOrNull() ?: Regex("""\((\d{4})""").find(i.name)?.groupValues?.get(1)?.toIntOrNull() ?: return 0
         return java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC")).apply { clear(); set(y, 0, 1) }.timeInMillis
     }
+
+    /** Its release day if looked up (0 = it has none), null if not looked up yet. */
+    fun known(id: String): Long? { load(); return days[id] }
 
     /** A Waiting film's line with its release date added, when known and not already there. */
     fun withDate(i: Queue.Item): Queue.Item {

@@ -11,7 +11,9 @@ object NextStatus {
     enum class Group(val heading: String) { READY("Ready now"), SOON("Coming soon"), WAITING("Waiting") }
 
     /** [key] orders titles inside a group (Coming soon: the date, soonest first). */
-    class Status(val group: Group, val detail: String, val key: Long = 0, val streams: Int = 0, val best: String = "") {
+    class Status(val group: Group, val detail: String, val key: Long = 0, val streams: Int = 0, val best: String = "",
+                 /** The languages of the subtitles found for it (null = not looked). */
+                 val subLangs: List<String>? = null) {
         /** "9 streams · best 1080p H.264 WEB-DL", for Check Out. */
         val found get() = if (streams <= 0) "" else "$streams stream" + (if (streams == 1) "" else "s") + (if (best.isNotEmpty()) " · best $best" else "")
         val shape get() = if (group == Group.READY) Marks.READY else Marks.WAITING
@@ -54,11 +56,21 @@ object NextStatus {
         return s
     }
 
+    /** The languages of [id]'s subtitles from your subtitle add-ons (asked one after another; [] if none). */
+    fun subtitleLangs(addons: List<Addon>, type: String, id: String): List<String> =
+        addons.filter { it.supports("subtitles", type, id) }.flatMap { a ->
+            runCatching {
+                val arr = org.json.JSONObject(Http.get(a.base + "/subtitles/" + type + "/" + java.net.URLEncoder.encode(id, "UTF-8") + ".json", timeoutMs = 25_000))
+                    .optJSONArray("subtitles")
+                (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optJSONObject(it)?.optString("lang")?.takeIf { l -> l.isNotBlank() } }
+            }.getOrDefault(emptyList())
+        }
+
     private fun film(addons: List<Addon>, e: NextWatch.Entry, full: Full?, today: Long, tmdbKey: String, region: String): Status {
         val day = ComingSoon.day(full?.releasedDay.orEmpty())
         // A stream Play best would play makes it ready, whatever the dates say (it's out early).
         val (n, best) = playable(addons, "movie", e.id)
-        if (n > 0) return Status(Group.READY, "ready", streams = n, best = best)
+        if (n > 0) return Status(Group.READY, "ready", streams = n, best = best, subLangs = subtitleLangs(addons, "movie", e.id))
         // Not out to stream yet (only in cinemas, digital later).
         if (tmdbKey.isNotBlank()) runCatching { WhereToWatch.load(tmdbKey, "movie", e.id, "", region) }.getOrNull()?.let { w ->
             if (w.notOutYet(today)) return Status(Group.SOON, w.notOutLabel(today), w.digitalFrom.takeIf { it > 0 } ?: Long.MAX_VALUE - 1)

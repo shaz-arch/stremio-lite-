@@ -132,6 +132,7 @@ object Home {
                 Row("──── Basket ────"),
             ) + listOfNotNull(
                 search.takeIf { !KidsGuard.hides(app) && Settings.onHome(app, "search") },
+                Row("Alerts", Timings.time("· Alerts") { AlertsList.summary(app) }, opens = { AlertsList.screen(app) }).takeIf { Settings.onHome(app, "alerts") },
                 Row("Continue watching", if (cw.isEmpty()) "nothing yet" else "${cw.size}  ►", opens = { continueScreen(app) }).takeIf { Settings.onHome(app, "continue") },
                 Row("Next watch", Timings.time("· Next watch") { NextList.summary(app) }, opens = { NextList.screen(app) }).takeIf { Settings.onHome(app, "next") },
                 Row("Ready", Timings.time("· Ready") { Ready.summary(app) }, opens = { Ready.screen(app) }).takeIf { Settings.onHome(app, "ready") },
