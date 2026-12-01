@@ -327,6 +327,22 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
 }
 
 /** Which Watching folder is open, and which title in it is picked (kept while a title's page is open on top). */
+/** Which Ready titles you've seen in the Ready folder (on this device), so only new ones light it up. */
+object ReadySeen {
+    var version by mutableStateOf(0)
+        private set
+    private var cache: Set<String>? = null
+    private fun file() = HomeModel.dir?.let { java.io.File(it, "ready-seen") }
+    fun ids(): Set<String> = cache ?: runCatching { file()!!.readLines().filter { it.isNotBlank() }.toSet() }.getOrDefault(emptySet()).also { cache = it }
+    fun isNew(id: String) = id !in ids()
+    fun mark(seen: List<String>) {
+        val all = (ids() + seen).toList().takeLast(500).toSet()
+        cache = all
+        version++
+        ModernPlatform.async({ file()?.writeText(all.joinToString("\n")) }) {}
+    }
+}
+
 object QueueNav {
     var folder by mutableStateOf<WFolder?>(null)
     /** Where the Basket tab and each folder were scrolled to, and each folder's Sort: kept while a title is open. */
@@ -447,7 +463,8 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
         listOfNotNull(ok.takeIf { it > 0 }?.let { "$it play now" }, (items.size - checking - ok).takeIf { it > 0 }?.let { "$it to wait for" },
             checking.takeIf { it > 0 }?.let { "$it checking" }).joinToString(" · ")
     }
-    WFolder.ALERTS -> listOfNotNull(AlertsModel.actCount().takeIf { it > 0 }?.let { "$it to act on" },
+    WFolder.ALERTS -> listOfNotNull(AlertsModel.newCount().takeIf { it > 0 }?.let { "$it new to act on" }
+        ?: AlertsModel.actCount().takeIf { it > 0 }?.let { "$it to act on" },
         AlertsModel.infoNew().takeIf { it > 0 }?.let { "$it for info" }).joinToString(" · ")
         .ifEmpty { if (items.isEmpty()) "nothing yet" else "nothing new" }
     WFolder.ALL -> if (items.isEmpty()) "nothing on its way" else "${items.size} titles · " + ALL_PARTS.mapNotNull { p ->
@@ -542,7 +559,9 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
 private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
-    val lit = (f == WFolder.READY && items.isNotEmpty()) || (f == WFolder.ALERTS && AlertsModel.actCount() > 0)
+    // Lit only for what you haven't looked at yet: opening the folder turns it off.
+    @Suppress("UNUSED_VARIABLE") val sv = AlertsModel.seenAt + ReadySeen.version
+    val lit = (f == WFolder.READY && items.any { ReadySeen.isNew(it.titleId) }) || (f == WFolder.ALERTS && AlertsModel.newCount() > 0)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(if (lit) Color(0xFF2A1F0C) else Ink.raised)
             .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (lit) Ink.amber else Ink.line, shape)
@@ -590,6 +609,9 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     val waitGroups = if (f == WFolder.WAITING) WaitingModel.groups(MyQueue.lists()) else null
     // Opening Alerts counts as seeing them (marked "new" until you leave).
     if (f == WFolder.ALERTS) androidx.compose.runtime.DisposableEffect(Unit) { AlertsModel.seen(); onDispose { AlertsModel.markSeen() } }
+    // Ready: what's new is highlighted on this visit, and counts as seen once you leave.
+    val readyBefore = remember(f) { if (f == WFolder.READY) ReadySeen.ids() else emptySet() }
+    if (f == WFolder.READY) androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ReadySeen.mark(items.map { it.titleId }) } }
 
     val w = remember(Library.version, QueueNav.checked) { waits() }
     // Next watch, as Classic: what plays now first, then what's on its way (coming soon, waiting, still checking).
@@ -683,7 +705,9 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             }
             items(list, key = { heading + "/" + it.id }) { i ->
             // Straight to its page: everything you can do with it is there.
-            ListRow(markFor(f, marks, i), i, tv, pin = if (f == WFolder.ALERTS) null else i.titleId.ifEmpty { i.id }) {
+            val hot = (f == WFolder.ALERTS && heading == "To act on" && i.line.startsWith("● ")) ||
+                (f == WFolder.READY && i.titleId !in readyBefore)
+            ListRow(markFor(f, marks, i), i, tv, pin = if (f == WFolder.ALERTS) null else i.titleId.ifEmpty { i.id }, hot = hot) {
                 onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)))
             }
             // Check Out: what it can be, from what was found.
@@ -770,12 +794,12 @@ private fun byKind(groups: List<Pair<String, List<Queue.Item>>>): List<Pair<Stri
 }
 
 @Composable
-private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = null, click: () -> Unit) {
+private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = null, hot: Boolean = false, click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(if (focused) Ink.raised else Color.Transparent)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
+        Modifier.fillMaxWidth().clip(shape).background(if (focused) Ink.raised else if (hot) Ink.amber.copy(alpha = 0.10f) else Color.Transparent)
+            .border(if (focused) 3.dp else if (hot) 2.dp else 1.dp, if (focused) Ink.text else if (hot) Ink.amber else Ink.line, shape)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = click).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
