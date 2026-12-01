@@ -26,7 +26,7 @@ import app.stremiolite.AccountLibrary
 object WaitingCheck {
     private const val JOB_ID = 7301
     private const val CHANNEL = "waiting"
-    private const val EVERY_MS = 6 * 3_600_000L
+    private const val EVERY_MS = 3 * 3_600_000L
     const val OPEN_READY = "openReady"
     const val OPEN_ALERTS = "openAlerts"
 
@@ -53,6 +53,55 @@ object WaitingCheck {
                     .build(),
             )
         }
+    }
+
+    /** Titles told about in the last 2 days (so the same one isn't told twice by two routes). */
+    private fun toldFile() = HomeModel.dir?.let { java.io.File(it, "notified-ids") }
+    private fun told(c: Context): Set<String> {
+        val cut = System.currentTimeMillis() - 2 * 86_400_000L
+        return runCatching { toldFile()!!.readLines() }.getOrDefault(emptyList())
+            .mapNotNull { l -> l.split('|').takeIf { it.size == 2 && (it[1].toLongOrNull() ?: 0) > cut }?.get(0) }.toSet()
+    }
+    private fun remember(c: Context, ids: List<String>) {
+        val cut = System.currentTimeMillis() - 2 * 86_400_000L
+        val now = System.currentTimeMillis()
+        runCatching {
+            val f = toldFile()!!
+            val keep = (if (f.exists()) f.readLines() else emptyList()).filter { l -> (l.substringAfter('|').toLongOrNull() ?: 0) > cut }
+            f.writeText((keep + ids.map { "$it|$now" }).joinToString("\n"))
+        }
+    }
+
+    /** You've been looking at the app: what's in Alerts up to now isn't news for a notification. */
+    fun lookedNow() {
+        val t = System.currentTimeMillis()
+        ModernPlatform.async({ HomeModel.dir?.let { d -> java.io.File(d, "notified-at").takeIf { it.exists() }?.writeText(t.toString()) } }) {}
+    }
+
+    /** When the background check last ran here (0: never), for You › Checks. */
+    fun lastRun(): Long = runCatching { HomeModel.dir!!.let { java.io.File(it, "background-ran").readText().trim().toLong() } }.getOrDefault(0L)
+
+    /** A notification now, to see they show (You › Checks). */
+    fun test(c: Context) = send(c, "alerts", "Basket alerts", JOB_ID + 3, "Stremonino notifications work",
+        "This is how films now available, new episodes and alerts to act on will show.", OPEN_ALERTS)
+
+    /** Everything the background check does (also from You › Checks › Run it now). Blocking. */
+    fun runAll(c: Context): String {
+        val key = Account.authKey ?: return "not signed in"
+        val ready = runCatching {
+            WaitingList.check(key, HomeModel.addonsNow(), Shared.text("tmdbKey"), Shared.text("watchRegion").ifEmpty { "GB" })
+        }.getOrDefault(emptyList())
+        notify(c, ready)
+        remember(c, ready.map { it.id })
+        runCatching { Library.initOnce(c) }
+        val told = runCatching { episodes(c, key) }.getOrDefault(emptySet())
+        runCatching { feed(c, key, told) }
+        val now = System.currentTimeMillis()
+        runCatching { HomeModel.dir?.let { java.io.File(it, "waiting-checked").writeText(now.toString()); java.io.File(it, "background-ran").writeText(now.toString()) } }
+        return listOfNotNull(
+            if (ready.isEmpty()) "nothing new in Waiting" else "${ready.size} now available",
+            told.size.takeIf { it > 0 }?.let { "$it new episode alerts" },
+        ).joinToString(" · ")
     }
 
     private fun notify(c: Context, ready: List<WaitingList.Entry>) {
@@ -131,12 +180,15 @@ object WaitingCheck {
         val now = System.currentTimeMillis()
         runCatching { f.writeText(now.toString()) }
         if (last == null) return
+        val toldIds = told(c)
         val raw = runCatching { app.stremiolite.Sync.pullIds(key, listOf(Alerts.ID)).optJSONObject(0)?.toString() }.getOrNull() ?: return
         val tell = Alerts.read(raw).alerts.filter { a ->
-            a.at > last && a.key !in skip && (a.kind == "watchlist" || a.kind == "episode" ||
+            a.at > last && a.key !in skip && a.id.substringBefore(':') !in toldIds && (a.kind == "watchlist" || a.kind == "episode" ||
+                (a.kind == "where" && a.text.endsWith("to Ready")) ||
                 (a.kind == "status" && (a.text.startsWith("a stream turned up") || a.text.startsWith("no longer plays"))))
-        }
+        }.distinctBy { it.id.substringBefore(':') + it.kind }
         if (tell.isEmpty()) return
+        remember(c, tell.map { it.id.substringBefore(':') })
         send(c, "alerts", "Basket alerts", JOB_ID + 2,
             if (tell.size == 1) "${tell[0].name}: ${tell[0].text}" else "${tell.size} alerts to act on",
             tell.joinToString("\n") { "${it.name}: ${it.text}" }, OPEN_ALERTS)
@@ -147,18 +199,7 @@ object WaitingCheck {
             // The app may not be open: the shared code still needs its storage and threads.
             ModernPlatform.install(applicationContext)
             Thread {
-                val key = Account.authKey
-                val ready = if (key == null) emptyList() else runCatching {
-                    WaitingList.check(key, HomeModel.addonsNow(), Shared.text("tmdbKey"), Shared.text("watchRegion").ifEmpty { "GB" })
-                }.getOrDefault(emptyList())
-                notify(applicationContext, ready)
-                if (key != null) {
-                    // The library as last saved (the app may not be open), then new episodes and alerts.
-                    runCatching { Library.initOnce(applicationContext) }
-                    val told = runCatching { episodes(applicationContext, key) }.getOrDefault(emptySet())
-                    runCatching { feed(applicationContext, key, told) }
-                    runCatching { HomeModel.dir?.let { java.io.File(it, "waiting-checked").writeText(System.currentTimeMillis().toString()) } }
-                }
+                runCatching { runAll(applicationContext) }
                 jobFinished(params, false)
             }.start()
             return true

@@ -8,6 +8,10 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(341, listOf(
+            "Modern: Check watchlist sits beside Sort in Check out.",
+            "Modern (phone): the background check runs every 3 hours and also notifies films that moved to Ready on another device (not ones you've already seen in the app). You › Checks has Notifications (when it last ran, and a test) and Run the background check now.",
+        )),
         Note(339, listOf(
             "Modern: the watchlist row is read whatever kind it is (AIOMetadata's MDBList Watchlist can be films and shows together), checked when Basket opens (at most every 2 minutes), with what it did and Check watchlist now at the top of Check out.",
         )),

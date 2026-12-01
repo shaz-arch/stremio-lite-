@@ -636,17 +636,17 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     Button("Films · ${items.count { it.type == "movie" }}", primary = k == "movie", icon = Icons.Outlined.CameraRoll) { QueueNav.pickKind("movie") }
                     Button("Shows · ${items.count { it.type != "movie" }}", primary = k == "series", icon = Icons.Outlined.LiveTv) { QueueNav.pickKind("series") }
                 }
-                if (f != WFolder.CALENDAR && f != WFolder.ALERTS) Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
+                if (f == WFolder.CHECKOUT) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
+                    Button(if (WatchlistSync.running) "Checking…" else "Check watchlist") { WatchlistSync.check(force = true) }
+                } else if (f != WFolder.CALENDAR && f != WFolder.ALERTS) Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
                 if (f == WFolder.WAITING) {
                     val ready = MyQueue.lists().folders[Queue.Folder.READY].orEmpty().size
                     ListLine("Moved to Ready", (if (ready == 0) "none yet" else "$ready") + " ›", tv) { QueueNav.folder = WFolder.READY }
                     if (WaitingModel.showsLoading) Text("Checking the shows you follow…", fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
                 }
                 if (f == WFolder.WAITING && MyQueue.checkNote.isNotEmpty()) Text(MyQueue.checkNote, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
-                if (f == WFolder.CHECKOUT) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(WatchlistSync.line().ifEmpty { "Watchlist: not checked yet" }, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim, modifier = Modifier.weight(1f))
-                    Button(if (WatchlistSync.running) "Checking…" else "Check watchlist now") { WatchlistSync.check(force = true) }
-                }
+                if (f == WFolder.CHECKOUT) WatchlistSync.line().takeIf { it.isNotEmpty() }?.let { Text(it, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim) }
                 if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
                 when {
                     f.later.isNotEmpty() -> Text(f.later, fontFamily = Body, fontSize = 14.sp, color = Ink.dim)

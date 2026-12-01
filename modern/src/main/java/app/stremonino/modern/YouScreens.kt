@@ -72,6 +72,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
     var confirmOut by remember { mutableStateOf(false) }
     var reloadNote by remember { mutableStateOf("") }
     val c = LocalContext.current
+    var bg by remember { mutableStateOf("") }
     YouList(tv, youScroll) {
         // Read inside the list, so each line redraws when its value changes.
         @Suppress("UNUSED_VARIABLE") val kv = Kids.version
@@ -142,6 +143,17 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         line("Is everything working?", "check it all ›", tv) { Pages.open(HealthPage()) }
         @Suppress("UNUSED_VARIABLE") val spv = Speed.version
         line("Stream speed", Speed.summary() + " ›", tv) { HomeModel.loadOnce(); Pages.open(SpeedPage) }
+        if (WaitingCheck.isPhone(c)) {
+            val last = WaitingCheck.lastRun()
+            line("Notifications", (if (last == 0L) "background check hasn't run yet" else "background check ran " + StreamWatchAgo(System.currentTimeMillis() - last)) + " · test ›", tv) {
+                WaitingCheck.test(c)
+                (c as? android.app.Activity)?.let { WaitingCheck.ask(it) }
+            }
+            line("Run the background check now", bg.ifEmpty { "Waiting, new episodes, alerts ›" }, tv) {
+                bg = "checking…"
+                ModernPlatform.async({ WaitingCheck.runAll(c.applicationContext) }) { r -> bg = r.getOrNull() ?: ("couldn't: " + r.exceptionOrNull()?.let { app.stremiolite.Http.describe(it) }) }
+            }
+        }
         line("Setup check", "rows, streams, keys ›", tv) { Pages.open(SetupPage.Check) }
 
         head("About")
@@ -272,6 +284,12 @@ fun HealthScreen(p: HealthPage, tv: Boolean) {
  * Checks quietly that your streams still work (as Classic): every 3 hours, every 10 minutes while
  * something's wrong. A problem shows at the top of Basket and Browse, with Check ›.
  */
+fun StreamWatchAgo(ms: Long): String = when {
+    ms < 90_000 -> "just now"
+    ms < 3_600_000 -> "${ms / 60_000} min ago"
+    else -> "${ms / 3_600_000} h ago"
+}
+
 object StreamWatch {
     private const val EVERY_MS = 3 * 3_600_000L
     private const val WHILE_BROKEN_MS = 10 * 60_000L
