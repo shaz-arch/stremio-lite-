@@ -417,6 +417,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "head") { Heading("Basket", tv) }
+                item(key = "streamwarn") { StreamBanner(tv) }
                 // The journey (All to Check out), then a little apart: Calendar, Watched, Favourites.
                 val split = WFolder.entries.indexOf(WFolder.CALENDAR)
                 items(WFolder.entries.take(split), key = { it.name }) { f ->

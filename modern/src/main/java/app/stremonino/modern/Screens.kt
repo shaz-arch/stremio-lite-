@@ -73,6 +73,7 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Heading("Browse", tv)
+                StreamBanner(tv)
                 if (HomeModel.status.isNotEmpty()) Text(HomeModel.status, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
             }
         }
@@ -200,68 +201,6 @@ fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mar
 }
 
 // ── Settings (stage 1: the account) ───────────────────────────────────
-
-@Composable
-fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding())
-            .verticalScroll(androidx.compose.foundation.rememberScrollState())
-            .padding(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Heading("You", tv)
-        // A locked (kids) profile: settings, profiles and signing out are behind the parent PIN.
-        @Suppress("UNUSED_VARIABLE") val kv = Kids.version
-        var unlocked by remember { mutableStateOf(false) }
-        Info("Profile", (Profiles.current()?.name ?: "") + "  ·  " + Account.email.ifEmpty { "signed in" })
-        if (Kids.locked() && !unlocked) {
-            Text("This profile is locked." + (Kids.timeSummary()?.let { " $it." } ?: ""), fontFamily = Body, fontSize = 15.sp, color = Ink.text)
-            Button("Parent: unlock settings", primary = true) { Pin.ask("Parent PIN") { unlocked = true } }
-            Info("Version", BuildConfig.VERSION_NAME)
-            return@Column
-        }
-        Text("Settings, profiles, your keys, the player and updates. Live TV and News will join them here.",
-            fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
-        ProfilesSection(tv)
-        Info("Version", BuildConfig.VERSION_NAME)
-        val c = androidx.compose.ui.platform.LocalContext.current
-        val up = Updates.available
-        if (up != null) Button("Install build $up", primary = true) { Updates.install(c) }
-        else Button("Check for updates") { Updates.check(force = true) }
-        if (Updates.status.isNotEmpty()) Text(Updates.status, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
-        Info("Rows", "${HomeModel.rows.size} on Browse, from your account's layout")
-        Button("Set up Stremonino") { HomeModel.loadOnce(); SetupFlow.begin(); Pages.open(SetupPage.Overview) }
-        Button("Your keys") { Pages.open(SetupPage.Keys) }
-        Button("Arrange your rows") { HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangePage.Folder("")) }
-        Button("Player: " + Playback.playerName(), icon = null) { Playback.choosePlayer(Playback.nextPlayer()) }
-        Text(
-            "Subtitles are automatic: a subtitle file in your language when your add-ons have one, otherwise the video's own. " + when (Playback.player) {
-                Playback.MPV -> if (Playback.installed(Playback.MPV)) "mpv is Stremio's player: set your subtitle language once in mpv's own settings and it picks the video's own English track itself."
-                    else "mpv isn't installed: get \"mpv\" (mpv-android) from the Play Store or GitHub. Until then VLC plays."
-                Playback.JUST -> if (Playback.installed(Playback.JUST)) "Just Player loads subtitle links itself; for the video's own tracks it may pick the file's default language (switch in its subtitle menu). mpv picks by your language."
-                    else "Just Player isn't installed: get it from the Play Store or Amazon Appstore. Until then VLC plays."
-                else -> "VLC only takes subtitles as a file on this device, so it needs All files access (Settings › Apps › VLC › Permissions)."
-            },
-            fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
-        // Playing: Autoplay, intros, the sleep timer.
-        Text("Playing", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink.text, modifier = Modifier.padding(top = 8.dp))
-        Button("Autoplay next episode: " + if (PlaySettings.autoplay) "on" else "off") { PlaySettings.toggleAutoplay() }
-        Button("Skip intros and recaps: " + if (PlaySettings.skipIntros) "on" else "off") { PlaySettings.toggleSkipIntros() }
-        Text("Episodes started from the beginning start after the recap and intro, where the intro databases know them. Reaching the credits counts as finished, so Autoplay starts sooner.",
-            fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
-        @Suppress("UNUSED_VARIABLE") val sv = SleepArm.version
-        Text("Sleep timer: " + app.stremiolite.Sleep.summary(), fontFamily = Body, fontSize = 14.sp, color = Ink.text)
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            (app.stremiolite.Sleep.CHOICES + app.stremiolite.Sleep.END_OF_THIS).forEach { m ->
-                Button(if (m == app.stremiolite.Sleep.END_OF_THIS) "After this one" else app.stremiolite.Sleep.label(m)) { SleepArm.set(m) }
-            }
-            if (app.stremiolite.Sleep.on) Button("Turn it off") { SleepArm.set(null) }
-        }
-        Text("Modern uses the same Stremio account, rows and settings as Classic; keep Classic installed alongside it.",
-            fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
-        Button("Sign out of Modern", click = onSignOut)
-    }
-}
 
 @Composable
 fun Later(tv: Boolean, title: String, text: String) {

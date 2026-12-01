@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (Account.authKey != null) { Library.pull(); Kids.syncIn() }
+        if (Account.authKey != null) { Library.pull(); Kids.syncIn(); StreamWatch.check() }
         Updates.check()
     }
 

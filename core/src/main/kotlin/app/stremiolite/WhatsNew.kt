@@ -8,6 +8,11 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(322, listOf(
+            "Modern: You is tidied into sections like Classic's Settings: Profiles, Playing, Lists, Your setup, Checks and About, each line showing its value.",
+            "Modern: subtitle language, watched films in lists and following shows you start can be changed here (shared with Classic).",
+            "Modern: your streams are checked quietly every few hours (every 10 minutes while broken); a problem shows at the top of Basket and Browse. You › Is everything working? checks each link.",
+        )),
         Note(320, listOf(
             "Modern: profiles — You › Profiles to add another Stremio account, switch, rename or remove; 'Who's watching?' at start with two or more.",
             "Modern: the kids lock, the same as Classic's and shared with it: parent PIN, age limit, hide Search, bedtime and a daily limit.",
