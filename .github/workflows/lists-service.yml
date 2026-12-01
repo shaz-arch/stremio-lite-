@@ -38,9 +38,22 @@ jobs:
           npx --yes wrangler@3 d1 execute stremonino-lists --remote --file schema.sql
       - name: Deploy
         run: npx --yes wrangler@3 deploy 2>&1 | tee deploy.log
-      - name: Check it answers
+      - name: Check it works (make, join, add, vote, delete a test list)
         run: |
           URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
           echo "SERVICE_URL=$URL"
-          sleep 5
-          curl -fsS "$URL/" ; echo
+          for i in $(seq 1 24); do curl -fsS "$URL/" && break; echo " (not answering yet, retrying)"; sleep 5; done; echo
+          j() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const o=JSON.parse(s);const v=process.argv[1].split(".").reduce((a,k)=>a==null?a:a[k],o);console.log(v??"")})' "$1"; }
+          MADE=$(curl -sS -X POST "$URL/lists" -H 'content-type: application/json' -d '{"name":"CI test","me":"Robot A"}'); echo "$MADE" | head -c 300; echo
+          L=$(echo "$MADE" | j list); T=$(echo "$MADE" | j token); C=$(echo "$MADE" | j code)
+          test -n "$L" && test -n "$T"
+          JOINED=$(curl -sS -X POST "$URL/join" -H 'content-type: application/json' -d "{\"code\":\"$C\",\"me\":\"Robot B\"}")
+          T2=$(echo "$JOINED" | j token); test -n "$T2"
+          curl -sS -X POST "$URL/lists/$L/items" -H "authorization: Bearer $T2" -H 'content-type: application/json' -d '{"title":"tt0113277","type":"movie","name":"Heat","year":"1995"}' > /dev/null
+          V=$(curl -sS -X POST "$URL/lists/$L/votes/tt0113277" -H "authorization: Bearer $T")
+          echo "$V" | head -c 400; echo
+          test "$(echo "$V" | j items.0.byName)" = "Robot B"
+          test "$(echo "$V" | j items.0.votes)" = "1"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$URL/lists/$L" -H 'authorization: Bearer nottherighttokennottherighttoken')" = "403"
+          curl -fsS -X DELETE "$URL/lists/$L" -H "authorization: Bearer $T"; echo
+          echo "All good"
