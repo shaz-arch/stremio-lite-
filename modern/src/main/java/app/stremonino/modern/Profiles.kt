@@ -1,0 +1,141 @@
+package app.stremonino.modern
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Bundle
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Profiles on Modern, as Classic's: each is a Stremio account signed in on this device, with its own
+ * add-ons, Basket, Continue watching and settings (all kept by Stremio, so they follow the account
+ * to other devices). Each profile's things are kept apart here: its sign-in, settings, library and
+ * caches. The first profile keeps the names from before profiles ("account", "settings", …).
+ *
+ * Switching restarts the app (quickly) so everything loads fresh for the other account.
+ */
+object Profiles {
+    class Profile(val id: String, val name: String)
+
+    private lateinit var prefs: SharedPreferences
+    private lateinit var app: Context
+
+    fun init(c: Context) {
+        app = c.applicationContext
+        prefs = app.getSharedPreferences("profiles", Context.MODE_PRIVATE)
+        // The account signed in before profiles came becomes the first profile.
+        if (all().isEmpty()) {
+            val old = app.getSharedPreferences("account", Context.MODE_PRIVATE)
+            if (old.getString("authKey", null) != null)
+                write(listOf(Profile("main", old.getString("email", null).orEmpty().substringBefore('@').ifBlank { "Profile 1" })))
+        }
+    }
+
+    fun all(): List<Profile> {
+        val arr = runCatching { JSONArray(prefs.getString("list", "[]")) }.getOrDefault(JSONArray())
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { Profile(it.optString("id"), it.optString("name")) }
+    }
+
+    private fun write(list: List<Profile>) {
+        prefs.edit().putString("list", JSONArray().apply { list.forEach { put(JSONObject().put("id", it.id).put("name", it.name)) } }.toString()).commit()
+    }
+
+    /** The profile in use ("main" until there are others). */
+    val currentId: String get() = prefs.getString("current", null)?.takeIf { id -> all().any { it.id == id } } ?: all().firstOrNull()?.id ?: "main"
+    fun current(): Profile? = all().firstOrNull { it.id == currentId }
+
+    /** A store's name for profile [id] (the first profile keeps the plain name). */
+    fun name(base: String, id: String = currentId) = if (id == "main") base else "$base-$id"
+
+    /** The profile's own folder for caches (rows, Basket dates, alerts seen…). */
+    fun dir(c: Context, id: String = currentId): File = if (id == "main") c.filesDir else File(c.filesDir, "p-$id").apply { mkdirs() }
+
+    /** Each profile's Stremio sign-in (for the kids lock, which every account carries). */
+    fun keys(): Map<String, String> = all().mapNotNull { p ->
+        app.getSharedPreferences(name("account", p.id), Context.MODE_PRIVATE).getString("authKey", null)?.let { p.id to it }
+    }.toMap()
+
+    fun email(id: String): String = app.getSharedPreferences(name("account", id), Context.MODE_PRIVATE).getString("email", null).orEmpty()
+
+    /** After signing in: the profile's name from its email, if it has none yet. */
+    fun signedIn(email: String) {
+        prefs.edit().remove("before").commit()
+        val id = currentId
+        val list = all()
+        if (list.none { it.id == id }) write(list + Profile(id, email.substringBefore('@').ifBlank { "Profile ${list.size + 1}" }))
+        else if (list.first { it.id == id }.name.startsWith("New profile")) rename(id, email.substringBefore('@').ifBlank { "Profile ${list.size}" })
+    }
+
+    fun rename(id: String, name: String) = write(all().map { if (it.id == id) Profile(it.id, name.trim().ifBlank { it.name }) else it })
+
+    /** Takes a profile off this device (its account and everything in it stay on Stremio). */
+    fun remove(c: Context, id: String) {
+        if (id == currentId) return
+        write(all().filter { it.id != id })
+        c.getSharedPreferences(name("account", id), Context.MODE_PRIVATE).edit().clear().apply()
+        c.getSharedPreferences(name("settings", id), Context.MODE_PRIVATE).edit().clear().apply()
+        if (id != "main") runCatching { dir(c, id).deleteRecursively() }
+    }
+
+    /** A new profile: the app restarts on the sign-in screen for it. [back] is where Cancel returns. */
+    fun addNew(a: Activity) {
+        val id = "p" + System.currentTimeMillis().toString(36)
+        val list = all()
+        write(list + Profile(id, "New profile ${list.size + 1}"))
+        prefs.edit().putString("before", currentId).commit()
+        switchTo(a, id)
+    }
+
+    /** Signing in to a new profile was cancelled: back to the one before. */
+    fun cancelNew(a: Activity) {
+        val id = currentId
+        val before = prefs.getString("before", null) ?: return
+        write(all().filter { it.id != id })
+        switchTo(a, before)
+    }
+
+    /** There's a profile to go back to from this sign-in screen. */
+    fun canCancel(): Boolean = prefs.getString("before", null) != null && all().size > 1
+
+    fun switchTo(a: Activity, id: String) {
+        prefs.edit().putString("current", id).putBoolean("chosen", true).commit()
+        if (Account.authKey != null) prefs.edit().remove("before").commit()
+        Restart.now(a)
+    }
+
+    /** Ask "Who's watching?" when the app starts (with two or more profiles). */
+    var askAtStart: Boolean
+        get() = prefs.getBoolean("askAtStart", true)
+        set(v) { prefs.edit().putBoolean("askAtStart", v).apply() }
+
+    /** Chosen at this start already (so the chooser shows once per start). */
+    var chosenThisStart = false
+
+    /** Clears "just switched" so the next cold start asks again. */
+    fun consumeChosen(): Boolean { val c = prefs.getBoolean("chosen", false); prefs.edit().putBoolean("chosen", false).apply(); return c }
+}
+
+/** Restarts the app in a fresh process (so a switched profile loads everything anew). */
+object Restart {
+    fun now(a: Activity) {
+        a.startActivity(Intent(a, RestartActivity::class.java).putExtra("pid", android.os.Process.myPid())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        a.finishAffinity()
+        Runtime.getRuntime().exit(0)
+    }
+}
+
+/** Runs in its own process: waits for the old one to end, then opens Stremonino again. */
+class RestartActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val old = intent.getIntExtra("pid", -1)
+        if (old > 0) runCatching { android.os.Process.killProcess(old) }
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
+        Runtime.getRuntime().exit(0)
+    }
+}

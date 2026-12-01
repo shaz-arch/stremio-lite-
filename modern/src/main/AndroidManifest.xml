@@ -45,5 +45,11 @@
             android:name=".WaitingCheck$Job"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+            <!-- Switching profiles restarts the app from here, in its own process. -->
+        <activity
+            android:name=".RestartActivity"
+            android:exported="false"
+            android:process=":restart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

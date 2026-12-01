@@ -118,7 +118,17 @@ object Playback {
     }
 
     /** Play best: the best stream for [w], from [startAt] ms; if it doesn't play, the next best. */
+    /** A locked profile: over its age limit, or bedtime / today's time used up (the parent PIN allows today). */
+    private fun kidsStop(w: Watch, again: () -> Unit): Boolean {
+        if (!Kids.allows(w.id)) { titleId = w.id; videoId = w.videoId; status = "Not for this profile: over its age limit (or not rated yet)"; return true }
+        val why = Kids.blockedNow() ?: return false
+        titleId = w.id; videoId = w.videoId; status = why
+        Kids.checkTime(again)
+        return true
+    }
+
     fun playBest(w: Watch, startAt: Long) {
+        if (kidsStop(w) { playBest(w, startAt) }) return
         val f = fetch.takeIf { videoId == w.videoId && it?.done == true }
         if (f != null) { tried.clear(); next(w, startAt); return }
         begin(w)
@@ -133,6 +143,7 @@ object Playback {
 
     /** One stream chosen from the list. */
     fun play(w: Watch, s: Stream, startAt: Long) {
+        if (kidsStop(w) { play(w, s, startAt) }) return
         retry = null
         picked = s
         tried += s.url
@@ -387,7 +398,7 @@ object Playback {
         for (i in tries) {
             try {
                 launcher.launch(i)
-                Sleep.started(startAt)
+                Sleep.started(startAt); Kids.arm()
                 return
             } catch (e: ActivityNotFoundException) {
                 // the next way
@@ -398,7 +409,7 @@ object Playback {
         // No VLC: let Android offer whatever plays video.
         try {
             launcher.launch(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(s.url), "video/*"), "Play with"))
-            Sleep.started(startAt)
+            Sleep.started(startAt); Kids.arm()
         } catch (e: Exception) {
             status = "No video player found: install VLC."
         }
@@ -421,7 +432,7 @@ object Playback {
         status += " · $subNote"
         try {
             launcher.launch(justIntent(s.url, w.title, startAt, player))
-            Sleep.started(startAt)
+            Sleep.started(startAt); Kids.arm()
         } catch (e: Exception) {
             status = "$name didn't open: choose another player in You."
         }
@@ -431,6 +442,9 @@ object Playback {
     fun returned(data: Intent?) {
         val raw = prefs.getString("pending", null)
         val launched = prefs.getLong("launched", 0)
+        // A locked profile's watching time for today; the bedtime watch stops.
+        if (launched > 0) Kids.addTime(System.currentTimeMillis() - launched)
+        Kids.disarm()
         prefs.edit().remove("pending").remove("stream").remove("launched").apply()
         val w = raw?.let { runCatching { Watch.from(JSONObject(it)) }.getOrNull() } ?: return
         val extras = data?.extras

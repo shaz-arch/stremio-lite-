@@ -316,7 +316,8 @@ fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
     }
     val hideWatched = Shared.flag("hideWatched")
     val marks = MyQueue.lists().marks
-    val shown = if (hideWatched) state.items.filter { marks[it.id] != app.stremiolite.Marks.WATCHED } else state.items
+    @Suppress("UNUSED_VARIABLE") val kv = Kids.version
+    val shown = Kids.visible(if (hideWatched) state.items.filter { marks[it.id] != app.stremiolite.Marks.WATCHED } else state.items)
     if (p.asList) { CatalogueList(p, state, shown, marks, hideWatched, tv, onOpen); return }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(if (tv) 150.dp else 110.dp),

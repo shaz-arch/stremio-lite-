@@ -221,8 +221,7 @@ fun ForYouScreen(p: ForYouPage, tv: Boolean, state: androidx.compose.foundation.
             if (name.isNotEmpty()) item(key = "h$name") {
                 Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
             }
-            items(list, key = { name + "/" + it.id }) { pick ->
-                val m = ForYouRows.meta(pick)
+            items(Kids.visible(list.map { ForYouRows.meta(it) }), key = { name + "/" + it.id }) { m ->
                 MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) }
             }
         }
@@ -311,7 +310,8 @@ fun ComingSoonScreen(p: ComingSoonPage, tv: Boolean, state: androidx.compose.fou
             item(key = "h$name") {
                 Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
             }
-            items(group, key = { name + "/" + it.meta.id }) { e ->
+            val ok = Kids.visible(group.map { it.meta }).mapTo(HashSet()) { it.id }
+            items(group.filter { it.meta.id in ok }, key = { name + "/" + it.meta.id }) { e ->
                 MetaLine(e.meta, marks[e.meta.id] ?: "", tv, extra = ComingSoon.detail(e)) { onOpen(e.meta) }
             }
         }

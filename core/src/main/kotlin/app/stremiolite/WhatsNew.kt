@@ -8,6 +8,11 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(320, listOf(
+            "Modern: profiles — You › Profiles to add another Stremio account, switch, rename or remove; 'Who's watching?' at start with two or more.",
+            "Modern: the kids lock, the same as Classic's and shared with it: parent PIN, age limit, hide Search, bedtime and a daily limit.",
+            "A locked profile's You tab, switching and signing out need the PIN; titles over the age limit are left out of rows, lists and search, and won't play.",
+        )),
         Note(318, listOf(
             "Modern: subtitles are automatic again (no Subtitles button on the title page): a file in your language from your add-ons, otherwise the video's own.",
             "Modern: mpv (Stremio's player) can be your player (You › Player): it picks the video's own subtitles in the language set in its settings.",

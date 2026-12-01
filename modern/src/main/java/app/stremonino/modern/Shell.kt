@@ -83,6 +83,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 is Page.AboutRow -> AboutRowScreen(page, tv)
                 is ArrangePage -> ArrangeScreen(page, tv)
                 is SetupPage -> SetupScreen(page, tv)
+                is KidsPage -> KidsScreen(page, tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { open = it }
                 else -> {}
             }
@@ -148,7 +149,7 @@ private fun BottomTabs(current: Tab, pick: (Tab) -> Unit) {
             Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 6.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround,
         ) {
-            Tab.entries.forEach { t ->
+            shownTabs().forEach { t ->
                 val color = if (t == current) Ink.amber else Ink.dim
                 Column(
                     Modifier.clip(RoundedCornerShape(10.dp)).clickable { pick(t) }
@@ -172,7 +173,7 @@ private fun Rail(current: Tab, pick: (Tab) -> Unit) {
     ) {
         Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Ink.text,
             modifier = Modifier.padding(start = 12.dp, bottom = 20.dp))
-        Tab.entries.forEach { t -> RailItem(t.label, t == current) { pick(t) } }
+        shownTabs().forEach { t -> RailItem(t.label, t == current) { pick(t) } }
     }
 }
 
@@ -205,4 +206,12 @@ private fun TabIcon(t: Tab, color: Color) {
             Tab.You -> androidx.compose.material.icons.Icons.Outlined.AccountCircle
         }, color, 22.dp,
     )
+}
+
+
+/** The tabs this profile shows: a locked profile can hide Search ([Kids]). */
+@Composable
+private fun shownTabs(): List<Tab> {
+    @Suppress("UNUSED_VARIABLE") val v = Kids.version
+    return Tab.entries.filter { it != Tab.Search || !Kids.hides() }
 }
