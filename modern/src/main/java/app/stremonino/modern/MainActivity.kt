@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
                             Shell(tv) {
                                 Account.signOut()
                                 HomeModel.forget()
+                                BasketModel.forget()
                                 signedIn = false
                             }
                             UpNextBar(tv)

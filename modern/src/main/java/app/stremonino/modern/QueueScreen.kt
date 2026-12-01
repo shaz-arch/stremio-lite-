@@ -385,8 +385,6 @@ private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
     // Waiting as its folder shows it: films waiting (for a stream, for better, not out yet) and followed shows.
     val g = WaitingModel.groups(q)
     val m = contentsOf(q) + (WFolder.WAITING to (g.stream + g.better + g.episodes + g.seasons).distinctBy { it.id })
-    lastAll = m
-    ReleaseInfo.want(m.values.flatten())
     // Pinned: each with where it is now ("Waiting · no stream yet").
     val pinned = app.stremiolite.Pinned.parse(AccountLibrary.raw(app.stremiolite.Pinned.ID)).map { e ->
         val at = ALL_PARTS.firstNotNullOfOrNull { f -> m[f].orEmpty().firstOrNull { it.titleId == e.id || it.id == e.id }?.let { f to it } }
@@ -437,6 +435,67 @@ private fun contentsOf(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
             else -> emptyList()
         }
     }
+}
+
+/**
+ * The Basket's lists and its heavier folder lines (Calendar, Waiting), built off the screen's
+ * thread so stream checks landing one by one don't stall scrolling. Changes that arrive while a
+ * build runs are folded into one more build. The first build (nothing to show yet) is done at once.
+ */
+object BasketModel {
+    var all by mutableStateOf<Map<WFolder, List<Queue.Item>>?>(null)
+        private set
+    var lines by mutableStateOf<Map<WFolder, String>>(emptyMap())
+        private set
+    private var building = false
+    private var again = false
+    private var generation = 0
+
+    private class Built(val all: Map<WFolder, List<Queue.Item>>, val lines: Map<WFolder, String>)
+
+    private fun build(q: Queue.Lists): Built {
+        val m = contents(q)
+        val g = WaitingModel.groups(q)
+        val shows = g.seasons.size + g.episodes.size
+        val waiting = if (g.count == 0) "empty" else listOfNotNull(g.films.takeIf { it > 0 }?.let { "$it film" + if (it == 1) "" else "s" },
+            shows.takeIf { it > 0 }?.let { "$it show" + if (it == 1) "" else "s" }).joinToString(" · ")
+        return Built(m, mapOf(WFolder.CALENDAR to CalendarModel.summaryNow(), WFolder.WAITING to waiting))
+    }
+
+    private fun apply(b: Built) {
+        lastAll = b.all
+        ReleaseInfo.want(b.all.values.flatten())
+        all = b.all
+        lines = b.lines
+    }
+
+    /** The lists to show now: built at once the first time. */
+    fun now(): Map<WFolder, List<Queue.Item>> = all ?: run {
+        CalendarModel.prime()
+        apply(app.stremiolite.Timings.time("· Basket lists (first)") { build(MyQueue.lists()) })
+        all.orEmpty()
+    }
+
+    /** Something changed: build again in the background. */
+    fun refresh() {
+        if (all == null) { now(); return }
+        if (building) { again = true; return }
+        building = true
+        // Read here, on the screen's thread: the library and the Calendar's setup.
+        val q = MyQueue.lists()
+        AccountLibrary.infos()
+        CalendarModel.prime()
+        val gen = generation
+        ModernPlatform.async({ app.stremiolite.Timings.time("· Basket lists") { build(q) } }) { r ->
+            building = false
+            if (gen != generation) return@async
+            // Very rarely a background read meets a change mid-way: then it's built here instead.
+            apply(r.getOrElse { build(MyQueue.lists()) })
+            if (again) { again = false; refresh() }
+        }
+    }
+
+    fun forget() { generation++; building = false; again = false; all = null; lines = emptyMap() }
 }
 
 /** The folder's status, as Classic shows it under each Watching line. */
@@ -518,7 +577,9 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val cv = CalendarModel.version
     val sv = SharedModel.version
     LaunchedEffect(Unit) { CalendarModel.summary(); SharedModel.refresh() }
-    val all = remember(version, checked, picks, wv, rv, cv, sv) { app.stremiolite.Timings.time("· Basket lists") { contents(q) } }
+    // Built in the background as things change (see BasketModel); shown at once from the last build.
+    LaunchedEffect(version, checked, picks, wv, rv, cv, sv) { BasketModel.refresh() }
+    val all = BasketModel.all ?: BasketModel.now()
     LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; Perf.openedOnce("Basket") }
     // What changed since last time goes to Alerts (moves, checks, dates).
     LaunchedEffect(all) { AlertsModel.observe(all) }
@@ -574,7 +635,7 @@ private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: 
             Glyph(f.icon, if (lit) Ink.amber else Ink.text, 22.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(f.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 20.sp else 17.sp, color = if (lit) Ink.amber else Ink.text)
-                val st = status(f, items)
+                val st = BasketModel.lines[f] ?: status(f, items)
                 if (st.isNotEmpty()) Text(st, fontFamily = Mono, fontSize = 13.sp, color = if (lit) Ink.amber else Ink.dim)
             }
             Text("►", fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
@@ -607,7 +668,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     if (f == WFolder.WAITING) LaunchedEffect(f) { WaitingModel.load() }
     @Suppress("UNUSED_VARIABLE") val cv = CalendarModel.version
     if (f == WFolder.CALENDAR) LaunchedEffect(f) { CalendarModel.open() }
-    val waitGroups = if (f == WFolder.WAITING) WaitingModel.groups(MyQueue.lists()) else null
+    val waitGroups = if (f == WFolder.WAITING) remember(Library.version, wv, QueueNav.checked) { WaitingModel.groups(MyQueue.lists()) } else null
     // Opening Alerts counts as seeing them (marked "new" until you leave).
     if (f == WFolder.ALERTS) androidx.compose.runtime.DisposableEffect(Unit) { AlertsModel.seen(); onDispose { AlertsModel.markSeen() } }
     // Ready: what's new is highlighted on this visit, and counts as seen once you leave.
