@@ -489,6 +489,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     LaunchedEffect(version) { ForYouModel.refresh() }
     // The basket's titles are checked (to Check Out) and Next watch's films too, while Watching is open.
     LaunchedEffect(version) { MyQueue.checkQueue { true }; MyQueue.checkContinue(); WatchlistSync.check() }
+    LaunchedEffect(Unit) { WatchlistSync.check() }
     val wv = WaitingModel.version
     val rv = ReleaseInfo.version
     LaunchedEffect(Unit) { WaitingModel.load() }
@@ -642,6 +643,10 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     if (WaitingModel.showsLoading) Text("Checking the shows you follow…", fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
                 }
                 if (f == WFolder.WAITING && MyQueue.checkNote.isNotEmpty()) Text(MyQueue.checkNote, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+                if (f == WFolder.CHECKOUT) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(WatchlistSync.line().ifEmpty { "Watchlist: not checked yet" }, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim, modifier = Modifier.weight(1f))
+                    Button(if (WatchlistSync.running) "Checking…" else "Check watchlist now") { WatchlistSync.check(force = true) }
+                }
                 if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
                 when {
                     f.later.isNotEmpty() -> Text(f.later, fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
