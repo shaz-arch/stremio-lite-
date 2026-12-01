@@ -380,7 +380,7 @@ fun TimingsScreen(tv: Boolean) {
         if (frames.isEmpty()) note("Nothing drawn yet.") else frames.forEach { (k, s) -> info(k, s, tv) }
         note("A dropped frame took longer than the screen's refresh (a stutter); a hitch is over 100 ms (a visible pause).")
         head("Timings")
-        val t = Timings.lines()
+        val t = app.stremiolite.Timings.lines()
         if (t.isEmpty()) note("Nothing timed yet.") else t.forEach { (k, s) -> info(k, s, tv) }
         item { Button("Clear and start again") { Perf.clear(); TimingsPage.version++ } }
     }
