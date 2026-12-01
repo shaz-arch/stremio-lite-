@@ -34,6 +34,7 @@ import app.stremiolite.KidsTime
 import app.stremiolite.Meta
 import app.stremiolite.Platform
 import app.stremiolite.Stremio
+import app.stremiolite.Http
 
 /**
  * The kids lock on Modern, the same as Classic's ([KidsLock]): a parent PIN, which profiles are
@@ -162,7 +163,7 @@ object Kids {
                 ModernPlatform.async({ runCatching { Stremio.logout(key) } }) {}
                 save(KidsLock.NONE)
                 done("Kids lock cleared. Set a new PIN in You › Profiles.")
-            }.onFailure { done("Couldn't sign in: " + (if (it is Stremio.ApiError) it.message else app.stremiolite.Http.describe(it))) }
+            }.onFailure { done("Couldn't sign in: " + (if (it is Stremio.ApiError) it.message else Http.describe(it))) }
         }
     }
 }
