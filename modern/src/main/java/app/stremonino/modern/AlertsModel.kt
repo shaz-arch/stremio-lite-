@@ -42,7 +42,7 @@ object AlertsModel {
      * (dates set or moved, moves between lists) is for info.
      */
     fun act(a: Alerts.Alert, pins: Set<String> = pins()): Boolean =
-        a.kind == "watchlist" || a.id.substringBefore(':') in pins ||
+        a.kind == "watchlist" || a.kind == "episode" || a.id.substringBefore(':') in pins ||
             (a.kind == "where" && a.text.endsWith("to Ready")) ||
             (a.kind == "status" && (a.text.startsWith("a stream turned up") || a.text.startsWith("no longer plays") || a.text.startsWith("checked:")))
 

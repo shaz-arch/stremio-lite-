@@ -80,5 +80,6 @@ class MainActivity : ComponentActivity() {
 
     private fun openFrom(i: Intent?) {
         if (i?.getBooleanExtra(WaitingCheck.OPEN_READY, false) == true) { QueueNav.folder = WFolder.READY; i.removeExtra(WaitingCheck.OPEN_READY) }
+        if (i?.getBooleanExtra(WaitingCheck.OPEN_ALERTS, false) == true) { QueueNav.folder = WFolder.ALERTS; i.removeExtra(WaitingCheck.OPEN_ALERTS) }
     }
 }

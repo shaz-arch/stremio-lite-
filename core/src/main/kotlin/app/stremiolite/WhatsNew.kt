@@ -8,6 +8,11 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(338, listOf(
+            "Modern: the streams line at the top of Basket and Browse shows when all's working (green) as well as when there's a problem.",
+            "Modern: Waiting is checked when the app opens if the last check is over 6 hours old, so a TV moves films to Ready on its own too.",
+            "Modern (phone): notifications as Classic's, every 6 hours in the background: films now available, new episodes and seasons (also in Alerts), and alerts to act on from your other devices.",
+        )),
         Note(335, listOf(
             "Modern: Shared lists' page has your lists and Join, with Make a new list on its own page; what you type stays above the keyboard; a smaller Shared list button on title pages; a hiccup on the list service is tried again.",
             "Modern: every Basket folder splits into Films and Shows sections, and the film and TV icons are easier to tell apart.",

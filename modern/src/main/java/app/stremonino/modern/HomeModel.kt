@@ -97,6 +97,8 @@ object HomeModel {
                 // Continue watching checked for streams, and new watchlist titles into the basket.
                 MyQueue.checkContinue()
                 WatchlistSync.check()
+                // Waiting: a TV has no background check, so it's checked here when due (any device).
+                MyQueue.checkWaitingIfDue()
                 done()
             }.onFailure { e ->
                 status = "Couldn't load your add-ons: " + Http.describe(e)
