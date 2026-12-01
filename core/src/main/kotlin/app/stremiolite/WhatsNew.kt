@@ -8,6 +8,10 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(329, listOf(
+            "Modern: a new profile's sign-in has Back to your other profiles, even after closing the app; signing in to an account already on the device goes to that profile instead of a second copy.",
+            "Modern: You › Share Stremonino, as Classic's: Modern, Classic and Linux links to share (or QR codes on a TV) with both Downloader codes. Classic's share page lists Modern too.",
+        )),
         Note(328, listOf(
             "Modern has its own Downloader code: 3823409 (Classic stays 4200313).",
             "Modern: create a free Stremio account on the sign-in screen (after agreeing to Stremio's terms).",
