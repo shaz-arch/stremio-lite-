@@ -397,6 +397,11 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val wv = WaitingModel.version
     val rv = ReleaseInfo.version
     LaunchedEffect(Unit) { WaitingModel.load() }
+    // The latest from your account whenever Basket is open (another device may have played or
+    // moved something), and again every minute while it stays open.
+    LaunchedEffect(Unit) {
+        while (true) { Library.pull(force = true); kotlinx.coroutines.delay(60_000) }
+    }
     val all = remember(version, checked, picks, wv, rv) { contents(q) }
     // What changed since last time goes to Alerts (moves, checks, dates).
     LaunchedEffect(all) { AlertsModel.observe(all) }

@@ -144,11 +144,13 @@ object Playback {
         if (PlaySettings.skipIntros && ':' in w.videoId && app.stremiolite.Skips.known(w.videoId) == null)
             app.stremiolite.Platform.async.background({ app.stremiolite.Skips.find(w.videoId) }) { }
         // Subtitles in your language (Settings › Subtitles, from Classic), found while the streams are.
-        subs = if (language().codes.isEmpty()) null else SubtitleFetch.get(w.type, w.videoId, HomeModel.addons)
+        // (Always, so the title's Subtitles choice can list them even when set to Off or the file's own.)
+        subs = SubtitleFetch.get(w.type, w.videoId, HomeModel.addons).also { s -> s.listen { answers++ } }
         val f = StreamFetch(w.type, w.videoId, HomeModel.addons)
+        verified = 0
         fetch = f.listen {
             answers++
-            if (f.done && doneAt == 0L) doneAt = System.currentTimeMillis()
+            if (f.done && doneAt == 0L) { doneAt = System.currentTimeMillis(); verify(w.videoId, f) }
         }
     }
 
@@ -191,6 +193,24 @@ object Playback {
     /** A player is open now (launched, not yet back). */
     fun playing(): Boolean = prefs.getString("pending", null) != null
 
+    /** 0 = not tested yet, 1 = testing, 2 = Play best's pick tested (or none opened). */
+    private var verified by mutableIntStateOf(0)
+
+    /** Check streams, as Play best does: tests that the pick really opens, and the next ones if it doesn't. */
+    private fun verify(vid: String, f: StreamFetch) {
+        verified = 1
+        fun step(n: Int) {
+            if (videoId != vid) return
+            val s = Best.pick(f.found.filter { it.url !in bad }, minutes, prefer)
+            if (s == null || n >= 3) { verified = 2; answers++; if (videoId == vid && !playing() && status.contains("streams found")) status = summary(); return }
+            app.stremiolite.Platform.async.background({ app.stremiolite.StreamCheck.broken(s.url) }) { r ->
+                if (r.getOrDefault(false)) { bad += s.url; step(n + 1) }
+                else { verified = 2; answers++; if (videoId == vid && !playing() && status.contains("streams found")) status = summary() }
+            }
+        }
+        step(0)
+    }
+
     /** Streams found not to open (a tiny clip, an error): Play best passes them by, the list warns. */
     private val bad = java.util.Collections.synchronizedSet(HashSet<String>())
 
@@ -216,11 +236,14 @@ object Playback {
     private fun summary(): String {
         val f = fetch ?: return ""
         if (!f.done) return "Finding streams… ${f.found.size} so far"
-        val best = Best.pick(f.found, minutes, prefer)
+        val best = Best.pick(f.found.filter { it.url !in bad }, minutes, prefer)
+        val anyPick = Best.pick(f.found, minutes, prefer) != null
         return when {
             f.found.isEmpty() -> "No streams yet. Tell me when one is available, below."
+            best == null && anyPick && verified == 2 -> "${f.found.size} found, but none opens (placeholder clips, not the film): Wait for a stream"
             best == null -> "${f.found.size} found, none Play best would pick (see Choose a stream)"
-            else -> "${f.found.size} streams found in ${seconds()} s · Play best would play: ${best.summary}"
+            verified == 1 -> "${f.found.size} streams found in ${seconds()} s · checking Play best's pick opens…"
+            else -> "${f.found.size} streams found in ${seconds()} s · Play best would play: ${best.summary}" + if (verified == 2) " ✓ opens" else ""
         } + (f.failsafeLine()?.let { " · fail-safe used" } ?: "") + subtitleLine().let { if (it.isEmpty()) "" else " · $it" }
     }
 
