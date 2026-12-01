@@ -9,6 +9,8 @@ import app.stremiolite.Queue
 import app.stremiolite.WaitingList
 import app.stremiolite.WatchlistSeen
 import app.stremiolite.Http
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Your watchlist row (the MDBList Watchlist in Browse, or any row named "watchlist"): what you add
