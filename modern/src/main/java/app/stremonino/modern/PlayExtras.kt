@@ -44,7 +44,7 @@ object SubChoice {
     fun init(p: SharedPreferences) { prefs = p }
 
     /** "off", "own", "lang|addon" (addon may be ""), or null (your usual). */
-    fun of(titleId: String): String? = prefs?.getString("sub:$titleId", null)
+    fun of(titleId: String): String? = null   // parked: subtitles are automatic (your language's file, else the video's own)
 
     fun set(titleId: String, v: String?) {
         prefs?.edit()?.apply { if (v == null) remove("sub:$titleId") else putString("sub:$titleId", v) }?.apply()

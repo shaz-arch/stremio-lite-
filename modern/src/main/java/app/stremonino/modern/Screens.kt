@@ -222,15 +222,14 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         Button("Set up Stremonino") { HomeModel.loadOnce(); SetupFlow.begin(); Pages.open(SetupPage.Overview) }
         Button("Your keys") { Pages.open(SetupPage.Keys) }
         Button("Arrange your rows") { HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangePage.Folder("")) }
-        val just = Playback.player == Playback.JUST
-        Button("Player: " + if (just) "Just Player" else "VLC", icon = null) {
-            Playback.choosePlayer(if (just) Playback.VLC else Playback.JUST)
-        }
+        Button("Player: " + Playback.playerName(), icon = null) { Playback.choosePlayer(Playback.nextPlayer()) }
         Text(
-            when {
-                !just -> "VLC only takes subtitles as a file on this device, so it needs All files access (Settings › Apps › VLC › Permissions)."
-                Playback.installed(Playback.JUST) -> "Just Player loads subtitle links itself, as Stremio's player does: nothing to allow."
-                else -> "Just Player isn't installed: get it from the Play Store or Amazon Appstore. Until then VLC plays."
+            "Subtitles are automatic: a subtitle file in your language when your add-ons have one, otherwise the video's own. " + when (Playback.player) {
+                Playback.MPV -> if (Playback.installed(Playback.MPV)) "mpv is Stremio's player: set your subtitle language once in mpv's own settings and it picks the video's own English track itself."
+                    else "mpv isn't installed: get \"mpv\" (mpv-android) from the Play Store or GitHub. Until then VLC plays."
+                Playback.JUST -> if (Playback.installed(Playback.JUST)) "Just Player loads subtitle links itself; for the video's own tracks it may pick the file's default language (switch in its subtitle menu). mpv picks by your language."
+                    else "Just Player isn't installed: get it from the Play Store or Amazon Appstore. Until then VLC plays."
+                else -> "VLC only takes subtitles as a file on this device, so it needs All files access (Settings › Apps › VLC › Permissions)."
             },
             fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
         // Playing: Autoplay, intros, the sleep timer.

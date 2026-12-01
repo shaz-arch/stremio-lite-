@@ -8,6 +8,10 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(318, listOf(
+            "Modern: subtitles are automatic again (no Subtitles button on the title page): a file in your language from your add-ons, otherwise the video's own.",
+            "Modern: mpv (Stremio's player) can be your player (You › Player): it picks the video's own subtitles in the language set in its settings.",
+        )),
         Note(317, listOf(
             "Check streams tests that Play best's pick really opens, as Play best does: 'none opens… Wait for a stream' when they're placeholder clips.",
             "Basket fetches the latest from your account whenever it's open (and every minute), so titles played on another device move straight away.",
