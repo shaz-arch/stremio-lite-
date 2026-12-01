@@ -1,0 +1,46 @@
+name: Shared lists service
+
+on:
+  push:
+    branches: [main]
+    paths: ["lists-service/**", ".github/workflows/lists-service.yml"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lists-service
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check the secrets are there
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Add the CLOUDFLARE_API_TOKEN secret"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Add the CLOUDFLARE_ACCOUNT_ID secret"; exit 1; }
+      - name: The database (made the first time)
+        run: |
+          npx --yes wrangler@3 d1 list --json > dbs.json || true
+          ID=$(node -e 'try{const d=JSON.parse(require("fs").readFileSync("dbs.json","utf8"));const x=d.find(x=>x.name==="stremonino-lists");console.log(x?x.uuid:"")}catch(e){console.log("")}')
+          if [ -z "$ID" ]; then
+            npx --yes wrangler@3 d1 create stremonino-lists
+            npx --yes wrangler@3 d1 list --json > dbs.json
+            ID=$(node -e 'const d=JSON.parse(require("fs").readFileSync("dbs.json","utf8"));console.log(d.find(x=>x.name==="stremonino-lists").uuid)')
+          fi
+          test -n "$ID"
+          sed -i "s/DATABASE_ID/$ID/" wrangler.toml
+          npx --yes wrangler@3 d1 execute stremonino-lists --remote --file schema.sql
+      - name: Deploy
+        run: npx --yes wrangler@3 deploy 2>&1 | tee deploy.log
+      - name: Check it answers
+        run: |
+          URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          echo "SERVICE_URL=$URL"
+          sleep 5
+          curl -fsS "$URL/" ; echo
