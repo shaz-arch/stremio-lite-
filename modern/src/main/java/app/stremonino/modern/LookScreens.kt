@@ -51,10 +51,18 @@ object Look {
 
     fun init(c: Context) {
         prefs = c.getSharedPreferences("look", Context.MODE_PRIVATE)
-        mode = prefs?.getInt("mode", SYSTEM) ?: SYSTEM
+        refresh()
     }
 
-    fun nextMode() { mode = (mode + 1) % 3; prefs?.edit()?.putInt("mode", mode)?.apply() }
+    /** The theme as the account has it (or this device, with Look kept to it). */
+    fun refresh() { mode = Shared.int("modernTheme", prefs?.getInt("mode", SYSTEM) ?: SYSTEM).coerceIn(0, 2); clockVersion++ }
+
+    fun nextMode() {
+        mode = (mode + 1) % 3
+        prefs?.edit()?.putInt("mode", mode)?.apply()
+        Shared.putInt("modernTheme", mode)
+        if (!Shared.flag("lookLocal")) Shared.send()
+    }
     fun modeLabel() = when (mode) { DARK -> "Dark"; LIGHT -> "Light"; else -> "Follow system" }
 
     /** Classic's clock choices, in the same order (the setting is shared with Classic). */
@@ -71,7 +79,7 @@ object Look {
     )
 
     fun clock(): Pair<String, String> = clocks.getOrElse(Shared.int("clock", 0)) { clocks[0] }
-    fun nextClock() { Shared.putInt("clock", (Shared.int("clock", 0) + 1) % clocks.size); Shared.send(); clockVersion++ }
+    fun nextClock() { Shared.putInt("clock", (Shared.int("clock", 0) + 1) % clocks.size); if (!Shared.flag("lookLocal")) Shared.send(); clockVersion++ }
 }
 
 /** The clock (Classic's choice), ticking; nothing when it's off. */
@@ -118,12 +126,12 @@ object RatingsPage : Page()
 @Composable
 fun RatingsScreen(tv: Boolean) {
     var ver by remember { mutableIntStateOf(0) }
-    @Suppress("UNUSED_VARIABLE") val v = ver
     val order = Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null })
     fun name(k: String) = Ratings.SOURCES.firstOrNull { it.first == k }?.second ?: k
     fun setOrder(o: List<String>) { Shared.putText("ratingsOrder", o.joinToString(",")); Shared.send(); ver++ }
     fun flip(k: String) { Shared.putFlag(k, !Shared.flag(k)); Shared.send(); ver++ }
     PageList(tv, RatingsPage, "Ratings") {
+        @Suppress("UNUSED_VARIABLE") val v = ver
         item { ListLine("Vote counts", if (Shared.flag("ratingsVotes")) "on" else "off", tv) { flip("ratingsVotes") } }
         item { ListLine("Show as percentages", if (Shared.flag("ratingsPercent")) "on" else "off", tv) { flip("ratingsPercent") } }
         part("Shown, in this order")
@@ -152,12 +160,15 @@ fun RatingsScreen(tv: Boolean) {
 class AddonsPage : Page() {
     val checks = mutableStateMapOf<String, String>()
     var open by mutableStateOf<String?>(null)
+    var round by mutableIntStateOf(0)
+    var asking by mutableStateOf(false)
+    var note by mutableStateOf("")
 }
 
 @Composable
 fun AddonsScreen(p: AddonsPage, tv: Boolean) {
     val list = HomeModel.addons
-    LaunchedEffect(list.size) {
+    LaunchedEffect(list.size, p.round) {
         HomeModel.loadOnce()
         list.filter { it.transportUrl !in p.checks }.forEach { a ->
             if (a.isLocal) { p.checks[a.transportUrl] = "built in"; return@forEach }
@@ -184,7 +195,28 @@ fun AddonsScreen(p: AddonsPage, tv: Boolean) {
                 }
             }
         }
-        say("Add, remove or change add-ons on stremio.com or in Stremio itself; Set up Stremonino adds AIOStreams and AIOMetadata.")
+        part("More")
+        item { ListLine("Check connections again", "", tv) { p.checks.clear(); p.round++ } }
+        item { ListLine("Find add-ons", "community lists ›", tv) { Pages.open(FindAddonsPage()) } }
+        item { ListLine("Install or replace an add-on by link", "›", tv) { p.asking = true } }
+        if (p.note.isNotEmpty()) say(p.note, amber = true)
+        say("Removing an add-on is done on stremio.com or in Stremio. Set up Stremonino adds AIOStreams and AIOMetadata.")
+    }
+    if (p.asking) AskText("Add-on link", "Paste the add-on's install link (…/manifest.json). If you already have this add-on, it's replaced.") { link ->
+        p.asking = false
+        if (!link.isNullOrBlank()) AddonInstall.install(link) { p.note = it; p.checks.clear(); p.round++ }
+    }
+}
+
+/** Installs an add-on on your account by its link, then reloads your rows and add-ons. */
+object AddonInstall {
+    fun install(link: String, done: (String) -> Unit) {
+        val key = Account.authKey ?: return done("Sign in first")
+        done("Installing…")
+        ModernPlatform.async({ app.stremiolite.Stremio.installAddon(key, link.trim()) }) { r ->
+            r.onSuccess { name -> done("Installed: $name. Your rows and add-ons are reloading."); HomeModel.reload() }
+                .onFailure { e -> done("Couldn't install: " + if (e is app.stremiolite.Stremio.ApiError) e.message else Http.describe(e)) }
+        }
     }
 }
 
@@ -243,11 +275,11 @@ object SpeedPage : Page()
 
 @Composable
 fun SpeedScreen(tv: Boolean) {
-    @Suppress("UNUSED_VARIABLE") val v = Speed.version
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Health.Outcome?>(null) }
     val fmt = remember { java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.UK) }
     PageList(tv, SpeedPage, "Stream speed") {
+        @Suppress("UNUSED_VARIABLE") val v = Speed.version
         val h = Speed.history()
         val usual = SpeedTest.typical(h)
         say(if (usual == null) "Not measured yet." else SpeedTest.advice(usual))

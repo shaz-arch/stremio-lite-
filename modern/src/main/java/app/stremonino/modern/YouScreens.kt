@@ -63,15 +63,18 @@ private val youScroll = androidx.compose.foundation.lazy.LazyListState()
  */
 @Composable
 fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
-    @Suppress("UNUSED_VARIABLE") val kv = Kids.version
-    @Suppress("UNUSED_VARIABLE") val sv = SleepArm.version
-    @Suppress("UNUSED_VARIABLE") val wv = StreamWatch.version
     var ver by remember { mutableIntStateOf(0) }
-    @Suppress("UNUSED_VARIABLE") val v = ver
     var unlocked by remember { mutableStateOf(false) }
     var confirmOut by remember { mutableStateOf(false) }
+    var reloadNote by remember { mutableStateOf("") }
     val c = LocalContext.current
     YouList(tv, youScroll) {
+        // Read inside the list, so each line redraws when its value changes.
+        @Suppress("UNUSED_VARIABLE") val kv = Kids.version
+        @Suppress("UNUSED_VARIABLE") val sv = SleepArm.version
+        @Suppress("UNUSED_VARIABLE") val wv = StreamWatch.version
+        @Suppress("UNUSED_VARIABLE") val v = ver
+        @Suppress("UNUSED_VARIABLE") val lv = Look.mode
         item(key = "head") { Heading("You", tv) }
         item(key = "who") {
             Text((Profiles.current()?.name ?: "You") + "  ·  " + Account.email.ifEmpty { "signed in" }, fontFamily = Body, fontSize = 15.sp, color = Ink.text)
@@ -100,6 +103,9 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
 
         head("Look")
         line("Theme", Look.modeLabel(), tv) { Look.nextMode() }
+        line("Theme and clock", if (Shared.flag("lookLocal")) "this device only" else "the same on all your devices", tv) {
+            Shared.putFlag("lookLocal", !Shared.flag("lookLocal")); if (!Shared.flag("lookLocal")) Shared.send(); ver++
+        }
         @Suppress("UNUSED_VARIABLE") val cv = Look.clockVersion
         line("Clock", Look.clock().first, tv) { Look.nextClock() }
         line("Ratings", "which scores, in what order ›", tv) { Pages.open(RatingsPage) }
@@ -119,7 +125,13 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         line("Your streams", "AIOStreams ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Streams) }
         line("Your rows", "AIOMetadata ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Rows) }
         line("Your add-ons", "${HomeModel.addons.size} · versions, connecting ›", tv) { HomeModel.loadOnce(); Pages.open(AddonsPage()) }
-        line("Reload my rows and add-ons", "${HomeModel.rows.size} rows ›", tv) { HomeModel.forget(); HomeModel.loadOnce(); StreamWatch.check(force = true) }
+        line("Reload my rows and add-ons", "${HomeModel.rows.size} rows ›", tv) {
+            reloadNote = "Reloading your rows and add-ons…"
+            HomeModel.reload { reloadNote = if (HomeModel.status.startsWith("Couldn't")) HomeModel.status
+                else "Reloaded: ${HomeModel.rows.size} rows from ${HomeModel.addons.size} add-ons ✓" }
+            StreamWatch.check(force = true)
+        }
+        if (reloadNote.isNotEmpty()) note(reloadNote)
 
         head("Checks")
         line("Streams", StreamWatch.line() + " ›", tv) { Pages.open(HealthPage()) }
@@ -130,9 +142,11 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
 
         head("About")
         val up = Updates.available
-        line(if (up != null) "Install build $up" else "Check for updates", Updates.status.ifEmpty { "build " + BuildConfig.VERSION_NAME }, tv) {
+        line(if (up != null) "Install build $up" else "Check for updates", if (up != null) "new build ready ›" else "build " + BuildConfig.VERSION_NAME, tv) {
             if (up != null) Updates.install(c) else Updates.check(force = true)
         }
+        // What the check found, on a line of its own (as Classic: "You're on the latest build").
+        if (Updates.status.isNotEmpty()) note(Updates.status)
         line("What's new", "›", tv) { Pages.open(WhatsNewPage) }
         line(if (confirmOut) "Yes, sign out" else "Sign out of this profile", if (confirmOut) "press again" else "", tv) {
             if (confirmOut) onSignOut() else confirmOut = true
@@ -183,8 +197,8 @@ object SleepPage : Page()
 
 @Composable
 fun SleepScreen(tv: Boolean) {
-    @Suppress("UNUSED_VARIABLE") val sv = SleepArm.version
     YouList(tv, SleepPage.list) {
+        @Suppress("UNUSED_VARIABLE") val sv = SleepArm.version
         item { Button("Back") { Pages.back() } }
         item { Heading("Sleep timer", tv) }
         note(if (Sleep.on) Sleep.summary() else "Off. When time's up, Stremonino comes to the front so the player pauses, and Autoplay doesn't start the next episode.")

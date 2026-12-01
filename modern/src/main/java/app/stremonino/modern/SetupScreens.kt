@@ -105,12 +105,13 @@ private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
 
 @Composable
 private fun Form(tv: Boolean, title: String, sub: String = "", body: LazyListScope.() -> Unit) {
-    @Suppress("UNUSED_VARIABLE") val v = Setup.version
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Read here, inside the list: a changed setting redraws its lines (read outside, the list kept the old text).
+        @Suppress("UNUSED_VARIABLE") val v = Setup.version
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button("Back") { Pages.back() }
@@ -440,12 +441,12 @@ private fun Checklist(p: SetupPage.Checklist, tv: Boolean) {
     if (picks.tmdbKey.isBlank()) picks.tmdbKey = Shared.text("tmdbKey")
     if (picks.geminiKey.isBlank()) picks.geminiKey = Shared.text("geminiKey")
     var ver by remember { mutableIntStateOf(0) }
-    @Suppress("UNUSED_VARIABLE") val v = ver
     var ask by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     fun bump() { ver++ }
     val edit = p.edit
     Form(tv, if (edit != null) "Categories" else "Create your rows") {
+        @Suppress("UNUSED_VARIABLE") val v = ver
         if (msg.isNotEmpty()) item { Text(msg, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
         if (edit == null) line("Region", picks.region.label + " ›", tv) {
             picks.region = if (picks.region == RowSetup.Region.UK) RowSetup.Region.US else RowSetup.Region.UK

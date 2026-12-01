@@ -90,6 +90,8 @@ object HomeModel {
                 status = if (front.isEmpty()) "No rows on Browse ($why)." else ""
                 // Your streams, checked quietly (every few hours) so a problem shows before you sit down.
                 StreamWatch.check()
+                // The theme and clock from the account (another device may have changed them).
+                Look.refresh()
                 // This connection's speed, re-measured every few hours (Play best keeps to it).
                 Speed.maybe()
                 done()
@@ -167,6 +169,13 @@ object HomeModel {
                 res.onSuccess { r.items = it.distinctBy { m -> m.id } }.onFailure { if (r.items == null) r.failed = true }
             }
         }
+    }
+
+    /** Fresh add-ons and rows from the account now ([done] when they're in). */
+    fun reload(done: () -> Unit = {}) {
+        forget()
+        started = true
+        load(done)
     }
 
     fun forget() {

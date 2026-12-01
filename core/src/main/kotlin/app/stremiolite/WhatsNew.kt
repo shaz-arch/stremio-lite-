@@ -8,6 +8,12 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(326, listOf(
+            "Modern: settings that didn't change when pressed now do (your country, rows' size, services and categories, watched films, follow shows).",
+            "Modern: Reload my rows and add-ons says when it's done; Check for updates says when you're on the latest build.",
+            "Modern: Theme and clock the same on all your devices, or this device only.",
+            "Modern: Your add-ons has Check connections again, Find add-ons (community lists) and Install by link.",
+        )),
         Note(324, listOf(
             "Modern: Look — Theme (follow system, dark or light), Clock (Classic's choices, beside the headings or under the menu on a TV) and Ratings (which scores, order, votes, percentages).",
             "Modern: Your keys' Get key opens the key's page (or shows a QR code to scan on a TV).",
