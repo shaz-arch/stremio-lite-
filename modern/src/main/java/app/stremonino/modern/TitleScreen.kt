@@ -486,12 +486,14 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
     val f0 = Playback.fetch
     val playsNow = NextStatus.of(id)?.group == NextStatus.Group.READY ||
         (Playback.titleId == id && f0 != null && f0.done && app.stremiolite.StreamParse.hasPlayable(f0.found))
+    // Check out: coloured with a tick once it's there, like Favourites and Next watch (tap again to take it off).
+    @Suppress("UNUSED_VARIABLE") val unused = playsNow
     Button(
-        if (basket) "In your basket ✓  (tap to take it out)" else "Add to basket",
-        Modifier.fillMaxWidth(), primary = !basket && !playsNow, icon = Icons.Outlined.ShoppingBasket,
+        if (basket) "Check out ✓" else "Check out",
+        Modifier.fillMaxWidth(), primary = basket, icon = Icons.Outlined.ShoppingBasket,
     ) {
         MyQueue.toggleBasket(id, type, name, year)
-        note = if (basket) "Taken out of the basket" else "In the basket: its streams are checked, then choose in Basket › Check out"
+        note = if (basket) "Taken off Check out" else "On Check out: its streams are checked, then choose in Basket › Check out"
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Tile("Favourites", Icons.Outlined.FavoriteBorder, fav, Modifier.weight(1f)) {

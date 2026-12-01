@@ -36,7 +36,8 @@ object Glyphs {
     }
 
     /** A mark's word, without its old text symbol ("watched", "ready"…). */
-    fun word(mark: String?): String = app.stremiolite.Queue.word(mark).substringAfter(' ').let { if (it == "♡") "favourite" else it }
+    fun word(mark: String?): String = if (mark == Marks.BASKET) "check out"
+        else app.stremiolite.Queue.word(mark).substringAfter(' ').let { if (it == "♡") "favourite" else it }
 }
 
 /** An icon from the set, always the same size and in the text's colour. */

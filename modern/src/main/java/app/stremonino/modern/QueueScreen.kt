@@ -457,7 +457,7 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
         if (g.count == 0) "empty" else listOfNotNull(g.films.takeIf { it > 0 }?.let { "$it film" + if (it == 1) "" else "s" },
             shows.takeIf { it > 0 }?.let { "$it show" + if (it == 1) "" else "s" }).joinToString(" · ")
     }
-    WFolder.CHECKOUT -> if (items.isEmpty()) "empty: add titles with Add to basket" else {
+    WFolder.CHECKOUT -> if (items.isEmpty()) "empty: add titles with Check out on their page" else {
         val checking = items.count { NextStatus.of(it.id) == null }
         val ok = items.count { CheckOut.playable(it.id) }
         listOfNotNull(ok.takeIf { it > 0 }?.let { "$it play now" }, (items.size - checking - ok).takeIf { it > 0 }?.let { "$it to wait for" },

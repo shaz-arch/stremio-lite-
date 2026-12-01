@@ -8,6 +8,9 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(343, listOf(
+            "Modern: Add to basket is now Check out on a title's page, coloured with a tick once it's on (tap again to take it off), and posters say check out.",
+        )),
         Note(342, listOf(
             "Modern: Alerts and Ready light up only for what you haven't looked at: new alerts to act on and new Ready titles are highlighted inside, and opening the folder turns the highlight off.",
         )),
