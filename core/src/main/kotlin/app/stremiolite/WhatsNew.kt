@@ -8,6 +8,9 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(342, listOf(
+            "Modern: Alerts and Ready light up only for what you haven't looked at: new alerts to act on and new Ready titles are highlighted inside, and opening the folder turns the highlight off.",
+        )),
         Note(341, listOf(
             "Modern: Check watchlist sits beside Sort in Check out.",
             "Modern (phone): the background check runs every 3 hours and also notifies films that moved to Ready on another device (not ones you've already seen in the app). You › Checks has Notifications (when it last ran, and a test) and Run the background check now.",
