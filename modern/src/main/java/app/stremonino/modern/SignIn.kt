@@ -40,7 +40,17 @@ import kotlinx.coroutines.withContext
 
 /** Signing in with your Stremio account: a code to approve on another device, or email and password. */
 @Composable
-fun SignInScreen(tv: Boolean, done: () -> Unit) {
+fun SignInScreen(tv: Boolean, doneIn: () -> Unit) {
+    val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    // Already on this device as another profile: go to that one instead of making a second copy.
+    val done: () -> Unit = {
+        val dup = Profiles.sameAccount(Account.email, Account.authKey.orEmpty())
+        if (dup != null && act != null) {
+            val extra = Account.authKey
+            if (extra != null) ModernPlatform.async({ runCatching { Stremio.logout(extra) } }) {}
+            Profiles.useExisting(act, dup.id)
+        } else doneIn()
+    }
     var code by remember { mutableStateOf("") }
     var codeNote by remember { mutableStateOf("Getting a code…") }
     var email by remember { mutableStateOf("") }
@@ -123,7 +133,8 @@ fun SignInScreen(tv: Boolean, done: () -> Unit) {
                 Text("Add a profile: sign in with that person's Stremio account. It gets its own add-ons, Basket and history.",
                     fontFamily = Body, fontSize = 15.sp, color = Ink.dim)
                 val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
-                Button("Cancel: back to your profile") { act?.let { Profiles.cancelNew(it) } }
+                // Back to a profile that's signed in (this unfinished one is dropped).
+                Profiles.signedInOthers().forEach { p -> Button("Back to ${p.name}", Modifier.fillMaxWidth()) { act?.let { Profiles.leaveNew(it, p.id) } } }
             } else Text("Sign in with your Stremio account: the same one Classic uses.", fontFamily = Body, fontSize = 15.sp, color = Ink.dim)
 
             Column(

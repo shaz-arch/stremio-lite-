@@ -15,7 +15,11 @@ object AppShare {
 
     fun screen(app: MainActivity): Screen = Screen("Share Stremonino", listOfNotNull(
         if (app.isPhone) Row("Share all the links", "►", action = { send(app, AppLinks.message()) }) else null,
-        Row("──── Android phone, Fire Stick, Android TV ────"),
+        Row("──── Modern: posters (phones, Fire TV 4K, Android TV) ────"),
+        link(app, "Modern", AppLinks.MODERN, "Stremonino Modern for Android: ${AppLinks.MODERN}\nOn a Fire TV, in the Downloader app type the code ${AppLinks.MODERN_CODE}"),
+        Row(info("Downloader code", AppLinks.MODERN_CODE)),
+        Row(info("Or type in Downloader", AppLinks.MODERN.removePrefix("https://"))),
+        Row("──── Classic: Android phone, Fire Stick, Android TV ────"),
         link(app, "Android app", AppLinks.ANDROID, "Stremonino for Android: ${AppLinks.ANDROID}"),
         Row(info("Downloader code", AppLinks.DOWNLOADER_CODE)),
         Row(info("Or type in Downloader", AppLinks.ANDROID.removePrefix("https://"))),

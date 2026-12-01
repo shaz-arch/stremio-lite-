@@ -97,13 +97,37 @@ object Profiles {
         switchTo(a, before)
     }
 
-    /** There's a profile to go back to from this sign-in screen. */
-    fun canCancel(): Boolean = prefs.getString("before", null) != null && all().size > 1
+    /** There's a signed-in profile to go back to from this sign-in screen (even after closing the app). */
+    fun canCancel(): Boolean = signedInOthers().isNotEmpty()
 
     fun switchTo(a: Activity, id: String) {
         prefs.edit().putString("current", id).putBoolean("chosen", true).commit()
-        if (Account.authKey != null) prefs.edit().remove("before").commit()
         Restart.now(a)
+    }
+
+    /** The profiles that are signed in (to go back to from a new profile's sign-in). */
+    fun signedInOthers(): List<Profile> = all().filter { it.id != currentId && keys().containsKey(it.id) }
+
+    /** Signing in to an account already on this device: that profile, not a second copy of it. */
+    fun sameAccount(email: String, key: String): Profile? = all().firstOrNull { p ->
+        p.id != currentId && (Profiles.email(p.id).equals(email.trim(), ignoreCase = true) && email.isNotBlank() || keys()[p.id] == key)
+    }
+
+    /** Drops this (new) profile and goes to [existing] instead. */
+    fun useExisting(a: Activity, existing: String) {
+        val id = currentId
+        write(all().filter { it.id != id })
+        a.getSharedPreferences(name("account", id), Context.MODE_PRIVATE).edit().clear().commit()
+        prefs.edit().remove("before").commit()
+        switchTo(a, existing)
+    }
+
+    /** Leaves a new profile's sign-in (dropping the unfinished profile) for a signed-in one. */
+    fun leaveNew(a: Activity, to: String) {
+        val id = currentId
+        if (!keys().containsKey(id)) write(all().filter { it.id != id })
+        prefs.edit().remove("before").commit()
+        switchTo(a, to)
     }
 
     /** Ask "Who's watching?" when the app starts (with two or more profiles). */
