@@ -35,6 +35,35 @@ object RowsSetup {
     }
 
 
+    /** "Selected: 176 of 200 rows · 24 left": what the free server would count after saving. */
+    private fun selected(p: RowSetup.Picks, edit: AioRows.Loaded?): String {
+        val n = if (edit != null) RowSetup.serverCountFor(p, edit.catalogs) else RowSetup.count(p)
+        return "Selected: $n of ${RowSetup.SERVER_LIMIT} rows · " + if (n > RowSetup.SERVER_LIMIT) "${n - RowSetup.SERVER_LIMIT} over" else "${RowSetup.SERVER_LIMIT - n} left"
+    }
+
+    /** One category's rows, ticked one by one; choices stay when the categories are saved again. */
+    private fun categoryRows(app: MainActivity, p: RowSetup.Picks, category: String, edit: AioRows.Loaded?): Screen {
+        lateinit var s: Screen
+        fun build(): List<Row> {
+            val list = RowSetup.rowsIn(p, category)
+            val whole = category in p.categories
+            val rows = mutableListOf(Row(selected(p, edit)))
+            rows += Row((if (whole) "✓ " else "   ") + "The whole category", "${list.count { it.on }} of ${list.size} on", action = {
+                RowSetup.setCategory(p, category, !whole); s.rows = build(); app.refresh(s)
+            })
+            rows += Row("──── Rows ────")
+            list.forEach { r ->
+                rows += Row((if (r.on) "✓ " else "   ") + r.label, if (r.needsKey) "needs an MDBList key" else Catalogs.typeLabel(r.type), action = {
+                    if (!r.needsKey) { RowSetup.setRow(p, r.key, !r.on); s.rows = build(); app.refresh(s) }
+                })
+            }
+            return rows
+        }
+        s = Screen(category, emptyList())
+        s.rows = build()
+        return s
+    }
+
     /** The checklist. With [edit], it changes that install's rows; without, it creates a new install. */
     private fun checklist(app: MainActivity, p: RowSetup.Picks, edit: AioRows.Loaded?, password: String?): Screen {
         // A key remembered from an earlier setup on this device is filled in.
@@ -45,13 +74,15 @@ object RowsSetup {
         fun tick(on: Boolean) = if (on) "✓ " else "   "
         fun build(): List<Row> {
             val rows = mutableListOf<Row>()
+            // The running count against the free server's limit, as you tick.
+            rows += Row(selected(p, edit))
             if (edit == null) rows += Row("Region", "◄ ${p.region.label} ►", action = {
                 p.region = if (p.region == RowSetup.Region.UK) RowSetup.Region.US else RowSetup.Region.UK
                 p.services.clear(); p.services += RowSetup.defaultServices(p.region)
                 s.rows = build(); app.refresh(s)
             })
             else rows += Row("Region", p.region.label + " (set when created)")
-            rows += Row("Size", "◄ ${p.size.label} ►   about ${RowSetup.count(p)} rows" + (if (RowSetup.count(p) > RowSetup.SERVER_LIMIT) " (over 200!)" else ""), action = {
+            rows += Row("Size", "◄ ${p.size.label} ►", action = {
                 val sizes = RowSetup.Size.values()
                 RowSetup.resize(p, sizes[(p.size.ordinal + 1) % sizes.size])
                 s.rows = build(); app.refresh(s)
@@ -65,14 +96,11 @@ object RowsSetup {
                 })
                 rows += r
             }
-            rows += Row("──── Categories ────")
+            rows += Row("──── Categories (open one to tick its rows) ────")
             RowSetup.categories.forEach { c ->
-                lateinit var r: Row
-                r = Row(tick(c in p.categories) + c, "${RowSetup.countIn(p, c)} rows", action = {
-                    if (c in p.categories) p.categories -= c else p.categories += c
-                    s.rows = build(); app.refresh(s)
-                })
-                rows += r
+                val list = RowSetup.rowsIn(p, c)
+                val on = list.count { it.on }
+                rows += Row(tick(on > 0) + c, "$on of ${list.size} rows  ►", opens = { categoryRows(app, p, c, edit) })
             }
             if (edit != null) {
                 val others = RowSetup.others(edit.catalogs)
