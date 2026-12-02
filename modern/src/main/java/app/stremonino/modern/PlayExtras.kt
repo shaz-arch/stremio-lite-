@@ -18,15 +18,24 @@ object PlaySettings {
         private set
     var skipIntros by mutableStateOf(true)
         private set
+    /**
+     * When a title's page looks for streams (on this device): 0 straight away, 1 after a moment
+     * (as Classic: only if you stay on the page), 2 only when you ask (Play best or Check streams).
+     */
+    var titleLook by mutableStateOf(1)
+        private set
+    val titleLookNames = listOf("straight away", "after a moment", "only when I ask")
 
     fun init(c: Context) {
         prefs = c.getSharedPreferences("playing", Context.MODE_PRIVATE)
         autoplay = prefs.getBoolean("autoplay", true)
         skipIntros = prefs.getBoolean("skipIntros", true)
+        titleLook = prefs.getInt("titleLook", 1).coerceIn(0, 2)
         SubChoice.init(prefs)
     }
 
     fun toggleAutoplay() { autoplay = !autoplay; prefs.edit().putBoolean("autoplay", autoplay).apply() }
+    fun nextTitleLook() { titleLook = (titleLook + 1) % 3; prefs.edit().putInt("titleLook", titleLook).apply() }
     fun toggleSkipIntros() { skipIntros = !skipIntros; prefs.edit().putBoolean("skipIntros", skipIntros).apply() }
 }
 
