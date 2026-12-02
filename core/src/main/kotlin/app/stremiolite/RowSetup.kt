@@ -208,7 +208,7 @@ object RowSetup {
     class Choice(val key: String, val label: String, val type: String, val on: Boolean, val needsKey: Boolean)
 
     /** Every row of [category] in the catalogue (parts of merged rows left out), in catalogue order. */
-    fun rowsIn(p: Picks, category: String): List<Choice> = lite(p.region).filter { !it.part && group(it.name).first == category }.map {
+    fun rowsIn(p: Picks, category: String): List<Choice> = lite(p.region).filter { !it.part && it.cat == category }.map {
         val folder = it.name.substringBefore(": ", "").split(" > ").drop(1).map { s -> s.trim() }
         val rest = it.name.substringAfter(": ")
         Choice("${it.id}|${it.type}", (folder + rest).joinToString(" › "), it.type, isOn(it.id, it.type, it.name, p),
@@ -229,7 +229,10 @@ object RowSetup {
     }
 
     /** id, name and whether it's part of a merged row, for each row of a region (cached: counting runs on every tick). */
-    private class Lite(val id: String, val type: String, val name: String, val part: Boolean)
+    private class Lite(val id: String, val type: String, val name: String, val part: Boolean) {
+        /** Its category, worked out once (screens ask for every category's rows on each redraw). */
+        val cat: String by lazy { group(name).first }
+    }
     private val liteCache = HashMap<Region, List<Lite>>()
     private fun lite(r: Region): List<Lite> = synchronized(liteCache) {
         liteCache.getOrPut(r) {
