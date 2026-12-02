@@ -96,8 +96,27 @@ object Arrange {
     private fun row(app: MainActivity, key: String, path: String): Screen {
         val e = entries(app).firstOrNull { keyOf(it) == key }
         val name = e?.name ?: key
-        return Screen(name, listOf(
-            Row("Move to another folder", "►", opens = { destinations(app, key, path) }),
+        val isPick = e != null && BrowsePicks.owns(e.addon)
+        val copied = e?.let { BrowsePicks.copied(it) }
+        // An Index row can show on the front page too (staying in its folder); a pick comes off it.
+        val browse = when {
+            isPick -> Row("Take off the front page", action = {
+                if (copied != null) { val d = Settings.layout(app); Layout.setCopy(d, copied, false); save(app, d) }
+                else Settings.setHidden(app, key, true)
+                Home.redraw(); app.toast("Taken off the front page"); app.back()
+            })
+            e != null && e.folder != null -> {
+                val on = key in Settings.layout(app).copies
+                Row(if (on) "Take its copy off the front page" else "Also show on the front page", action = {
+                    val d = Settings.layout(app); Layout.setCopy(d, key, !on); save(app, d)
+                    Home.redraw(); app.toast(if (on) "Taken off the front page (still here)" else "On the front page too"); app.back()
+                })
+            }
+            else -> null
+        }
+        return Screen(name, listOfNotNull(
+            Row("Move to another folder", "►", opens = { destinations(app, key, path) }).takeIf { !isPick },
+            browse,
             Row("Rename", "►", action = {
                 ask(app, "Rename row", name) { n ->
                     val d = Settings.layout(app); Layout.rename(d, key, n); save(app, d)

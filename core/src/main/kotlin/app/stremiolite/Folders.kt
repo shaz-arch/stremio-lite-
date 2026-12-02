@@ -49,8 +49,12 @@ object Folders {
     fun rowKey(a: Addon, c: Addon.Catalog) = "${a.name}|${c.type}|${c.id}"
 
     /** Every openable, not hidden row, with its folder. */
-    fun entries(list: List<Addon>, hidden: Set<String>, layout: Layout.Data? = null): List<Entry> =
-        auto(list, hidden).let { if (layout == null) it else Layout.apply(it, layout) }
+    fun entries(list: List<Addon>, hidden: Set<String>, layout: Layout.Data? = null): List<Entry> {
+        val base = auto(list, hidden).let { if (layout == null) it else Layout.apply(it, layout) }
+        // Browse picks (copies of Index rows, and combined rows) after them, arranged the same way.
+        val picks = BrowsePicks.entries(list, base, layout, hidden).let { if (layout == null) it else Layout.apply(it, layout) }
+        return base + picks
+    }
 
     private fun auto(list: List<Addon>, hidden: Set<String>): List<Entry> {
         val pairs = rowAddons(list).filter { !it.isLocal }.flatMap { a ->

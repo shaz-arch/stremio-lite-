@@ -236,9 +236,27 @@ private fun RowOptions(p: ArrangePage.RowOptions, tv: Boolean) {
     val name = e?.name ?: p.key
     var naming by remember { mutableStateOf(false) }
     ArrangeColumn(tv, name, e?.let { it.addon.name.substringBefore('|').trim() + " · " + ArrangeModel.typeOf(it) } ?: "") {
-        item { ListLine("Move to another folder", "›", tv) { Pages.open(ArrangePage.MoveTo(p.key, p.from)) } }
+        val copied = e?.let { app.stremiolite.BrowsePicks.copied(it) }
+        val isPick = e != null && app.stremiolite.BrowsePicks.owns(e.addon)
+        if (!isPick) item { ListLine("Move to another folder", "›", tv) { Pages.open(ArrangePage.MoveTo(p.key, p.from)) } }
+        // An Index row can show on Browse too, staying in its folder; a Browse pick comes off Browse.
+        if (e != null && !isPick && e.folder != null) {
+            val on = p.key in Shared.layout().copies
+            item {
+                ListLine(if (on) "Take its copy off Browse" else "Also show on Browse", if (on) "on Browse too" else "stays here too", tv) {
+                    ArrangeModel.layoutChange(if (on) "Taken off Browse (still here)" else "On Browse too") { dd, _ -> Layout.setCopy(dd, p.key, !on) }
+                }
+            }
+        }
+        if (isPick) item {
+            ListLine("Take off Browse", if (copied != null) "its row stays in the Index" else "the rows it's made from stay in the Index", tv) {
+                if (copied != null) ArrangeModel.layoutChange("Taken off Browse") { dd, _ -> Layout.setCopy(dd, copied, false) }
+                else ArrangeModel.change("Taken off Browse. Arrange your rows › Hidden rows brings it back.") { Shared.setHidden(p.key, true) }
+                Pages.back()
+            }
+        }
         item { ListLine("Rename", "›", tv) { naming = true } }
-        item {
+        if (!isPick) item {
             ListLine("Hide it everywhere", "", tv) {
                 ArrangeModel.change("Hidden. Arrange your rows › Hidden rows brings it back.") { Shared.setHidden(p.key, true) }
                 Pages.back()

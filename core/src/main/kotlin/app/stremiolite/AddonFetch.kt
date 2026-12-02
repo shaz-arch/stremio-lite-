@@ -70,6 +70,9 @@ object CataloguePages {
     /** Blocking: one page of a row. A row's first page is kept a while, unless it's a personal list. */
     fun page(a: Addon, c: Addon.Catalog, skip: Int): List<Meta> {
         val url = url(a, c, skip)
+        // A Browse pick: its rows' pages, taken in turn.
+        if (BrowsePicks.owns(a)) return (if (skip == 0) cache.get(url) else null)
+            ?: MetaParse.parse(BrowsePicks.text(c, skip)).also { if (skip == 0) cache.put(url, it) }
         val useCache = skip == 0 && !isPersonal(c)
         if (useCache) cache.get(url)?.let { return it }
         val metas = MetaParse.parse(Http.get(url))
