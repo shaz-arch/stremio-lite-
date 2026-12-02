@@ -131,7 +131,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         line("Your streams", "AIOStreams ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Streams) }
         line("Your rows", "AIOMetadata ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Rows) }
         line("Your add-ons", "${HomeModel.addons.size} · versions, connecting ›", tv) { HomeModel.loadOnce(); Pages.open(AddonsPage()) }
-        line("Reload my rows and add-ons", "${HomeModel.rows.size} rows ›", tv) {
+        line("Reload my rows and add-ons", "${HomeModel.rows.size} on Browse" + (HomeModel.tree?.count?.let { " · $it in the Index" } ?: "") + " ›", tv) {
             reloadNote = "Reloading your rows and add-ons…"
             HomeModel.reload { reloadNote = if (HomeModel.status.startsWith("Couldn't")) HomeModel.status
                 else "Reloaded: ${HomeModel.rows.size} rows from ${HomeModel.addons.size} add-ons ✓" }
