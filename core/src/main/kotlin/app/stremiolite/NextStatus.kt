@@ -1,5 +1,7 @@
 package app.stremiolite
 
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -27,7 +29,60 @@ object NextStatus {
     fun of(id: String, now: Long = System.currentTimeMillis()): Status? =
         known[id]?.takeIf { now - it.second < KEEP_MS }?.first
 
-    fun forget(id: String) { known.remove(id) }
+    fun forget(id: String) { known.remove(id); forgotten[id] = System.currentTimeMillis() }
+
+    // ---- shared on the account -----------------------------------------------------------------
+    // Results are kept in one hidden record on the Stremio account, so a title checked on one
+    // device shows its status on every device without being checked again. Each result keeps the
+    // time it was checked; the newest wins, and anything over 6 hours old is checked again.
+
+    const val ID = "stremiolite:checks"
+    private const val MAX_SAVED = 400
+    /** Results dropped here (e.g. a stream refused): an older copy from the account doesn't bring them back. */
+    private val forgotten = ConcurrentHashMap<String, Long>()
+    private var lastRaw: String? = null
+    private var lastSaved: String? = null
+
+    /** Takes in results from the account's record that are newer than this device's. */
+    @Synchronized fun absorb(raw: String?, now: Long = System.currentTimeMillis()) {
+        if (raw == null || raw == lastRaw) return
+        lastRaw = raw
+        val o = runCatching { JSONObject(JSONObject(raw).optString("name")) }.getOrNull() ?: return
+        o.keys().forEach { id ->
+            val e = o.optJSONObject(id) ?: return@forEach
+            val at = e.optLong("at")
+            if (now - at >= KEEP_MS || (forgotten[id] ?: 0L) >= at) return@forEach
+            val mine = known[id]
+            if (mine != null && mine.second >= at) return@forEach
+            read(e)?.let { known[id] = it to at }
+        }
+    }
+
+    /**
+     * The account record with every fresh result (this device's and the account's own), or null
+     * when there's nothing new to save. Put it on the account with the library's put.
+     */
+    @Synchronized fun record(base: String?, now: Long = System.currentTimeMillis()): JSONObject? {
+        absorb(base, now)
+        val o = JSONObject()
+        known.entries.filter { now - it.value.second < KEEP_MS }.sortedByDescending { it.value.second }.take(MAX_SAVED)
+            .forEach { (id, v) -> o.put(id, write(v.first, v.second)) }
+        val text = o.toString()
+        if (text == lastSaved) return null
+        lastSaved = text
+        val item = base?.let { runCatching { JSONObject(it) }.getOrNull() } ?: Sync.newItem(ID, "other", "{}")
+        return item.put("name", text).put("removed", true).put("temp", false).put("_mtime", Sync.iso(now))
+    }
+
+    private fun write(s: Status, at: Long): JSONObject = JSONObject().put("at", at).put("g", s.group.name).put("d", s.detail)
+        .put("k", s.key).put("n", s.streams).put("b", s.best).put("os", s.ownSubs)
+        .apply { s.subLangs?.let { put("sl", JSONArray(it)) } }
+
+    private fun read(e: JSONObject): Status? {
+        val g = runCatching { Group.valueOf(e.optString("g")) }.getOrNull() ?: return null
+        val sl = e.optJSONArray("sl")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+        return Status(g, e.optString("d"), e.optLong("k"), e.optInt("n"), e.optString("b"), sl, e.optBoolean("os"))
+    }
 
     /** Titles still to check. */
     fun missing(list: List<NextWatch.Entry>) = list.filter { of(it.id) == null }

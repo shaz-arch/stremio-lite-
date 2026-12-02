@@ -103,9 +103,13 @@ object AlertsModel {
         WFolder.NEXT to "Next watch", WFolder.READY to "Ready", WFolder.WAITING to "Waiting", WFolder.CHECKOUT to "Check out",
     )
 
-    /** Compares what the Basket shows now with last time, and adds what changed to the feed. */
-    fun observe(all: Map<WFolder, List<Queue.Item>>) {
-        if (Account.authKey == null) return
+    /**
+     * Compares what the Basket shows now with last time: the feed's record with what changed added,
+     * or null if nothing did. Only reads, so it can run off the screen's thread; put the result on
+     * the account on the screen's thread.
+     */
+    fun logRecord(all: Map<WFolder, List<Queue.Item>>): org.json.JSONObject? {
+        if (Account.authKey == null) return null
         val facts = mutableListOf<Alerts.Fact>()
         val day = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
         val seenIds = HashSet<String>()
@@ -155,9 +159,9 @@ object AlertsModel {
                 }
             })
         }
-        if (facts.isEmpty()) return
+        if (facts.isEmpty()) return null
         val raw = AccountLibrary.raw(Alerts.ID)
-        val s = Alerts.observe(raw, facts) ?: return
-        AccountLibrary.put(Account.authKey, Alerts.record(raw, s))
+        val s = Alerts.observe(raw, facts) ?: return null
+        return Alerts.record(raw, s)
     }
 }

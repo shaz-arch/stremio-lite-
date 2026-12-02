@@ -140,15 +140,26 @@ object MyQueue {
      * Continue watching checked in the background (a few at a time, each kept 6 hours): whether
      * what you'd play next has a stream that really opens, so you know before you sit down.
      */
+    /** Check results from your other devices (on the account), taken in before checking anything. */
+    fun takeChecks() = NextStatus.absorb(AccountLibrary.raw(NextStatus.ID))
+
+    /** This device's new check results, onto the account for your other devices. */
+    fun saveChecks() { NextStatus.record(AccountLibrary.raw(NextStatus.ID))?.let { put(it) } }
+
     fun checkContinue() {
         if (continueChecking || Account.authKey == null) return
+        takeChecks()
         val todo = Library.continuing().map { Queue.Item(it.id, it.type, it.name, "", "", it.id) }
             .mapNotNull { i -> continueKey(i)?.let { k -> i to k } }.filter { NextStatus.of(it.second) == null }.take(12)
         if (todo.isEmpty()) return
         continueChecking = true
         fun step(n: Int) {
-            if (n >= todo.size) { continueChecking = false; return }
+            if (n >= todo.size) { continueChecking = false; saveChecks(); return }
             val (i, k) = todo[n]
+            // Checked on another device meanwhile: nothing to do.
+            takeChecks()
+            if (NextStatus.of(k) != null) { step(n + 1); return }
+            if (n > 0 && n % 5 == 0) saveChecks()
             ModernPlatform.async({ NextStatus.checkPlay(HomeModel.addonsNow(), if (i.type == "movie") "movie" else "series", k) }) {
                 QueueNav.checked++
                 step(n + 1)
@@ -219,13 +230,17 @@ object MyQueue {
      */
     fun checkQueue(stillOpen: () -> Boolean) {
         if (queueChecking) return
+        takeChecks()
         val next = NextWatch.parse(AccountLibrary.raw(NextWatch.ID)).filter { !it.isEpisode }
         val todo = NextStatus.missing(Basket.parse(AccountLibrary.raw(Basket.ID)) + next).distinctBy { it.id }
         val tmdb = Shared.text("tmdbKey")
         val region = Shared.text("watchRegion").ifEmpty { "GB" }
         queueChecking = true
         fun step(i: Int) {
-            if (i >= todo.size || !stillOpen()) { queueChecking = false; moveNotReady(); return }
+            if (i >= todo.size || !stillOpen()) { queueChecking = false; saveChecks(); moveNotReady(); return }
+            takeChecks()
+            if (NextStatus.of(todo[i].id) != null) { step(i + 1); return }
+            if (i > 0 && i % 5 == 0) saveChecks()
             ModernPlatform.async({ NextStatus.check(HomeModel.addonsNow(), todo[i], System.currentTimeMillis(), tmdb, region) }) { _ ->
                 QueueNav.checked++
                 step(i + 1)
@@ -307,16 +322,14 @@ object MyQueue {
 
 /** Watching's folders, in Classic's order. [queue]: the queue folder it shows (each title in one of those only). */
 enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Folder? = null, val later: String = "") {
-    /** What changed (moves, checks, dates), newest first: the shared Alerts feed. */
-    ALERTS("Alerts", Icons.Outlined.NotificationsActive),
+    /** Your priority list: the titles you're keeping the closest eye on (each stays in its own place too). */
+    PINNED("Pinned", Icons.Outlined.PushPin),
     CONTINUE("Continue watching", Icons.Outlined.History, Queue.Folder.CONTINUE),
     NEXT("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, Queue.Folder.NEXT),
     READY("Ready", Icons.Outlined.CheckCircle, Queue.Folder.READY),
     WAITING("Waiting", Icons.Outlined.Schedule, Queue.Folder.WAITING),
     /** What you've added to the basket: each checked in the background, then you choose where it goes. */
     CHECKOUT("Check out", Icons.Outlined.ShoppingBasket),
-    /** Your priority list: the titles you're keeping the closest eye on (each stays in its own place too). */
-    PINNED("Pinned", Icons.Outlined.PushPin),
     /** Everything on its way, together: Continue, Next watch, Ready, Waiting and Check out, in sections. */
     ALL("All", Icons.Outlined.Inventory2),
     CALENDAR("Calendar", Icons.Outlined.CalendarMonth),
@@ -324,7 +337,15 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     FAVOURITES("Favourites", Icons.Outlined.FavoriteBorder),
     /** Lists shared with friends or your partner (opens its own page). */
     SHARED("Shared lists", Icons.Outlined.Groups),
+    /**
+     * The shared feed of what changed (moves, checks, dates). Not shown in Modern's Basket any more;
+     * Modern still records it (in the background) for Classic's Log.
+     */
+    ALERTS("Alerts", Icons.Outlined.NotificationsActive),
 }
+
+/** The Basket's folders, as shown (the Alerts feed isn't one). */
+private val shownFolders = WFolder.entries.filter { it != WFolder.ALERTS }
 
 /** Which Watching folder is open, and which title in it is picked (kept while a title's page is open on top). */
 /** Which Ready titles you've seen in the Ready folder (on this device), so only new ones light it up. */
@@ -375,6 +396,9 @@ private fun waits(): Map<String, Pair<Boolean, Long>> =
 
 private val day = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK)
 
+/** Starts a Continue watching line whose next play has no working stream right now. */
+private const val NOT_PLAYING = "✗ doesn't play now: "
+
 /** The parts of the journey All shows, in order. */
 private val ALL_PARTS = listOf(WFolder.CONTINUE, WFolder.NEXT, WFolder.READY, WFolder.WAITING, WFolder.CHECKOUT)
 /** The last [contents], for All's sections. */
@@ -395,7 +419,7 @@ private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
     // The Calendar's titles (one poster each) for its drawer.
     val cal = CalendarModel.groups().flatMap { it.second }.distinctBy { it.titleId }
     return m + (WFolder.ALL to ALL_PARTS.flatMap { m[it].orEmpty() }.distinctBy { it.titleId.ifEmpty { it.id } }) +
-        (WFolder.ALERTS to AlertsModel.items()) + (WFolder.PINNED to pinned) + (WFolder.CALENDAR to cal) +
+        (WFolder.PINNED to pinned) + (WFolder.CALENDAR to cal) +
         (WFolder.SHARED to SharedModel.toWatch().map { Queue.Item(it.title, it.type, it.name, it.year, "", it.title) })
 }
 
@@ -418,7 +442,7 @@ private fun contentsOf(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
                 val st = when {
                     s == null -> "checking…"
                     s.group == NextStatus.Group.READY -> "✓ plays" + (s.best.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
-                    else -> s.detail
+                    else -> NOT_PLAYING + s.detail
                 }
                 Queue.Item(i.id, i.type, i.name, i.year, listOf(i.line, st).filter { it.isNotEmpty() }.joinToString(" · "), i.titleId)
             }
@@ -451,7 +475,7 @@ object BasketModel {
     private var again = false
     private var generation = 0
 
-    private class Built(val all: Map<WFolder, List<Queue.Item>>, val lines: Map<WFolder, String>)
+    private class Built(val all: Map<WFolder, List<Queue.Item>>, val lines: Map<WFolder, String>, val log: org.json.JSONObject? = null)
 
     private fun build(q: Queue.Lists): Built {
         val m = contents(q)
@@ -459,10 +483,13 @@ object BasketModel {
         val shows = g.seasons.size + g.episodes.size
         val waiting = if (g.count == 0) "empty" else listOfNotNull(g.films.takeIf { it > 0 }?.let { "$it film" + if (it == 1) "" else "s" },
             shows.takeIf { it > 0 }?.let { "$it show" + if (it == 1) "" else "s" }).joinToString(" · ")
-        return Built(m, mapOf(WFolder.CALENDAR to CalendarModel.summaryNow(), WFolder.WAITING to waiting))
+        // What changed since last time, for the shared log (Classic's Log): worked out here too.
+        val log = runCatching { AlertsModel.logRecord(m) }.getOrNull()
+        return Built(m, mapOf(WFolder.CALENDAR to CalendarModel.summaryNow(), WFolder.WAITING to waiting), log)
     }
 
     private fun apply(b: Built) {
+        b.log?.let { AccountLibrary.put(Account.authKey, it) }
         lastAll = b.all
         ReleaseInfo.want(b.all.values.flatten())
         all = b.all
@@ -471,6 +498,7 @@ object BasketModel {
 
     /** The lists to show now: built at once the first time. */
     fun now(): Map<WFolder, List<Queue.Item>> = all ?: run {
+        MyQueue.takeChecks()
         CalendarModel.prime()
         apply(app.stremiolite.Timings.time("· Basket lists (first)") { build(MyQueue.lists()) })
         all.orEmpty()
@@ -482,6 +510,7 @@ object BasketModel {
         if (building) { again = true; return }
         building = true
         // Read here, on the screen's thread: the library and the Calendar's setup.
+        MyQueue.takeChecks()
         val q = MyQueue.lists()
         AccountLibrary.infos()
         CalendarModel.prime()
@@ -495,6 +524,12 @@ object BasketModel {
         }
     }
 
+    /** For the Basket tab's count: new in Ready, plus Continue titles that don't play now. */
+    fun needsYou(): Int {
+        val a = all ?: return 0
+        return a[WFolder.READY].orEmpty().count { ReadySeen.isNew(it.titleId) } + a[WFolder.CONTINUE].orEmpty().count { it.line.contains(NOT_PLAYING) }
+    }
+
     fun forget() { generation++; building = false; again = false; all = null; lines = emptyMap() }
 }
 
@@ -506,7 +541,8 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
     WFolder.CONTINUE -> if (items.isEmpty()) "nothing yet" else {
         val films = items.count { it.type == "movie" }
         val plays = items.count { it.line.contains("✓ plays") }
-        listOfNotNull("$films film" + (if (films == 1) "" else "s"), "${items.size - films} show" + (if (items.size - films == 1) "" else "s"),
+        val dead = items.count { it.line.contains(NOT_PLAYING) }
+        listOfNotNull(dead.takeIf { it > 0 }?.let { "$it don't play now" }, "$films film" + (if (films == 1) "" else "s"), "${items.size - films} show" + (if (items.size - films == 1) "" else "s"),
             plays.takeIf { it > 0 }?.let { "$it play now" }).joinToString(" · ")
     }
     WFolder.READY -> if (items.isEmpty()) "nothing yet" else "${items.size}"
@@ -582,7 +618,6 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val all = BasketModel.all ?: BasketModel.now()
     LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; Perf.openedOnce("Basket") }
     // What changed since last time goes to Alerts (moves, checks, dates).
-    LaunchedEffect(all) { AlertsModel.observe(all) }
     val open = QueueNav.folder
     BackHandler(enabled = open != null) { QueueNav.folder = null; QueueNav.note = "" }
     val pad = if (tv) 40.dp else 20.dp
@@ -597,8 +632,8 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 item(key = "head") { Heading("Basket", tv) }
                 item(key = "streamwarn") { StreamBanner(tv) }
                 // The journey (All to Check out), then a little apart: Calendar, Watched, Favourites.
-                val split = WFolder.entries.indexOf(WFolder.CALENDAR)
-                items(WFolder.entries.take(split), key = { it.name }) { f ->
+                val split = shownFolders.indexOf(WFolder.CALENDAR)
+                items(shownFolders.take(split), key = { it.name }) { f ->
                     FolderCard(f, all[f].orEmpty(), tv) { QueueNav.folder = f }
                 }
                 item(key = "apart") {
@@ -607,7 +642,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                         Text("Also yours", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim)
                     }
                 }
-                items(WFolder.entries.drop(split), key = { it.name }) { f ->
+                items(shownFolders.drop(split), key = { it.name }) { f ->
                     FolderCard(f, all[f].orEmpty(), tv) { if (f == WFolder.SHARED) Pages.open(SharedListsPage()) else QueueNav.folder = f }
                 }
             }
@@ -623,7 +658,7 @@ private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: 
     val shape = RoundedCornerShape(12.dp)
     // Lit only for what you haven't looked at yet: opening the folder turns it off.
     @Suppress("UNUSED_VARIABLE") val sv = AlertsModel.seenAt + ReadySeen.version
-    val lit = (f == WFolder.READY && items.any { ReadySeen.isNew(it.titleId) }) || (f == WFolder.ALERTS && AlertsModel.newCount() > 0)
+    val lit = (f == WFolder.READY && items.any { ReadySeen.isNew(it.titleId) }) || (f == WFolder.CONTINUE && items.any { it.line.contains(NOT_PLAYING) })
     Column(
         Modifier.fillMaxWidth().clip(shape).background(if (lit) Color(0xFF2A1F0C) else Ink.raised)
             .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (lit) Ink.amber else Ink.line, shape)
