@@ -97,6 +97,14 @@ object NextStatus {
     }
 
     /** Titles still to check. */
+    /** "no stream right now, 2 min ago (again in 28 min)" for the debug log, or "not checked yet". */
+    fun ageLine(id: String, now: Long = System.currentTimeMillis()): String {
+        val (s, at) = known[id] ?: return "not checked yet"
+        val mins = (now - at) / 60_000
+        val left = ((if (s.group == Group.WAITING) RETRY_MS else KEEP_MS) - (now - at)) / 60_000
+        return s.detail + ", " + mins + " min ago" + if (left > 0) " (again in $left min)" else " (due)"
+    }
+
     fun missing(list: List<NextWatch.Entry>) = list.filter { due(it.id) }
 
     private fun metaFirst(addons: List<Addon>) = addons.filter { !it.isLocal }.sortedBy { if (AioRows.isAio(it)) 0 else 1 }
@@ -107,13 +115,22 @@ object NextStatus {
         operator fun component2() = best
     }
 
-    private fun playable(addons: List<Addon>, type: String, id: String): Plays {
+    private fun playable(addons: List<Addon>, type: String, id: String, label: String = id): Plays {
+        DebugLog.add("Check: $label ($id)")
+        val start = System.currentTimeMillis()
         val streamers = addons.filter { !it.isLocal && it.supports("stream", type, id) && Health.isStreamProvider(it) }
-        if (streamers.isEmpty()) return Plays(0, "", null)
+        if (streamers.isEmpty()) { DebugLog.add("  → no stream add-ons for this"); return Plays(0, "", null) }
+        val p = playableFrom(streamers, type, id)
+        DebugLog.add("  → " + (if (p.n > 0) "plays (" + p.n + " usable): " + p.best else "no stream right now") + " · " + DebugLog.ms(start))
+        return p
+    }
+
+    private fun playableFrom(streamers: List<Addon>, type: String, id: String): Plays {
         val minutes = if (type == "movie") 110.0 else 45.0
         val ok = StreamParse.fetchAll(streamers, type, id).filter { Best.score(it, minutes) != null }
         // Only a stream that really opens counts (a debrid "not cached" clip doesn't), the same
         // test Wait for better uses, so the two never disagree.
+        DebugLog.add("  ${ok.size} usable for this device")
         opens(ok, minutes)?.let { return Plays(ok.size, it.summary, it) }
         // The main add-on's best few didn't open: try the fail-safes too, as a title page would,
         // so a check never says "no stream" when pressing Play would have found one.
@@ -126,7 +143,11 @@ object NextStatus {
     private fun opens(ok: List<Stream>, minutes: Double): Stream? {
         val pick = Best.pick(ok, minutes) ?: return null
         val tries = (listOf(pick) + ok.filter { it !== pick }.sortedByDescending { Best.score(it, minutes) ?: 0.0 }).take(3)
-        return tries.firstOrNull { !StreamCheck.broken(it.url) }
+        return tries.firstOrNull { t ->
+            val bad = StreamCheck.broken(t.url)
+            DebugLog.add("  tried " + t.summary + ": " + if (bad) "doesn't open" else "opens")
+            !bad
+        }
     }
 
     /** Works out [e]'s status (blocking) and remembers it. */
@@ -147,12 +168,13 @@ object NextStatus {
      * check's result, so Continue watching and the Basket show it without checking again.
      */
     fun found(id: String, streams: Int, best: String, now: Long = System.currentTimeMillis()) {
+        DebugLog.add("Title page: $id → " + if (streams > 0) "plays ($streams found): $best" else "no stream right now")
         known[id] = (if (streams > 0) Status(Group.READY, "plays", streams = streams, best = best) else Status(Group.WAITING, "no stream right now")) to now
         forgotten.remove(id)
     }
 
-    fun checkPlay(addons: List<Addon>, type: String, id: String, now: Long = System.currentTimeMillis()): Status {
-        val p = playable(addons, type, id)
+    fun checkPlay(addons: List<Addon>, type: String, id: String, now: Long = System.currentTimeMillis(), label: String = id): Status {
+        val p = playable(addons, type, id, label)
         val s = if (p.n > 0) Status(Group.READY, "plays", streams = p.n, best = p.best) else Status(Group.WAITING, "no stream right now")
         known[id] = s to now
         return s
@@ -171,7 +193,7 @@ object NextStatus {
     private fun film(addons: List<Addon>, e: NextWatch.Entry, full: Full?, today: Long, tmdbKey: String, region: String): Status {
         val day = ComingSoon.day(full?.releasedDay.orEmpty())
         // A stream Play best would play makes it ready, whatever the dates say (it's out early).
-        val p = playable(addons, "movie", e.id)
+        val p = playable(addons, "movie", e.id, e.name)
         val (n, best) = p
         if (n > 0) return Status(Group.READY, "ready", streams = n, best = best, subLangs = subtitleLangs(addons, "movie", e.id),
             ownSubs = OwnSubs.of(p.stream) != null)

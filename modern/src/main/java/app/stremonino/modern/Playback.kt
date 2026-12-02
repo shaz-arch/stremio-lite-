@@ -167,6 +167,7 @@ object Playback {
         // (Always, so the title's Subtitles choice can list them even when set to Off or the file's own.)
         subs = SubtitleFetch.get(w.type, w.videoId, HomeModel.addons).also { s -> s.listen { answers++ } }
         val f = StreamFetch(w.type, w.videoId, HomeModel.addons)
+        val searchStart = System.currentTimeMillis()
         verified = 0
         fetch = f.listen {
             answers++
@@ -175,6 +176,8 @@ object Playback {
                 // What this search found is the title's status too: Continue watching and the Basket
                 // show it at once (and your other devices, through the account).
                 val best = Best.pick(f.found, minutes, prefer)
+                app.stremiolite.DebugLog.add("Title page search: " + w.name + " · " + f.found.size + " found in " + app.stremiolite.DebugLog.ms(searchStart) +
+                    (f.failsafeLine()?.let { " · $it" } ?: ""))
                 app.stremiolite.NextStatus.found(w.videoId, if (best != null) f.found.size else 0, best?.summary.orEmpty())
                 MyQueue.saveChecks()
                 QueueNav.checked++

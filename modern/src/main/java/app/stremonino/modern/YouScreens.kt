@@ -157,6 +157,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         }
         line("Setup check", "rows, streams, keys ›", tv) { Pages.open(SetupPage.Check) }
         line("Timings", "speed and smoothness on this device ›", tv) { Pages.open(TimingsPage) }
+        line("Debug log", "what each stream check did ›", tv) { Pages.open(DebugLogPage) }
 
         head("About")
         val up = Updates.available
@@ -388,3 +389,40 @@ fun TimingsScreen(tv: Boolean) {
 }
 
 private fun LazyListScope.info(k: String, s: String, tv: Boolean) = item { ListLine(k, s, tv) {} }
+
+/** You › Checks › Debug log. */
+object DebugLogPage : Page() {
+    var version by androidx.compose.runtime.mutableIntStateOf(0)
+    var note by androidx.compose.runtime.mutableStateOf("")
+}
+
+@Composable
+fun DebugLogScreen(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = DebugLogPage.version
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Kept up to date while it's open.
+    LaunchedEffect(Unit) {
+        var seen = -1
+        while (true) { if (app.stremiolite.DebugLog.version != seen) { seen = app.stremiolite.DebugLog.version; DebugLogPage.version++ }; kotlinx.coroutines.delay(1_500) }
+    }
+    val lines = app.stremiolite.DebugLog.all()
+    YouList(tv, DebugLogPage.list) {
+        item { Button("Back") { Pages.back() } }
+        item { Heading("Debug log", tv) }
+        note("What each stream check did, newest first: which add-ons answered, how many streams, which ones opened, and when the fail-safe was used. The last 400 lines, kept on this device only.")
+        if (!tv) item {
+            Button("Copy the log" + if (DebugLogPage.note.isNotEmpty()) " · " + DebugLogPage.note else "") {
+                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Stremonino debug log",
+                    app.stremiolite.DebugLog.text("Stremonino Modern build " + BuildConfig.VERSION_NAME + " · " + android.os.Build.MODEL)))
+                DebugLogPage.note = "copied"
+            }
+        }
+        item { Button("Clear") { app.stremiolite.DebugLog.clear(); DebugLogPage.note = ""; DebugLogPage.version++ } }
+        if (lines.isEmpty()) note("Nothing yet: open the Basket or a title and it fills in.")
+        else lines.asReversed().forEach { l -> item {
+            Text(l, fontFamily = Mono, fontSize = if (tv) 14.sp else 11.sp, color = if (l.drop(17).startsWith("  ")) Ink.dim else Ink.text,
+                modifier = androidx.compose.ui.Modifier.padding(vertical = 2.dp))
+        } }
+    }
+}

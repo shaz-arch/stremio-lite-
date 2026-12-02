@@ -203,27 +203,47 @@ object StreamParse {
     /** Every direct stream the add-ons offer for a title right now (blocking); fail-safes only if needed. */
     fun fetchAll(addons: List<Addon>, type: String, id: String): List<Stream> {
         val (main, backup) = tiers(addons.filter { it.supports("stream", type, id) })
-        if (backup.isNotEmpty() && mainDown()) return fetchFrom(backup, type, id)
+        if (backup.isNotEmpty() && mainDown()) { DebugLog.add("  main add-on gave nothing a few minutes ago: fail-safes only"); return fetchFrom(backup, type, id) }
         val found = fetchFrom(main, type, id)
         if (backup.isNotEmpty()) noteMain(hasPlayable(found))
-        if (backup.isNotEmpty() && !hasPlayable(found)) fetchFrom(backup, type, id).forEach { addUnique(found, it) }
+        if (backup.isNotEmpty() && !hasPlayable(found)) {
+            DebugLog.add("  nothing ready from the main add-on: asking the fail-safes")
+            fetchFrom(backup, type, id).forEach { addUnique(found, it) }
+        }
         return found
     }
 
     /** Only the fail-safes' streams (blocking), for when the main add-on's picks turn out not to open. */
     fun fetchBackup(addons: List<Addon>, type: String, id: String): List<Stream> =
-        tiers(addons.filter { it.supports("stream", type, id) }).second.let { if (it.isEmpty()) emptyList() else fetchFrom(it, type, id) }
+        tiers(addons.filter { it.supports("stream", type, id) }).second.let {
+            if (it.isEmpty()) { DebugLog.add("  none of the best few opened, and there are no fail-safes"); emptyList() }
+            else { DebugLog.add("  none of the best few opened: trying the fail-safes"); fetchFrom(it, type, id) }
+        }
 
     private fun fetchFrom(addons: List<Addon>, type: String, id: String): MutableList<Stream> {
         val found = mutableListOf<Stream>()
         for (a in addons) {
             val url = a.base + "/stream/" + enc(type) + "/" + enc(id) + ".json"
-            val arr = runCatching { JSONObject(Http.get(url, timeoutMs = TIMEOUT_MS)).optJSONArray("streams") }.getOrNull() ?: continue
+            val start = System.currentTimeMillis()
+            val r = runCatching { JSONObject(Http.get(url, timeoutMs = TIMEOUT_MS)).optJSONArray("streams") }
+            val arr = r.getOrNull()
+            if (arr == null) {
+                DebugLog.add("  " + shortName(a.name) + ": failed after " + DebugLog.ms(start) + " (" + (r.exceptionOrNull()?.let { Http.describe(it) } ?: "no streams list") + ")")
+                continue
+            }
+            val before = found.size
+            var notReady = 0
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val link = o.optString("url")
-                if (link.startsWith("http") && webLink(o, a) == null) addUnique(found, parse(o, link, shortName(a.name), found.size))
+                if (link.startsWith("http") && webLink(o, a) == null) {
+                    val s = parse(o, link, shortName(a.name), found.size)
+                    if (s.cached == false) notReady++
+                    addUnique(found, s)
+                }
             }
+            DebugLog.add("  " + shortName(a.name) + ": " + arr.length() + " answered, " + (found.size - before) + " direct" +
+                (if (notReady > 0) " ($notReady not cached)" else "") + " in " + DebugLog.ms(start))
         }
         return found
     }
