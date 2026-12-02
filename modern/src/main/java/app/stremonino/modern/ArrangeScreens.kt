@@ -237,10 +237,12 @@ private fun RowOptions(p: ArrangePage.RowOptions, tv: Boolean) {
     var naming by remember { mutableStateOf(false) }
     ArrangeColumn(tv, name, e?.let { it.addon.name.substringBefore('|').trim() + " · " + ArrangeModel.typeOf(it) } ?: "") {
         val copied = e?.let { app.stremiolite.BrowsePicks.copied(it) }
-        val isPick = e != null && app.stremiolite.BrowsePicks.owns(e.addon)
+        val ownRow = e != null && app.stremiolite.BrowsePicks.owns(e.addon)
+        // A pick on Browse (a combined row also listed in a folder is an Index row there).
+        val isPick = ownRow && e?.folder == null
         if (!isPick) item { ListLine("Move to another folder", "›", tv) { Pages.open(ArrangePage.MoveTo(p.key, p.from)) } }
         // An Index row can show on Browse too, staying in its folder; a Browse pick comes off Browse.
-        if (e != null && !isPick && e.folder != null) {
+        if (e != null && !ownRow && e.folder != null) {
             val on = p.key in Shared.layout().copies
             item {
                 ListLine(if (on) "Take its copy off Browse" else "Also show on Browse", if (on) "on Browse too" else "stays here too", tv) {
