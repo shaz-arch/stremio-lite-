@@ -101,6 +101,13 @@ object RowSetup {
         var geminiKey: String = ""
         /** Editing: switch off rows in the install that aren't in any category here (see [others]). */
         var othersOff: Boolean = false
+        /**
+         * Single rows ("id|type") switched on or off against their category's rule: unticking one row
+         * of Genres, or ticking one row of a category that's off. Kept through later saves; an
+         * install's are worked out from what it has on ([picksFrom]).
+         */
+        val rowOn: MutableSet<String> = mutableSetOf()
+        val rowOff: MutableSet<String> = mutableSetOf()
     }
 
     /** Today's name for each catalogue row ("id|type" → name): older installs may have earlier names. */
@@ -182,12 +189,50 @@ object RowSetup {
     }
 
     /** Rows that would be on with these picks (front page included, merged parts not counted). */
-    fun count(p: Picks): Int = lite(p.region).count {
-        !it.part && (it.id !in needsMdblist || p.mdblistKey.isNotBlank()) && sizeOk(it.id, it.type, p) && wanted(it.name, p)
+    fun count(p: Picks): Int = lite(p.region).count { !it.part && isOn(it.id, it.type, it.name, p) }
+
+    /** Whether a row is on by its category, size, services and keys alone (no single-row choice). */
+    private fun baseOn(id: String, type: String, name: String, p: Picks) =
+        (id !in needsMdblist || p.mdblistKey.isNotBlank()) && sizeOk(id, type, p) && wanted(name, p)
+
+    /** Whether a row is on with these picks, single-row choices included (an MDBList row needs the key). */
+    private fun isOn(id: String, type: String, name: String, p: Picks): Boolean {
+        if (id in needsMdblist && p.mdblistKey.isBlank()) return false
+        val k = "$id|$type"
+        if (k in p.rowOff) return false
+        if (k in p.rowOn) return true
+        return baseOn(id, type, name, p)
+    }
+
+    /** One row of a category, for choosing single rows: [label] is "Movies › Action" style. */
+    class Choice(val key: String, val label: String, val type: String, val on: Boolean, val needsKey: Boolean)
+
+    /** Every row of [category] in the catalogue (parts of merged rows left out), in catalogue order. */
+    fun rowsIn(p: Picks, category: String): List<Choice> = lite(p.region).filter { !it.part && it.cat == category }.map {
+        val folder = it.name.substringBefore(": ", "").split(" > ").drop(1).map { s -> s.trim() }
+        val rest = it.name.substringAfter(": ")
+        Choice("${it.id}|${it.type}", (folder + rest).joinToString(" › "), it.type, isOn(it.id, it.type, it.name, p),
+            it.id in needsMdblist && p.mdblistKey.isBlank())
+    }
+
+    /** Switches one row on or off; matching its category's rule again clears the choice. */
+    fun setRow(p: Picks, key: String, on: Boolean) {
+        p.rowOn -= key; p.rowOff -= key
+        val l = lite(p.region).firstOrNull { "${it.id}|${it.type}" == key } ?: return
+        if (on != baseOn(l.id, l.type, l.name, p)) (if (on) p.rowOn else p.rowOff) += key
+    }
+
+    /** Ticks or unticks a whole category, clearing single-row choices inside it. */
+    fun setCategory(p: Picks, category: String, on: Boolean) {
+        if (on) p.categories += category else p.categories -= category
+        rowsIn(p, category).forEach { p.rowOn -= it.key; p.rowOff -= it.key }
     }
 
     /** id, name and whether it's part of a merged row, for each row of a region (cached: counting runs on every tick). */
-    private class Lite(val id: String, val type: String, val name: String, val part: Boolean)
+    private class Lite(val id: String, val type: String, val name: String, val part: Boolean) {
+        /** Its category, worked out once (screens ask for every category's rows on each redraw). */
+        val cat: String by lazy { group(name).first }
+    }
     private val liteCache = HashMap<Region, List<Lite>>()
     private fun lite(r: Region): List<Lite> = synchronized(liteCache) {
         liteCache.getOrPut(r) {
@@ -302,8 +347,7 @@ object RowSetup {
             if (key in refresh) regionRows(p.region)[key]?.optJSONObject("metadata")?.let { o.put("metadata", JSONObject(it.toString())) }
             if (isOther(o)) { if (p.othersOff) o.put("enabled", false); continue }
             val (cat, _) = group(name)
-            val keyOk = o.optString("id") !in needsMdblist || p.mdblistKey.isNotBlank()
-            o.put("enabled", keyOk && sizeOk(o.optString("id"), o.optString("type"), p) && wanted(name, p))
+            o.put("enabled", isOn(o.optString("id"), o.optString("type"), name, p))
             if (cat.isNotEmpty()) o.put("showInHome", false)
         }
     }
@@ -312,6 +356,19 @@ object RowSetup {
     fun picksFrom(config: JSONObject): Picks {
         val p = picksFrom(config.optJSONArray("catalogs") ?: JSONArray())
         config.optJSONObject("apiKeys")?.let { k -> p.tmdbKey = k.optString("tmdb"); p.mdblistKey = k.optString("mdblist") }
+        // Rows switched on or off one by one (here or on AIOMetadata's page), so saving keeps them.
+        val cats = config.optJSONArray("catalogs") ?: JSONArray()
+        for (i in 0 until cats.length()) {
+            val o = cats.optJSONObject(i) ?: continue
+            if (o.optString("mergedInto").isNotBlank() || isOther(o)) continue
+            val name = nameOf(o)
+            if (group(name).first.isEmpty()) continue
+            val id = o.optString("id"); val type = o.optString("type")
+            val base = baseOn(id, type, name, p)
+            val on = o.optBoolean("enabled", true)
+            if (on && !base) p.rowOn += "$id|$type"
+            if (!on && base && (id !in needsMdblist || p.mdblistKey.isNotBlank())) p.rowOff += "$id|$type"
+        }
         return p
     }
 

@@ -90,6 +90,8 @@ sealed class SetupPage : Page() {
     object Streams : SetupPage()
     object Rows : SetupPage()
     class Checklist(val picks: RowSetup.Picks, val edit: AioRows.Loaded?, val password: String?) : SetupPage()
+    /** One category's rows, to tick one by one (the same picks as the checklist it came from). */
+    class CategoryRows(val picks: RowSetup.Picks, val category: String, val edit: AioRows.Loaded?) : SetupPage()
     object Collections : SetupPage()
     object Check : SetupPage()
     /** Something running (creating rows…): its lines as they come. */
@@ -178,6 +180,7 @@ fun SetupScreen(p: SetupPage, tv: Boolean) {
         SetupPage.Streams -> Streams(tv)
         SetupPage.Rows -> Rows(tv)
         is SetupPage.Checklist -> Checklist(p, tv)
+        is SetupPage.CategoryRows -> CategoryRows(p, tv)
         SetupPage.Collections -> Collections(tv)
         SetupPage.Check -> Check(tv)
         is SetupPage.Progress -> Progress(p, tv)
@@ -436,6 +439,37 @@ private fun Rows(tv: Boolean) {
     }
 }
 
+/** Bumped when rows are ticked on a category's page, so the checklist's counts follow. */
+private object PickCounts { var version by mutableIntStateOf(0) }
+
+/** "Selected: 176 of 200 rows": what the free server would count after saving these picks. */
+private fun selectedLine(picks: RowSetup.Picks, edit: AioRows.Loaded?): Pair<String, Boolean> {
+    val n = if (edit != null) RowSetup.serverCountFor(picks, edit.catalogs) else RowSetup.count(picks)
+    val over = n > RowSetup.SERVER_LIMIT
+    return "Selected: $n of ${RowSetup.SERVER_LIMIT} rows" + (if (over) " · ${n - RowSetup.SERVER_LIMIT} over" else " · ${RowSetup.SERVER_LIMIT - n} left") to over
+}
+
+@Composable
+private fun CategoryRows(p: SetupPage.CategoryRows, tv: Boolean) {
+    val picks = p.picks
+    @Suppress("UNUSED_VARIABLE") val v = PickCounts.version
+    val rows = RowSetup.rowsIn(picks, p.category)
+    Form(tv, p.category, "Tick the rows you want. Your choices stay when you save the categories again.") {
+        val (sel, over) = selectedLine(picks, p.edit)
+        item { Text(sel, fontFamily = Mono, fontSize = 13.sp, color = if (over) Ink.amber else Ink.text) }
+        val on = p.category in picks.categories
+        line((if (on) "✓ " else "    ") + "The whole category", "${rows.count { it.on }} of ${rows.size} on", tv) {
+            RowSetup.setCategory(picks, p.category, !on); PickCounts.version++
+        }
+        section("Rows")
+        rows.forEach { r ->
+            line((if (r.on) "✓ " else "    ") + r.label, if (r.needsKey) "needs an MDBList key" else app.stremiolite.MetaParse.typeLabel(r.type), tv) {
+                if (!r.needsKey) { RowSetup.setRow(picks, r.key, !r.on); PickCounts.version++ }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Checklist(p: SetupPage.Checklist, tv: Boolean) {
     val picks = p.picks
@@ -448,14 +482,16 @@ private fun Checklist(p: SetupPage.Checklist, tv: Boolean) {
     fun bump() { ver++ }
     val edit = p.edit
     Form(tv, if (edit != null) "Categories" else "Create your rows") {
-        @Suppress("UNUSED_VARIABLE") val v = ver
+        @Suppress("UNUSED_VARIABLE") val v = ver + PickCounts.version
+        // The running count against the free server's limit, as you tick.
+        val (sel, over) = selectedLine(picks, edit)
+        item { Text(sel, fontFamily = Mono, fontSize = 13.sp, color = if (over) Ink.amber else Ink.text) }
         if (msg.isNotEmpty()) item { Text(msg, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
         if (edit == null) line("Region", picks.region.label + " ›", tv) {
             picks.region = if (picks.region == RowSetup.Region.UK) RowSetup.Region.US else RowSetup.Region.UK
             picks.services.clear(); picks.services += RowSetup.defaultServices(picks.region); bump()
         } else note("Region: ${picks.region.label} (set when created)")
-        val n = RowSetup.count(picks)
-        line("Size", picks.size.label + " · about $n rows" + (if (n > RowSetup.SERVER_LIMIT) " (over 200!)" else "") + " ›", tv) {
+        line("Size", picks.size.label + " ›", tv) {
             val sizes = RowSetup.Size.values(); RowSetup.resize(picks, sizes[(picks.size.ordinal + 1) % sizes.size]); bump()
         }
         section("Streaming services (Top 10 and Streaming)")
@@ -463,10 +499,11 @@ private fun Checklist(p: SetupPage.Checklist, tv: Boolean) {
             line((if (svc in picks.services) "✓ " else "    ") + svc, "", tv) { if (svc in picks.services) picks.services -= svc else picks.services += svc; bump() }
         }
         section("Categories")
+        note("Open a category to tick its rows one by one.")
         RowSetup.categories.forEach { c ->
-            line((if (c in picks.categories) "✓ " else "    ") + c, "${RowSetup.countIn(picks, c)} rows", tv) {
-                if (c in picks.categories) picks.categories -= c else picks.categories += c; bump()
-            }
+            val rows = RowSetup.rowsIn(picks, c)
+            val on = rows.count { it.on }
+            line((if (on > 0) "✓ " else "    ") + c, "$on of ${rows.size} rows ›", tv) { Pages.open(SetupPage.CategoryRows(picks, c, edit)) }
         }
         if (edit != null) {
             val others = RowSetup.others(edit.catalogs)
