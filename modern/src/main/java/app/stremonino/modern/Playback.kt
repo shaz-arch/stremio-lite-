@@ -170,7 +170,15 @@ object Playback {
         verified = 0
         fetch = f.listen {
             answers++
-            if (f.done && doneAt == 0L) { doneAt = System.currentTimeMillis(); verify(w.videoId, f) }
+            if (f.done && doneAt == 0L) {
+                doneAt = System.currentTimeMillis(); verify(w.videoId, f)
+                // What this search found is the title's status too: Continue watching and the Basket
+                // show it at once (and your other devices, through the account).
+                val best = Best.pick(f.found, minutes, prefer)
+                app.stremiolite.NextStatus.found(w.videoId, if (best != null) f.found.size else 0, best?.summary.orEmpty())
+                MyQueue.saveChecks()
+                QueueNav.checked++
+            }
         }
     }
 

@@ -265,7 +265,7 @@ private fun shownTabs(): List<Tab> {
 @Composable
 private fun badge(t: Tab): String {
     if (t != Tab.Basket) return ""
-    @Suppress("UNUSED_VARIABLE") val r = ReadySeen.version
+    @Suppress("UNUSED_VARIABLE") val r = ReadySeen.version + ContinueSeen.version
     val n = BasketModel.needsYou()
     return if (n > 0) " · $n" else ""
 }
