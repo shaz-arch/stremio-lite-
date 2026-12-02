@@ -12,6 +12,8 @@ object RowsSetup {
         val aio = Home.allAddons().filter { AioRows.isAio(it) }
         val stick = aio.any { it.stickRows }
         val rows = mutableListOf<Row>()
+        // What the free server counts: switched-on rows, on the front page and in the Index together.
+        SetupFlow.inUseLine(Home.allAddons())?.let { rows += Row(it, "copies and combined rows don't count") }
         if (aio.isNotEmpty()) {
             rows += Row("Categories and streaming services", "►", opens = {
                 RowPicker.entry(app) { _, l, pw ->

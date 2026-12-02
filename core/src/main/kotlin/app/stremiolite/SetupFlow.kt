@@ -33,6 +33,22 @@ object SetupFlow {
         return RowSetup.newRowsFromIds(a.catalogs.map { it.id }.toSet())
     }
 
+    /**
+     * Rows switched on in your rows install (the stick rows one first), as its add-on lists them:
+     * what ElfHosted's free server counts against its limit, on Browse and in the Index together.
+     * Copies, combined rows and other add-ons' rows aren't in it. Null with no rows install.
+     */
+    fun rowsInUse(addons: List<Addon>): Int? {
+        val l = aioRows(addons)
+        val a = l.firstOrNull { it.stickRows } ?: l.firstOrNull() ?: return null
+        return a.catalogs.count { Folders.openable(it) }
+    }
+
+    /** "In use: 172 of 200 rows" (null with no rows install). */
+    fun inUseLine(addons: List<Addon>): String? = rowsInUse(addons)?.let { n ->
+        "In use: $n of ${RowSetup.SERVER_LIMIT} rows" + if (n > RowSetup.SERVER_LIMIT) " (over the limit)" else ""
+    }
+
     fun rowsStatus(addons: List<Addon>): String {
         if (aioRows(addons).isEmpty()) return "○ none yet"
         val n = newRows(addons).size
@@ -75,6 +91,13 @@ object SetupFlow {
     /** New rows switched on, changed ones refreshed, keys put in; how many rows were added. */
     fun updateRows(l: AioRows.Loaded, password: String, tmdbKey: String, mdblistKey: String, geminiKey: String): Int {
         val added = RowSetup.bringUpToDate(l.config, tmdbKey, mdblistKey, geminiKey)
+        // Nothing is saved if the new rows would take the install over the server's limit.
+        val n = RowSetup.serverCount(l.catalogs)
+        if (added > 0 && n > RowSetup.SERVER_LIMIT) {
+            val big = RowSetup.biggest(RowSetup.picksFrom(l.catalogs), existing = l.catalogs).joinToString(", ") { "${it.first} (${it.second})" }
+            throw AioRows.Failed("adding the $added new rows would switch on $n rows, and ElfHosted's free AIOMetadata allows " +
+                "${RowSetup.SERVER_LIMIT}. Nothing was changed. Untick some categories in Your rows first (biggest: $big), then try again.")
+        }
         AioRows.save(l, password)
         return added
     }

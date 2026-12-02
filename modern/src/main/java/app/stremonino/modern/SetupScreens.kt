@@ -415,6 +415,8 @@ private fun Rows(tv: Boolean) {
         }
     }
     Form(tv, "Your rows (AIOMetadata)", "Pick streaming services and categories from the full catalogue.") {
+        // What the free server counts: switched-on rows, on Browse and in the Index together.
+        SetupFlow.inUseLine(Setup.addons())?.let { line(it, "copies and combined rows don't count", tv) {} }
         if (loading.isNotEmpty()) item { Text(loading, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
         val a = list.firstOrNull { it.stickRows } ?: list.firstOrNull()
         val inst = a?.let { AioRows.install(it) }
