@@ -19,7 +19,8 @@ object BrowsePicks {
     const val ID = "stremonino.browse"
     private const val NAME = "Stremonino Browse"
 
-    private class Def(val name: String, val parts: List<String>, val folder: String?)
+    /** [browse] false: listed in its Index folder only (e.g. each US service, with US TV on Browse). */
+    private class Def(val name: String, val parts: List<String>, val folder: String?, val browse: Boolean)
 
     /** The default picks, in Browse order ("id|type" parts). */
     private val defaults: List<Def> by lazy {
@@ -29,7 +30,7 @@ object BrowsePicks {
             (0 until a.length()).mapNotNull { i ->
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
                 val p = o.optJSONArray("parts") ?: return@mapNotNull null
-                Def(o.optString("name"), (0 until p.length()).map { p.optString(it) }, o.optString("folder").ifBlank { null })
+                Def(o.optString("name"), (0 until p.length()).map { p.optString(it) }, o.optString("folder").ifBlank { null }, o.optBoolean("browse", true))
             }
         }.getOrDefault(emptyList())
     }
@@ -65,7 +66,7 @@ object BrowsePicks {
             val p = d.parts.mapNotNull(::find)
             if (p.isEmpty()) return@forEach
             if (p.size == 1 && (p[0].first to p[0].second.id + "|" + p[0].second.type) in onBrowse) return@forEach
-            found["d:" + d.name] = d.name to p
+            if (d.browse) found["d:" + d.name] = d.name to p
             if (p.size > 1 && d.folder != null) { found["i:" + d.name] = d.name to p; inIndex["i:" + d.name] = d.folder }
         }
         // Your own copies, unless the row is on Browse already or a default pick copies it.
