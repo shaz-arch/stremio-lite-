@@ -156,11 +156,15 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         )
     }
     val targetWatch = watchFor(target?.video)
-    // Streams and subtitles start coming as soon as the page opens (as Classic), so Check streams
-    // and the Subtitles choice have answers by the time you look.
-    LaunchedEffect(targetWatch?.videoId) {
+    // Streams and subtitles are looked for when the page opens, so Play best, Check streams and the
+    // Subtitles choice have answers by the time you look: straight away, after a moment on the page
+    // (as Classic, so flicking past titles costs nothing), or only when asked (You › Playing).
+    val look = PlaySettings.titleLook
+    LaunchedEffect(targetWatch?.videoId, look) {
         val w = targetWatch ?: return@LaunchedEffect
-        if (Playback.videoId != w.videoId && !Playback.playing() && Autoplay.next == null) Playback.look(w)
+        if (Playback.videoId == w.videoId || Playback.playing() || Autoplay.next != null || look == 2) return@LaunchedEffect
+        if (look == 1) kotlinx.coroutines.delay(1_500)
+        Playback.look(w)
     }
 
     BackHandler(enabled = panel) { panel = false }
@@ -294,7 +298,10 @@ private fun Heads(
         // What's happening with this title (finding, playing, "Watched ✓"), even once Play best has moved on to the next episode.
         val mine = Playback.titleId == m.id && Playback.status.isNotEmpty()
         val playing = w != null && Playback.videoId == w.videoId
-        val line = if (mine) Playback.status + (if (playing) Playback.picked?.let { "  ·  " + it.summary } ?: "" else "") else ""
+        // Not looked yet: the last check's result, if there's a fresh one (from any of your devices).
+        val known = if (mine) null else (w?.let { NextStatus.of(it.videoId) } ?: NextStatus.of(m.id))
+        val line = if (mine) Playback.status + (if (playing) Playback.picked?.let { "  ·  " + it.summary } ?: "" else "")
+            else known?.let { s -> "Last check: " + if (s.group == NextStatus.Group.READY) "plays" + s.found.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty() else s.detail }.orEmpty()
         if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = 12.sp, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
     // Your lists, then waiting, then taking it off what it's on (Classic's next lines).
