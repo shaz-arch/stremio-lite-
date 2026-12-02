@@ -118,6 +118,22 @@ object RowSetup {
         file.optJSONArray("refresh")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
     }
 
+    /** Rows the catalogue now folds into a merged row ("id|type" → the merged row's id). */
+    private val currentMerges: Map<String, String> by lazy {
+        val all = catalogue()
+        (0 until all.length()).map { all.getJSONObject(it) }.filter { it.optString("mergedInto").isNotBlank() }
+            .associate { (it.optString("id") + "|" + it.optString("type")) to it.optString("mergedInto") }
+    }
+
+    /**
+     * A row an older install has on its own that the catalogue now folds into a merged row (e.g.
+     * Nature films, now part of Nature Docs with the shows): it becomes that part, switched off.
+     */
+    private fun adoptMerge(o: JSONObject) {
+        if (o.optString("mergedInto").isNotBlank()) return
+        currentMerges[o.optString("id") + "|" + o.optString("type")]?.let { o.put("mergedInto", it).put("enabled", false) }
+    }
+
     /** A row's name as the catalogue has it today (older installs were made before some groups were split). */
     private fun nameOf(o: JSONObject): String = currentNames[o.optString("id") + "|" + o.optString("type")] ?: o.optString("name")
 
@@ -276,6 +292,7 @@ object RowSetup {
     fun apply(catalogs: JSONArray, p: Picks) {
         for (i in 0 until catalogs.length()) {
             val o = catalogs.optJSONObject(i) ?: continue
+            adoptMerge(o)
             // Parts of a merged row stay off (the merged row fetches them); a row with no setting counts as on.
             if (o.optString("mergedInto").isNotBlank()) { o.put("enabled", false); continue }
             // Rows from an older install get today's name, so they land in today's categories.
@@ -402,9 +419,20 @@ object RowSetup {
     private val ADD_ON_UPDATE = setOf("Releases")
 
     /** Categories whose new rows are added the same way, but only to installs with that category on. */
-    private val ADD_IF_ON = setOf("Documentaries")
+    private val ADD_IF_ON = setOf("Documentaries", "Streaming")
 
-    private fun adds(category: String, on: Set<String>) = category in ADD_ON_UPDATE || (category in ADD_IF_ON && category in on)
+    /** Whether a new row named [name] goes in: [on] holds the install's categories, and "category|service" for its services. */
+    private fun adds(name: String, on: Set<String>): Boolean {
+        val (cat, svc) = group(name)
+        if (cat in ADD_ON_UPDATE) return true
+        if (cat !in ADD_IF_ON || cat !in on) return false
+        return svc == null || "$cat|$svc" in on
+    }
+
+    private fun onOf(names: List<String>): Set<String> = names.flatMap { n ->
+        val (cat, svc) = group(n)
+        listOfNotNull(cat, svc?.let { "$cat|$it" })
+    }.toSet()
 
     /** A part folded into a merged row (added with it, switched off, never listed on its own). */
     private fun isPart(o: JSONObject) = o.optString("mergedInto").isNotBlank()
@@ -417,8 +445,8 @@ object RowSetup {
         val all = catalogue()
         val rows = (0 until all.length()).map { all.getJSONObject(it) }
         fun has(o: JSONObject) = o.optString("id").let { id -> ids.any { it == id || it.startsWith(id + "_") } }
-        val on = rows.filter { !isPart(it) && has(it) }.map { group(it.optString("name")).first }.toSet()
-        return rows.filter { o -> !isPart(o) && adds(group(o.optString("name")).first, on) && !has(o) }
+        val on = onOf(rows.filter { !isPart(it) && has(it) }.map { it.optString("name") })
+        return rows.filter { o -> !isPart(o) && adds(o.optString("name"), on) && !has(o) }
             .map { it.optString("name") }.distinct()
     }
 
@@ -430,9 +458,10 @@ object RowSetup {
         val all = forRegion(picks.region)
         val rows = (0 until all.length()).map { all.getJSONObject(it) }
         // A merged row's parts go in with it (they share its category through the merged row).
-        val wantedMerged = rows.filter { !isPart(it) && adds(group(it.optString("name")).first, picks.categories) }.map { it.optString("id") }.toSet()
+        val on = picks.categories + picks.services.flatMap { s -> listOf("Top 10|$s", "Streaming|$s") }
+        val wantedMerged = rows.filter { !isPart(it) && adds(it.optString("name"), on) }.map { it.optString("id") }.toSet()
         return rows.filter { o ->
-            ((!isPart(o) && adds(group(o.optString("name")).first, picks.categories)) || (isPart(o) && o.optString("mergedInto") in wantedMerged)) &&
+            ((!isPart(o) && adds(o.optString("name"), on)) || (isPart(o) && o.optString("mergedInto") in wantedMerged)) &&
                 (o.optString("id") + "|" + o.optString("type")) !in have
         }
     }
@@ -449,6 +478,7 @@ object RowSetup {
         add.forEach { o -> o.put("enabled", !isPart(o)).put("showInHome", false); cats.put(o) }
         for (i in 0 until cats.length()) {
             val o = cats.optJSONObject(i) ?: continue
+            adoptMerge(o)
             val name = nameOf(o)
             if (name != o.optString("name")) o.put("name", name)
             val key = o.optString("id") + "|" + o.optString("type")
