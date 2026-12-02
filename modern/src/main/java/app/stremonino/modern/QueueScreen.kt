@@ -150,7 +150,7 @@ object MyQueue {
         if (continueChecking || Account.authKey == null) return
         takeChecks()
         val todo = Library.continuing().map { Queue.Item(it.id, it.type, it.name, "", "", it.id) }
-            .mapNotNull { i -> continueKey(i)?.let { k -> i to k } }.filter { NextStatus.of(it.second) == null }.take(12)
+            .mapNotNull { i -> continueKey(i)?.let { k -> i to k } }.filter { NextStatus.due(it.second) }.take(12)
         if (todo.isEmpty()) return
         continueChecking = true
         fun step(n: Int) {
@@ -158,7 +158,7 @@ object MyQueue {
             val (i, k) = todo[n]
             // Checked on another device meanwhile: nothing to do.
             takeChecks()
-            if (NextStatus.of(k) != null) { step(n + 1); return }
+            if (!NextStatus.due(k)) { step(n + 1); return }
             if (n > 0 && n % 5 == 0) saveChecks()
             ModernPlatform.async({ NextStatus.checkPlay(HomeModel.addonsNow(), if (i.type == "movie") "movie" else "series", k) }) {
                 QueueNav.checked++
@@ -239,7 +239,7 @@ object MyQueue {
         fun step(i: Int) {
             if (i >= todo.size || !stillOpen()) { queueChecking = false; saveChecks(); moveNotReady(); return }
             takeChecks()
-            if (NextStatus.of(todo[i].id) != null) { step(i + 1); return }
+            if (!NextStatus.due(todo[i].id)) { step(i + 1); return }
             if (i > 0 && i % 5 == 0) saveChecks()
             ModernPlatform.async({ NextStatus.check(HomeModel.addonsNow(), todo[i], System.currentTimeMillis(), tmdb, region) }) { _ ->
                 QueueNav.checked++
@@ -734,6 +734,8 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     // Ready: what's new is highlighted on this visit, and counts as seen once you leave.
     val readyBefore = remember(f) { if (f == WFolder.READY) ReadySeen.ids() else emptySet() }
     if (f == WFolder.READY) androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ReadySeen.mark(items.map { it.titleId }) } }
+    // Opening Continue watching checks any of its titles that are due (a failure after 30 minutes).
+    if (f == WFolder.CONTINUE) androidx.compose.runtime.LaunchedEffect(Unit) { MyQueue.checkContinue() }
     // Continue watching: titles that don't play now count as seen once you've opened the folder.
     if (f == WFolder.CONTINUE) {
         val dead = items.filter { it.line.contains(NOT_PLAYING) }.map { it.titleId }
