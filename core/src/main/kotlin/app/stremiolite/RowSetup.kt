@@ -476,7 +476,7 @@ object RowSetup {
     private val ADD_ON_UPDATE = setOf("Releases")
 
     /** Categories whose new rows are added the same way, but only to installs with that category on. */
-    private val ADD_IF_ON = setOf("Documentaries", "Streaming")
+    private val ADD_IF_ON = setOf("Documentaries", "Streaming", "Genres", "Themes", "Charts", "Runtime", "Kids & Family")
 
     /** Whether a new row named [name] goes in: [on] holds the install's categories, and "category|service" for its services. */
     private fun adds(name: String, on: Set<String>): Boolean {
