@@ -261,13 +261,12 @@ private fun shownTabs(): List<Tab> {
 }
 
 
-/** " · 3" on the Basket tab: alerts not seen yet (moves, a stream turning up, new dates). */
+/** " · 3" on the Basket tab: what needs you (new in Ready, Continue titles that don't play now). */
 @Composable
 private fun badge(t: Tab): String {
     if (t != Tab.Basket) return ""
-    @Suppress("UNUSED_VARIABLE") val v = Library.version
-    @Suppress("UNUSED_VARIABLE") val s = AlertsModel.seenAt
-    val n = AlertsModel.newCount()
+    @Suppress("UNUSED_VARIABLE") val r = ReadySeen.version
+    val n = BasketModel.needsYou()
     return if (n > 0) " · $n" else ""
 }
 

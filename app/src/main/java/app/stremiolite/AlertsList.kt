@@ -3,7 +3,7 @@ package app.stremiolite
 import android.content.Context
 
 /**
- * Basket › Alerts on Classic: the feed of what changed (moves, checks, dates), shared on your
+ * Basket › Log on Classic (called Alerts before): the feed of what changed (moves, checks, dates), shared on your
  * account with Modern ([Alerts]), newest first by day. Opening it marks them seen on this device.
  */
 object AlertsList {
@@ -21,7 +21,7 @@ object AlertsList {
         val s = seen(app)
         val list = Alerts.read(raw(app)).alerts
         prefs(app).edit().putLong("seen", System.currentTimeMillis()).apply()
-        if (list.isEmpty()) return Screen("Alerts", listOf(Row("Nothing yet: moves, checks and new dates show here.")))
+        if (list.isEmpty()) return Screen("Log", listOf(Row("Nothing yet: moves, checks and new dates show here.")))
         val rows = mutableListOf<Row>()
         list.groupBy { Alerts.dayName(it.at) }.forEach { (day, l) ->
             rows += Row("──── $day ────")
@@ -32,11 +32,11 @@ object AlertsList {
             }
         }
         rows += Row("────────────────────")
-        rows += Row("Clear alerts", "►", opens = {
-            confirmScreen(app, "Clear alerts?", "Clears all ${list.size} alerts, on every device.", "Yes, clear all ${list.size}") {
-                History.putRemote(app, Alerts.record(raw(app), Alerts.cleared(raw(app)))); app.toast("Alerts cleared"); app.back(); app.back()
+        rows += Row("Clear the log", "►", opens = {
+            confirmScreen(app, "Clear the log?", "Clears all ${list.size} entries, on every device.", "Yes, clear all ${list.size}") {
+                History.putRemote(app, Alerts.record(raw(app), Alerts.cleared(raw(app)))); app.toast("Log cleared"); app.back(); app.back()
             }
         })
-        return Screen("Alerts", rows)
+        return Screen("Log", rows)
     }
 }

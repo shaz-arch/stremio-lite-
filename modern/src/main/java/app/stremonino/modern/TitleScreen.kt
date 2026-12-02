@@ -548,7 +548,7 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
                         ModernPlatform.async({
                             NextStatus.check(HomeModel.addonsNow(), app.stremiolite.NextWatch.Entry(id, type, name, year, ""),
                                 tmdbKey = Shared.text("tmdbKey"), region = Shared.text("watchRegion").ifEmpty { "GB" })
-                        }) { r -> go(r.getOrNull()) }
+                        }) { r -> MyQueue.saveChecks(); go(r.getOrNull()) }
                     }
                 }
             }

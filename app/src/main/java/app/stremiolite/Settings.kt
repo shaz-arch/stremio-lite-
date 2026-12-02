@@ -199,7 +199,7 @@ object Settings {
 
     /** Every line on Home you can show or hide (Settings › Home › Show on Home), by section. */
     private val HOME_LINES = listOf(
-        "Basket" to listOf("notices" to "Notices at the top", "search" to "Search", "alerts" to "Alerts", "continue" to "Continue watching", "next" to "Next watch",
+        "Basket" to listOf("notices" to "Notices at the top", "search" to "Search", "alerts" to "Log", "continue" to "Continue watching", "next" to "Next watch",
             "ready" to "Ready", "waiting" to "Waiting", "calendar" to "Calendar", "watched" to "Watched", "favourites" to "Favourites", "checkout" to "Check out"),
         "For you" to listOf("foryou.top" to "Top picks for you", "foryou.because" to "Because you watched…", "foryou.favs" to "More like your favourites"),
         "Browse" to listOf("coming" to "Coming soon"),
