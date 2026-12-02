@@ -230,6 +230,20 @@ fun detailLine(m: Meta): String {
         .filter { it.isNotBlank() }.joinToString("   ")
 }
 
+/** "Comedy · Drama · 1h 33m" (a show's runtime is per episode), or "" when the row gave neither. */
+fun genreLine(m: Meta): String {
+    val mins = Regex("""(\d+)\s*h""").find(m.runtime)?.groupValues?.get(1)?.toIntOrNull()?.let { h ->
+        h * 60 + (Regex("""(\d+)\s*m""").find(m.runtime)?.groupValues?.get(1)?.toIntOrNull() ?: 0)
+    } ?: Regex("""\d+""").find(m.runtime)?.value?.toIntOrNull()
+    val time = when {
+        mins == null || mins <= 0 -> ""
+        m.type == "series" -> "$mins min eps"
+        mins < 60 -> "$mins min"
+        else -> "${mins / 60}h" + if (mins % 60 > 0) " ${mins % 60}m" else ""
+    }
+    return (m.genres.filter { it.isNotBlank() }.take(3) + time).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
 /** A title as a line: small poster, name (with its queue mark), and the detail line. */
 @Composable
 fun MetaLine(m: Meta, mark: String, tv: Boolean, extra: String = "", click: () -> Unit) {
@@ -255,6 +269,9 @@ fun MetaLine(m: Meta, mark: String, tv: Boolean, extra: String = "", click: () -
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(detailLine(m), fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.dim, maxLines = 1)
+            genreLine(m).takeIf { it.isNotEmpty() }?.let {
+                Text(it, fontFamily = Body, fontSize = if (tv) 13.sp else 12.sp, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             // A line of its own when the list adds one (Coming soon: the date and where it's shown).
             if (extra.isNotEmpty()) Text(extra, fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.amber, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
