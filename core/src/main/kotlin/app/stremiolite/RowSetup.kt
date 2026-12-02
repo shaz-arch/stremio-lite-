@@ -401,14 +401,24 @@ object RowSetup {
     /** Categories whose rows are added, switched on, to rows made before they existed. */
     private val ADD_ON_UPDATE = setOf("Releases")
 
+    /** Categories whose new rows are added the same way, but only to installs with that category on. */
+    private val ADD_IF_ON = setOf("Documentaries")
+
+    private fun adds(category: String, on: Set<String>) = category in ADD_ON_UPDATE || (category in ADD_IF_ON && category in on)
+
+    /** A part folded into a merged row (added with it, switched off, never listed on its own). */
+    private fun isPart(o: JSONObject) = o.optString("mergedInto").isNotBlank()
+
     /** Rows in those categories that [config] doesn't have yet (names, for the setup screen). */
-    fun newRows(config: JSONObject): List<String> = newRowObjects(config).map { it.optString("name") }
+    fun newRows(config: JSONObject): List<String> = newRowObjects(config).filter { !isPart(it) }.map { it.optString("name") }
 
     /** The same from just the row ids an install shows (its manifest), so no password is needed to see it. */
     fun newRowsFromIds(ids: Set<String>): List<String> {
         val all = catalogue()
-        return (0 until all.length()).map { all.getJSONObject(it) }
-            .filter { o -> val id = o.optString("id"); group(o.optString("name")).first in ADD_ON_UPDATE && ids.none { it == id || it.startsWith(id + "_") } }
+        val rows = (0 until all.length()).map { all.getJSONObject(it) }
+        fun has(o: JSONObject) = o.optString("id").let { id -> ids.any { it == id || it.startsWith(id + "_") } }
+        val on = rows.filter { !isPart(it) && has(it) }.map { group(it.optString("name")).first }.toSet()
+        return rows.filter { o -> !isPart(o) && adds(group(o.optString("name")).first, on) && !has(o) }
             .map { it.optString("name") }.distinct()
     }
 
@@ -416,9 +426,15 @@ object RowSetup {
         val have = HashSet<String>()
         val cats = config.optJSONArray("catalogs") ?: JSONArray()
         for (i in 0 until cats.length()) cats.optJSONObject(i)?.let { have += it.optString("id") + "|" + it.optString("type") }
-        val all = forRegion(picksFrom(cats).region)
-        return (0 until all.length()).map { all.getJSONObject(it) }
-            .filter { group(it.optString("name")).first in ADD_ON_UPDATE && (it.optString("id") + "|" + it.optString("type")) !in have }
+        val picks = picksFrom(cats)
+        val all = forRegion(picks.region)
+        val rows = (0 until all.length()).map { all.getJSONObject(it) }
+        // A merged row's parts go in with it (they share its category through the merged row).
+        val wantedMerged = rows.filter { !isPart(it) && adds(group(it.optString("name")).first, picks.categories) }.map { it.optString("id") }.toSet()
+        return rows.filter { o ->
+            ((!isPart(o) && adds(group(o.optString("name")).first, picks.categories)) || (isPart(o) && o.optString("mergedInto") in wantedMerged)) &&
+                (o.optString("id") + "|" + o.optString("type")) !in have
+        }
     }
 
     /**
@@ -430,7 +446,7 @@ object RowSetup {
         val cats = config.optJSONArray("catalogs") ?: JSONArray().also { config.put("catalogs", it) }
         val region = picksFrom(cats).region
         val add = newRowObjects(config)
-        add.forEach { o -> o.put("enabled", true).put("showInHome", false); cats.put(o) }
+        add.forEach { o -> o.put("enabled", !isPart(o)).put("showInHome", false); cats.put(o) }
         for (i in 0 until cats.length()) {
             val o = cats.optJSONObject(i) ?: continue
             val name = nameOf(o)
