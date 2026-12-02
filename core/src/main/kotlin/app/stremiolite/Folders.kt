@@ -64,11 +64,31 @@ object Folders {
         // Counted by top-level folder, so "Top 10 > Movies" and "Top 10 > Shows" count together.
         fun topOf(p: String) = p.substringBefore(" > ").trim()
         val prefixCount = pairs.mapNotNull { split(it.second.name).first?.let(::topOf) }.groupingBy { it }.eachCount()
+        // Cinemeta (which every Stremio account has) goes in its own Index folder when other add-ons
+        // give Browse its rows, so its Popular and Featured rows don't sit among them.
+        val othersOnBrowse = pairs.any { (a, c) -> a.id != CINEMETA && c.required.isEmpty() }
         return pairs.map { (a, c) ->
             val (prefix, rest) = split(c.name).let { (p, r) -> if (p != null && (prefixCount[topOf(p)] ?: 0) >= 2) p to r else null to c.name }
-            val folder = prefix ?: if (c.required.isEmpty()) null else autoFolder(c.name)
+            val folder = refiled[c.id + "|" + c.type]
+                ?: (if (a.id == CINEMETA && othersOnBrowse) "Cinemeta" else null)
+                ?: prefix ?: if (c.required.isEmpty()) null else autoFolder(c.name)
             Entry(a, c, folder, rest)
         }
+    }
+
+    private const val CINEMETA = "com.linvo.cinemeta"
+
+    /**
+     * Rows the Stremonino catalogue files somewhere other than their name's folder ("id|type" →
+     * folder): e.g. Discovery+ under Streaming, the directors under Directors › Individual. Changing
+     * this list refiles existing installs at once, without renaming their rows.
+     */
+    private val refiled: Map<String, String> by lazy {
+        runCatching {
+            val text = Folders::class.java.getResourceAsStream("/stremonino-catalogue.json")!!.use { it.readBytes().toString(Charsets.UTF_8) }
+            val o = org.json.JSONObject(text).optJSONObject("refile") ?: org.json.JSONObject()
+            o.keys().asSequence().associateWith { o.optString(it) }
+        }.getOrDefault(emptyMap())
     }
 
     /** Your own list rows (MDBList/Trakt/Simkl watchlists, or any row named "watchlist"). */
