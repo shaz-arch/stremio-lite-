@@ -122,6 +122,15 @@ object NextStatus {
      * Whether [id] (a film, or the episode you're up to) plays right now: for Continue watching,
      * checked in the background so you know before you press Play. Remembered like [check].
      */
+    /**
+     * What a title page's own stream search found for [id] (the episode, or the film): kept like a
+     * check's result, so Continue watching and the Basket show it without checking again.
+     */
+    fun found(id: String, streams: Int, best: String, now: Long = System.currentTimeMillis()) {
+        known[id] = (if (streams > 0) Status(Group.READY, "plays", streams = streams, best = best) else Status(Group.WAITING, "no stream right now")) to now
+        forgotten.remove(id)
+    }
+
     fun checkPlay(addons: List<Addon>, type: String, id: String, now: Long = System.currentTimeMillis()): Status {
         val p = playable(addons, type, id)
         val s = if (p.n > 0) Status(Group.READY, "plays", streams = p.n, best = p.best) else Status(Group.WAITING, "no stream right now")

@@ -364,6 +364,28 @@ object ReadySeen {
     }
 }
 
+/**
+ * Continue watching's highlight: lit for titles that don't play now that you haven't seen yet in
+ * the folder. Opening the folder marks them seen; one that plays again is forgotten, so if it stops
+ * playing later it lights the folder again.
+ */
+object ContinueSeen {
+    var version by mutableStateOf(0)
+        private set
+    private var cache: Set<String>? = null
+    private fun file() = HomeModel.dir?.let { java.io.File(it, "continue-seen") }
+    fun ids(): Set<String> = cache ?: runCatching { file()!!.readLines().filter { it.isNotBlank() }.toSet() }.getOrDefault(emptySet()).also { cache = it }
+    fun isNew(id: String) = id !in ids()
+    /** Seen now: exactly the titles that don't play now (others are dropped, to light again later). */
+    fun mark(notPlaying: List<String>) {
+        val all = notPlaying.toSet()
+        if (all == ids()) return
+        cache = all
+        version++
+        ModernPlatform.async({ file()?.writeText(all.joinToString("\n")) }) {}
+    }
+}
+
 object QueueNav {
     var folder by mutableStateOf<WFolder?>(null)
     /** Where the Basket tab and each folder were scrolled to, and each folder's Sort: kept while a title is open. */
@@ -527,7 +549,8 @@ object BasketModel {
     /** For the Basket tab's count: new in Ready, plus Continue titles that don't play now. */
     fun needsYou(): Int {
         val a = all ?: return 0
-        return a[WFolder.READY].orEmpty().count { ReadySeen.isNew(it.titleId) } + a[WFolder.CONTINUE].orEmpty().count { it.line.contains(NOT_PLAYING) }
+        return a[WFolder.READY].orEmpty().count { ReadySeen.isNew(it.titleId) } +
+            a[WFolder.CONTINUE].orEmpty().count { it.line.contains(NOT_PLAYING) && ContinueSeen.isNew(it.titleId) }
     }
 
     fun forget() { generation++; building = false; again = false; all = null; lines = emptyMap() }
@@ -658,7 +681,9 @@ private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: 
     val shape = RoundedCornerShape(12.dp)
     // Lit only for what you haven't looked at yet: opening the folder turns it off.
     @Suppress("UNUSED_VARIABLE") val sv = AlertsModel.seenAt + ReadySeen.version
-    val lit = (f == WFolder.READY && items.any { ReadySeen.isNew(it.titleId) }) || (f == WFolder.CONTINUE && items.any { it.line.contains(NOT_PLAYING) })
+    @Suppress("UNUSED_VARIABLE") val cs = ContinueSeen.version
+    val lit = (f == WFolder.READY && items.any { ReadySeen.isNew(it.titleId) }) ||
+        (f == WFolder.CONTINUE && items.any { it.line.contains(NOT_PLAYING) && ContinueSeen.isNew(it.titleId) })
     Column(
         Modifier.fillMaxWidth().clip(shape).background(if (lit) Color(0xFF2A1F0C) else Ink.raised)
             .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (lit) Ink.amber else Ink.line, shape)
@@ -709,6 +734,11 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     // Ready: what's new is highlighted on this visit, and counts as seen once you leave.
     val readyBefore = remember(f) { if (f == WFolder.READY) ReadySeen.ids() else emptySet() }
     if (f == WFolder.READY) androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ReadySeen.mark(items.map { it.titleId }) } }
+    // Continue watching: titles that don't play now count as seen once you've opened the folder.
+    if (f == WFolder.CONTINUE) {
+        val dead = items.filter { it.line.contains(NOT_PLAYING) }.map { it.titleId }
+        androidx.compose.runtime.LaunchedEffect(dead) { ContinueSeen.mark(dead) }
+    }
 
     val w = remember(Library.version, QueueNav.checked) { waits() }
     // Next watch, as Classic: what plays now first, then what's on its way (coming soon, waiting, still checking).
