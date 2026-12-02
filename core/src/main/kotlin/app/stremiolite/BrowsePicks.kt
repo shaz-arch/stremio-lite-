@@ -40,6 +40,17 @@ object BrowsePicks {
 
     fun owns(a: Addon) = a.id == ID
 
+    /** For a row of yours made by combining: its id in the layout's combos (else null). */
+    fun comboOf(e: Folders.Entry): String? = e.catalog.id.takeIf { owns(e.addon) && (it.startsWith("ub:") || it.startsWith("ui:")) }?.drop(3)
+
+    /** The row with key [k] ("add-on name|type|id"), from any add-on in [list]. */
+    private fun byKey(list: List<Addon>, k: String): Pair<Addon, Addon.Catalog>? {
+        val id = k.substringAfterLast('|'); val rest = k.substringBeforeLast('|')
+        val type = rest.substringAfterLast('|'); val name = rest.substringBeforeLast('|')
+        for (a in Folders.rowAddons(list)) if (a.name == name) a.catalogs.firstOrNull { it.id == id && it.type == type }?.let { return a to it }
+        return null
+    }
+
     /** The pick key for your own copy of the row [rowKey]. */
     fun copyKey(rowKey: String) = "c:$rowKey"
 
@@ -71,6 +82,13 @@ object BrowsePicks {
         }
         // Your own copies, unless the row is on Browse already or a default pick copies it.
         val single = found.values.filter { it.second.size == 1 }.map { Folders.rowKey(it.second[0].first, it.second[0].second) }.toSet()
+        // Your own combined rows: parts by row key, from every row (hidden ones too).
+        layout?.combos?.forEach { c ->
+            val p = c.parts.mapNotNull { k -> byKey(list, k) }
+            if (p.isEmpty()) return@forEach
+            if (c.browse) found["ub:" + c.id] = c.name to p
+            if (c.index) { found["ui:" + c.id] = c.name to p; inIndex["ui:" + c.id] = Layout.COMBINED }
+        }
         layout?.copies?.forEach { k ->
             val e = base.firstOrNull { Folders.rowKey(it.addon, it.catalog) == k } ?: return@forEach
             if (e.folder == null || k in single) return@forEach

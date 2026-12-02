@@ -77,8 +77,18 @@ sealed class ArrangePage : Page() {
     class RowOptions(val key: String, val from: String) : ArrangePage()
     class MoveTo(val key: String, val from: String) : ArrangePage()
     object Hidden : ArrangePage()
+    /** Making ([id] null) or changing one of your combined rows: the draft lives here while you pick. */
+    class ComboEdit(val id: String?) : ArrangePage() {
+        var name by androidx.compose.runtime.mutableStateOf("")
+        val parts = androidx.compose.runtime.mutableStateListOf<String>()
+        var browse by androidx.compose.runtime.mutableStateOf(true)
+        var index by androidx.compose.runtime.mutableStateOf(true)
+        var loaded = false
+    }
     /** The top: Browse and the Index, each with its own page. */
     object Top : ArrangePage()
+    /** Your combined rows, to change one. */
+    object Combos : ArrangePage()
 }
 
 private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
@@ -143,6 +153,8 @@ fun ArrangeScreen(p: ArrangePage, tv: Boolean) {
         is ArrangePage.MoveTo -> MoveTo(p, tv)
         ArrangePage.Hidden -> HiddenRows(tv)
         ArrangePage.Top -> ArrangeTop(tv)
+        is ArrangePage.ComboEdit -> ComboEdit(p, tv)
+        ArrangePage.Combos -> CombosList(tv)
     }
 }
 
@@ -236,6 +248,11 @@ private fun RowOptions(p: ArrangePage.RowOptions, tv: Boolean) {
     val name = e?.name ?: p.key
     var naming by remember { mutableStateOf(false) }
     ArrangeColumn(tv, name, e?.let { it.addon.name.substringBefore('|').trim() + " · " + ArrangeModel.typeOf(it) } ?: "") {
+        val combo = e?.let { app.stremiolite.BrowsePicks.comboOf(it) }?.let { id -> Shared.layout().combos.firstOrNull { it.id == id } }
+        if (combo != null) {
+            comboOptions(combo, e!!.folder == null, tv)
+            return@ArrangeColumn
+        }
         val copied = e?.let { app.stremiolite.BrowsePicks.copied(it) }
         val ownRow = e != null && app.stremiolite.BrowsePicks.owns(e.addon)
         // A pick on Browse (a combined row also listed in a folder is an Index row there).
@@ -322,6 +339,8 @@ private fun ArrangeTop(tv: Boolean) {
         @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
         item { ListLine("Browse", "${Layout.front(entries, d).size} rows ›", tv) { Pages.open(ArrangePage.Folder(Layout.FRONT)) } }
         item { ListLine("Index", "${tree.folders.size} folders ›", tv) { Pages.open(ArrangePage.Folder("")) } }
+        item { ListLine("Make a combined row", "mix rows you have · free ›", tv) { Pages.open(ArrangePage.ComboEdit(null)) } }
+        if (d.combos.isNotEmpty()) item { ListLine("Your combined rows", "${d.combos.size} ›", tv) { Pages.open(ArrangePage.Combos) } }
         item { Text("Hidden rows show at the bottom of Browse or of their folder.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
     }
 }
@@ -370,4 +389,105 @@ private fun resetIndex(d: Layout.Data, entries: List<Folders.Entry>) {
     d.order.keys.removeIf { it != Layout.FRONT }
     d.name.keys.removeIf { it !in front }
     d.hidden.clear()
+}
+
+/** The options for one of your combined rows ([onBrowse]: opened from Browse, else from its folder). */
+private fun androidx.compose.foundation.lazy.LazyListScope.comboOptions(c: Layout.Combo, onBrowse: Boolean, tv: Boolean) {
+    item { ListLine("Rows in it", "${c.parts.size} · change ›", tv) { Pages.open(ArrangePage.ComboEdit(c.id)) } }
+    item {
+        ListLine(if (c.browse) "Take off Browse" else "Show on Browse", if (c.browse) "on Browse" else "not on Browse", tv) {
+            ArrangeModel.layoutChange(if (c.browse) "Taken off Browse" else "On Browse") { d, _ -> d.combos.firstOrNull { it.id == c.id }?.browse = !c.browse }
+            if (onBrowse && c.browse) Pages.back()
+        }
+    }
+    item {
+        ListLine(if (c.index) "Take out of the Index" else "Also in the Index", if (c.index) "in the Index" else "not in the Index", tv) {
+            ArrangeModel.layoutChange(if (c.index) "Taken out of the Index" else "In ${Layout.COMBINED}") { d, _ -> d.combos.firstOrNull { it.id == c.id }?.index = !c.index }
+            if (!onBrowse && c.index) Pages.back()
+        }
+    }
+    // Its Index copy moves like any row.
+    val inIndex = HomeModel.entries().firstOrNull { app.stremiolite.BrowsePicks.comboOf(it) == c.id && it.folder != null }
+    if (!onBrowse && inIndex != null) item {
+        ListLine("Move to another folder", "›", tv) { Pages.open(ArrangePage.MoveTo(ArrangeModel.keyOf(inIndex), inIndex.folder ?: "")) }
+    }
+    item {
+        ListLine("Delete this combined row", "its rows stay as they are", tv) {
+            ArrangeModel.layoutChange("Deleted") { d, _ -> Layout.removeCombo(d, c.id) }
+            Pages.back()
+        }
+    }
+}
+
+/** Your combined rows. */
+@Composable
+private fun CombosList(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
+    val list = Shared.layout().combos
+    ArrangeColumn(tv, "Your combined rows", "Rows you made by mixing others. They don't count towards your 200.") {
+        items(list, key = { it.id }) { c ->
+            ListLine(c.name, "${c.parts.size} rows · " + listOfNotNull("Browse".takeIf { c.browse }, "Index".takeIf { c.index }).joinToString(" + ").ifEmpty { "hidden" } + " ›", tv) {
+                Pages.open(ArrangePage.ComboEdit(c.id))
+            }
+        }
+        if (list.isEmpty()) item { Text("None yet.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+    }
+}
+
+/** Make or change a combined row: name, where it shows, and the rows it mixes. */
+@Composable
+private fun ComboEdit(p: ArrangePage.ComboEdit, tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
+    if (!p.loaded) {
+        p.loaded = true
+        Shared.layout().combos.firstOrNull { it.id == p.id }?.let { c -> p.name = c.name; p.parts.addAll(c.parts); p.browse = c.browse; p.index = c.index }
+    }
+    var naming by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf("") }
+    // Every row you have (hidden ones too), except the app's own and other combined rows.
+    val all = remember {
+        Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), Shared.layout())
+            .filter { !app.stremiolite.BrowsePicks.owns(it.addon) && it.addon !== ComingRows.addon && it.addon !== ForYouRows.addon && !it.addon.isLocal }
+    }
+    ArrangeColumn(tv, if (p.id == null) "Make a combined row" else "Change combined row",
+        "Pick two or more rows: they're mixed in turn (one from each, then the next). Free: it doesn't count towards your 200.") {
+        if (problem.isNotEmpty()) item { Text(problem, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
+        item { ListLine("Name", p.name.ifEmpty { "choose one" } + " ›", tv) { naming = true } }
+        item { ListLine((if (p.browse) "✓ " else "    ") + "On Browse", "", tv) { p.browse = !p.browse } }
+        item { ListLine((if (p.index) "✓ " else "    ") + "In the Index", "in ${Layout.COMBINED} (move it from there)", tv) { p.index = !p.index } }
+        item {
+            Button(if (p.id == null) "Make it (${p.parts.size} rows)" else "Save (${p.parts.size} rows)", Modifier.fillMaxWidth(), primary = true) {
+                problem = when {
+                    p.name.isBlank() -> "Give it a name first."
+                    p.parts.size < 2 -> "Pick at least two rows."
+                    !p.browse && !p.index -> "Choose Browse, the Index, or both."
+                    else -> ""
+                }
+                if (problem.isEmpty()) {
+                    val id = p.id ?: java.lang.Long.toString(System.currentTimeMillis(), 36)
+                    ArrangeModel.layoutChange(if (p.id == null) "Made “${p.name}”" else "Saved") { d, _ ->
+                        Layout.putCombo(d, Layout.Combo(id, p.name, p.parts.toMutableList(), p.browse, p.index))
+                    }
+                    Pages.back()
+                }
+            }
+        }
+        if (p.id != null) item {
+            Button("Delete this combined row", Modifier.fillMaxWidth()) {
+                ArrangeModel.layoutChange("Deleted") { d, _ -> Layout.removeCombo(d, p.id) }
+                Pages.back()
+            }
+        }
+        // The rows to pick from, by where they are now (Browse first).
+        all.groupBy { it.folder ?: "" }.toList().sortedBy { if (it.first.isEmpty()) 0 else 1 }.forEach { (folder, rows) ->
+            item { Text(if (folder.isEmpty()) "Browse" else folder.replace(" > ", " › "), fontFamily = Display, fontSize = 15.sp, color = Ink.dim) }
+            rows.forEach { e ->
+                val k = ArrangeModel.keyOf(e)
+                item(key = "c:" + k) {
+                    ListLine((if (k in p.parts) "✓ " else "    ") + e.name, ArrangeModel.typeOf(e), tv) { if (k in p.parts) p.parts.remove(k) else p.parts.add(k) }
+                }
+            }
+        }
+    }
+    if (naming) NameDialog("Name your combined row", p.name) { n -> naming = false; if (n != null) p.name = n }
 }

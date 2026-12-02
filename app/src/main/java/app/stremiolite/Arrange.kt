@@ -22,6 +22,8 @@ object Arrange {
                 if (e.isEmpty()) listOf(Row("Your rows are still loading. Go back and try again in a moment."))
                 else listOf(
                     Row("Front page", "${Layout.front(e, Settings.layout(app)).size}  ►", opens = { folder(app, Layout.FRONT) }),
+                    Row("Make a combined row", "mix rows you have · free  ►", opens = { combo(app, null) }),
+                    Row("Your combined rows", "${Settings.layout(app).combos.size}  ►", opens = { combos(app) }),
                     Row("Back to the automatic Index", "►", opens = {
                         confirmScreen(app, "Reset the Index?", "Your folders, names and order go back to how the app files them. Hidden rows stay hidden.",
                             "Yes, reset it") {
@@ -96,6 +98,8 @@ object Arrange {
     private fun row(app: MainActivity, key: String, path: String): Screen {
         val e = entries(app).firstOrNull { keyOf(it) == key }
         val name = e?.name ?: key
+        // One of your combined rows: its own page.
+        e?.let { BrowsePicks.comboOf(it) }?.let { id -> if (Settings.layout(app).combos.any { it.id == id }) return combo(app, id, key.takeIf { e.folder != null }, path) }
         val ownRow = e != null && BrowsePicks.owns(e.addon)
         val isPick = ownRow && e?.folder == null
         val copied = e?.let { BrowsePicks.copied(it) }
@@ -172,6 +176,72 @@ object Arrange {
             }),
             Row("Done", action = { app.back() }),
         )
+        return s
+    }
+
+    /** Your combined rows, to change one. */
+    private fun combos(app: MainActivity): Screen {
+        lateinit var s: Screen
+        fun build(): List<Row> = Settings.layout(app).combos.map { c ->
+            Row(c.name, "${c.parts.size} rows · " + listOfNotNull("front page".takeIf { c.browse }, "Index".takeIf { c.index }).joinToString(" + ") + "  ►", opens = { combo(app, c.id) })
+        }.ifEmpty { listOf(Row("None yet. Make one from Arrange your Index.")) }
+        s = Screen("Your combined rows", build())
+        s.onShow = { s.rows = build(); app.refresh(s) }
+        return s
+    }
+
+    /**
+     * Make ([id] null) or change a combined row: name, where it shows, and the rows it mixes (taken
+     * in turn). Free: it adds no row to AIOMetadata. [indexKey]: its Index copy's row key, to move it.
+     */
+    private fun combo(app: MainActivity, id: String?, indexKey: String? = null, path: String = ""): Screen {
+        val old = Settings.layout(app).combos.firstOrNull { it.id == id }
+        var name = old?.name ?: ""
+        val parts = (old?.parts ?: mutableListOf()).toMutableList()
+        var browse = old?.browse ?: true
+        var index = old?.index ?: true
+        // Every row you have (hidden ones too), except the app's own and other combined rows.
+        val all = Folders.entries(Home.rowAddons(), emptySet(), Settings.layout(app)).filter { !BrowsePicks.owns(it.addon) && !it.addon.isLocal }
+        lateinit var s: Screen
+        fun tick(on: Boolean) = if (on) "✓ " else "   "
+        fun build(): List<Row> {
+            val rows = mutableListOf(
+                Row("Pick two or more rows: mixed in turn. Free: doesn't count towards your 200."),
+                Row("Name", name.ifEmpty { "choose one" } + "  ►", action = { ask(app, "Name your combined row", name) { n -> name = n; s.rows = build(); app.refresh(s) } }),
+                Row(tick(browse) + "On the front page", action = { browse = !browse; s.rows = build(); app.refresh(s) }),
+                Row(tick(index) + "In the Index", "in ${Layout.COMBINED}", action = { index = !index; s.rows = build(); app.refresh(s) }),
+                Row(if (id == null) "Make it (${parts.size} rows)" else "Save (${parts.size} rows)", "►", action = {
+                    when {
+                        name.isBlank() -> app.toast("Give it a name first")
+                        parts.size < 2 -> app.toast("Pick at least two rows")
+                        !browse && !index -> app.toast("Choose the front page, the Index, or both")
+                        else -> {
+                            val d = Settings.layout(app)
+                            Layout.putCombo(d, Layout.Combo(id ?: java.lang.Long.toString(System.currentTimeMillis(), 36), name, parts.toMutableList(), browse, index))
+                            save(app, d); app.toast(if (id == null) "Made “$name”" else "Saved"); app.back()
+                        }
+                    }
+                }),
+            )
+            if (id != null) {
+                if (indexKey != null) rows += Row("Move its Index copy to another folder", "►", opens = { destinations(app, indexKey, path) })
+                rows += Row("Delete this combined row", action = {
+                    val d = Settings.layout(app); Layout.removeCombo(d, id); save(app, d); app.toast("Deleted"); app.back()
+                })
+            }
+            all.groupBy { it.folder ?: "" }.toList().sortedBy { if (it.first.isEmpty()) 0 else 1 }.forEach { (folder, list) ->
+                rows += Row("──── " + (if (folder.isEmpty()) "Front page" else folder.replace(" > ", " › ")) + " ────")
+                list.forEach { e ->
+                    val k = keyOf(e)
+                    rows += Row(tick(k in parts) + e.name, Catalogs.typeLabel(e.catalog.type), action = {
+                        if (k in parts) parts.remove(k) else parts.add(k); s.rows = build(); app.refresh(s)
+                    })
+                }
+            }
+            return rows
+        }
+        s = Screen(if (id == null) "Make a combined row" else (old?.name ?: "Combined row"), emptyList())
+        s.rows = build()
         return s
     }
 

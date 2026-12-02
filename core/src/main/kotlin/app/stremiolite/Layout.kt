@@ -24,8 +24,24 @@ object Layout {
         val hidden: MutableSet<String> = LinkedHashSet(),
         /** Index rows (row keys) also shown on Browse, staying in their folders too ([BrowsePicks]). */
         val copies: MutableList<String> = mutableListOf(),
+        /** Your own combined rows ([BrowsePicks] serves them). */
+        val combos: MutableList<Combo> = mutableListOf(),
     ) {
-        val isEmpty get() = folder.isEmpty() && name.isEmpty() && order.isEmpty() && hidden.isEmpty() && copies.isEmpty()
+        val isEmpty get() = folder.isEmpty() && name.isEmpty() && order.isEmpty() && hidden.isEmpty() && copies.isEmpty() && combos.isEmpty()
+    }
+
+    /**
+     * A combined row you made: [parts] are row keys, taken in turn (a row you've hidden still works
+     * as a part). Shown on Browse and/or in the Index (in [COMBINED] until you move it). Free: it
+     * adds no row to AIOMetadata.
+     */
+    class Combo(val id: String, var name: String, val parts: MutableList<String>, var browse: Boolean, var index: Boolean) {
+        fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("parts", JSONArray(parts)).put("browse", browse).put("index", index)
+        companion object {
+            fun from(o: JSONObject) = Combo(o.optString("id"), o.optString("name"),
+                (o.optJSONArray("parts") ?: JSONArray()).let { a -> (0 until a.length()).map { a.optString(it) }.toMutableList() },
+                o.optBoolean("browse", true), o.optBoolean("index", true))
+        }
     }
 
     fun parse(s: String?): Data {
@@ -38,6 +54,7 @@ object Layout {
         }
         o.optJSONArray("hidden")?.let { a -> (0 until a.length()).forEach { d.hidden += a.optString(it) } }
         o.optJSONArray("copies")?.let { a -> (0 until a.length()).forEach { d.copies += a.optString(it) } }
+        o.optJSONArray("combos")?.let { a -> (0 until a.length()).forEach { i -> a.optJSONObject(i)?.let { d.combos += Combo.from(it) } } }
         return d
     }
 
@@ -50,6 +67,7 @@ object Layout {
         o.put("order", ord)
         o.put("hidden", JSONArray(d.hidden.toList()))
         if (d.copies.isNotEmpty()) o.put("copies", JSONArray(d.copies))
+        if (d.combos.isNotEmpty()) o.put("combos", JSONArray(d.combos.map { it.json() }))
         return o.toString()
     }
 
@@ -110,6 +128,17 @@ object Layout {
         val ordered = sorted(d, path, items) { if (it is Node) folderItem(it.name) else rowItem(Folders.rowKey((it as Folders.Entry).addon, it.catalog)) }
         return Node(name, path, ordered.filterIsInstance<Node>(), ordered.filterIsInstance<Folders.Entry>())
     }
+
+    /** Where a new combined row of yours goes in the Index. */
+    const val COMBINED = "My combined rows"
+
+    /** Adds or replaces (same id) one of your combined rows. */
+    fun putCombo(d: Data, c: Combo) {
+        val i = d.combos.indexOfFirst { it.id == c.id }
+        if (i >= 0) d.combos[i] = c else d.combos += c
+    }
+
+    fun removeCombo(d: Data, id: String) { d.combos.removeAll { it.id == id } }
 
     /** Shows the Index row [key] on Browse too (it stays in its folder), or takes that copy off. */
     fun setCopy(d: Data, key: String, on: Boolean) {
