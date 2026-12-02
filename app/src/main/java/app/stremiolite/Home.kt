@@ -244,8 +244,8 @@ object Home {
         // The add-on with the most rows (AIOMetadata) gets no name tag; others are labelled.
         val main = entries.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
         val rows = front.mapTo(mutableListOf()) { e ->
-            val tag = if (e.addon === main) "" else shortName(e.addon.name) + " · "
-            Row(e.name, tag + Catalogs.typeLabel(e.catalog.type) + "  ►", opens = { Catalogs.screen(app, e.addon, e.catalog) })
+            val tag = if (e.addon === main || BrowsePicks.owns(e.addon)) "" else shortName(e.addon.name) + " · "
+            Row(e.name, tag + Catalogs.typeLabel(e.catalog.type) + "  ►", opens = { Catalogs.screen(app, e.addon, e.catalog, e.name) })
         }
         if (Settings.comingOn(app) && !KidsGuard.hides(app)) {
             rows.add(ComingSoonPlace.after(front.map { it.name }), Row("Coming soon", "films & shows  ►", opens = { Feeds.comingSoon(app) }))

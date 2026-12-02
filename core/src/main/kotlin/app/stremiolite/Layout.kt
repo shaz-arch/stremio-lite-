@@ -22,8 +22,10 @@ object Layout {
         val order: MutableMap<String, MutableList<String>> = LinkedHashMap(),
         /** Folder paths you've hidden (with everything inside them). */
         val hidden: MutableSet<String> = LinkedHashSet(),
+        /** Index rows (row keys) also shown on Browse, staying in their folders too ([BrowsePicks]). */
+        val copies: MutableList<String> = mutableListOf(),
     ) {
-        val isEmpty get() = folder.isEmpty() && name.isEmpty() && order.isEmpty() && hidden.isEmpty()
+        val isEmpty get() = folder.isEmpty() && name.isEmpty() && order.isEmpty() && hidden.isEmpty() && copies.isEmpty()
     }
 
     fun parse(s: String?): Data {
@@ -35,6 +37,7 @@ object Layout {
             f.keys().forEach { k -> f.optJSONArray(k)?.let { a -> d.order[k] = (0 until a.length()).map { a.optString(it) }.toMutableList() } }
         }
         o.optJSONArray("hidden")?.let { a -> (0 until a.length()).forEach { d.hidden += a.optString(it) } }
+        o.optJSONArray("copies")?.let { a -> (0 until a.length()).forEach { d.copies += a.optString(it) } }
         return d
     }
 
@@ -46,6 +49,7 @@ object Layout {
         d.order.forEach { (k, v) -> ord.put(k, JSONArray(v)) }
         o.put("order", ord)
         o.put("hidden", JSONArray(d.hidden.toList()))
+        if (d.copies.isNotEmpty()) o.put("copies", JSONArray(d.copies))
         return o.toString()
     }
 
@@ -105,6 +109,12 @@ object Layout {
         val items: List<Any> = subs + direct
         val ordered = sorted(d, path, items) { if (it is Node) folderItem(it.name) else rowItem(Folders.rowKey((it as Folders.Entry).addon, it.catalog)) }
         return Node(name, path, ordered.filterIsInstance<Node>(), ordered.filterIsInstance<Folders.Entry>())
+    }
+
+    /** Shows the Index row [key] on Browse too (it stays in its folder), or takes that copy off. */
+    fun setCopy(d: Data, key: String, on: Boolean) {
+        d.copies.remove(key)
+        if (on) d.copies += key
     }
 
     /** Finds the folder at [path] ("" = the top). */

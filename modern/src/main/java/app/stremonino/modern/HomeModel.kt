@@ -130,11 +130,11 @@ object HomeModel {
         val front = Layout.front(entries, layout).distinctBy { Folders.rowKey(it.addon, it.catalog) }
         tree = Layout.tree(entries, layout)
         val keep = rows.associateBy { it.key }
-        val main = front.filter { it.addon !== ComingRows.addon && it.addon !== ForYouRows.addon }.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
+        val main = front.filter { it.addon !== ComingRows.addon && it.addon !== ForYouRows.addon && !app.stremiolite.BrowsePicks.owns(it.addon) }.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
         rows.clear()
         front.forEach { e ->
             val key = Folders.rowKey(e.addon, e.catalog)
-            val tag = if (e.addon === ComingRows.addon) "by release date" else if (e.addon === ForYouRows.addon) "picked for you" else (if (e.addon === main) "" else e.addon.name.substringBefore('|').trim().take(18) + " · ") + MetaParse.typeLabel(e.catalog.type)
+            val tag = if (e.addon === ComingRows.addon) "by release date" else if (e.addon === ForYouRows.addon) "picked for you" else (if (e.addon === main || app.stremiolite.BrowsePicks.owns(e.addon)) "" else e.addon.name.substringBefore('|').trim().take(18) + " · ") + MetaParse.typeLabel(e.catalog.type)
             rows += PosterRow(e.addon, e.catalog, e.name, tag).also { n -> keep[key]?.let { o -> n.items = o.items; n.stale = o.stale } }
         }
     }
@@ -167,7 +167,8 @@ object HomeModel {
         ModernPlatform.async({ runCatching { rowFile(url)?.takeIf { it.exists() }?.readText() }.getOrNull()?.let { MetaParse.parse(it) } }) { saved ->
             saved.getOrNull()?.takeIf { it.isNotEmpty() && r.items == null }?.let { savedDone(); r.items = it.distinctBy { m -> m.id } }
             ModernPlatform.async({
-                val text = Http.get(url)
+                // A Browse pick (a copy, or rows combined): its rows' pages taken in turn.
+                val text = if (app.stremiolite.BrowsePicks.owns(r.addon)) app.stremiolite.BrowsePicks.text(r.catalog, 0) else Http.get(url)
                 val metas = MetaParse.parse(text)
                 if (metas.isNotEmpty()) runCatching { rowFile(url)?.writeText(text) }
                 metas

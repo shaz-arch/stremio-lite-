@@ -1,0 +1,107 @@
+package app.stremiolite
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Browse picks: extra Browse rows that leave the Index as it is. A pick is either a copy of an
+ * Index row (it stays in its folder too) or several rows combined into one, taken in turn (a
+ * service's films and shows, or a few services together).
+ *
+ * The default picks come with the Stremonino catalogue (its "browse" list, matched to your rows
+ * by catalogue id, so any part your setup doesn't have is left out); your own copies come from
+ * your layout ("Also show on Browse"). Picks are served by a stand-in add-on, so every front-end
+ * shows and opens them like any other row: hide one, move it or rename it as usual.
+ */
+object BrowsePicks {
+    const val ID = "stremonino.browse"
+    private const val NAME = "Stremonino Browse"
+
+    private class Def(val name: String, val parts: List<String>)
+
+    /** The default picks, in Browse order ("id|type" parts). */
+    private val defaults: List<Def> by lazy {
+        runCatching {
+            val text = BrowsePicks::class.java.getResourceAsStream("/stremonino-catalogue.json")!!.use { it.readBytes().toString(Charsets.UTF_8) }
+            val a = JSONObject(text).optJSONArray("browse") ?: JSONArray()
+            (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                val p = o.optJSONArray("parts") ?: return@mapNotNull null
+                Def(o.optString("name"), (0 until p.length()).map { p.optString(it) })
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Each pick's rows, by the pick's catalogue id (from the last time entries were made). */
+    @Volatile private var parts: Map<String, List<Pair<Addon, Addon.Catalog>>> = emptyMap()
+
+    fun owns(a: Addon) = a.id == ID
+
+    /** The pick key for your own copy of the row [rowKey]. */
+    fun copyKey(rowKey: String) = "c:$rowKey"
+
+    /** For a pick's row: the row it copies, if it's your own copy (else null). */
+    fun copied(e: Folders.Entry): String? = e.catalog.id.takeIf { owns(e.addon) && it.startsWith("c:") }?.removePrefix("c:")
+
+    /**
+     * The picks as Browse entries (folder null), for [base] (every row, already arranged) from
+     * [list]. A pick that's only a copy of a row already on Browse is left out.
+     */
+    fun entries(list: List<Addon>, base: List<Folders.Entry>, layout: Layout.Data?, hidden: Set<String>): List<Folders.Entry> {
+        val addons = Folders.rowAddons(list).filter { !it.isLocal }.sortedBy { if (it.stickRows) 0 else if (AioRows.isAio(it)) 1 else 2 }
+        fun find(part: String): Pair<Addon, Addon.Catalog>? {
+            val id = part.substringBeforeLast('|')
+            val type = part.substringAfterLast('|')
+            for (a in addons) a.catalogs.firstOrNull { it.id == id && it.type == type && Folders.openable(it) }?.let { return a to it }
+            return null
+        }
+        val onBrowse = base.filter { it.folder == null }.map { it.addon to it.catalog.id + "|" + it.catalog.type }.toSet()
+        val found = LinkedHashMap<String, Pair<String, List<Pair<Addon, Addon.Catalog>>>>()
+        defaults.forEach { d ->
+            val p = d.parts.mapNotNull(::find)
+            if (p.isEmpty()) return@forEach
+            if (p.size == 1 && (p[0].first to p[0].second.id + "|" + p[0].second.type) in onBrowse) return@forEach
+            found["d:" + d.name] = d.name to p
+        }
+        // Your own copies, unless the row is on Browse already or a default pick copies it.
+        val single = found.values.filter { it.second.size == 1 }.map { Folders.rowKey(it.second[0].first, it.second[0].second) }.toSet()
+        layout?.copies?.forEach { k ->
+            val e = base.firstOrNull { Folders.rowKey(it.addon, it.catalog) == k } ?: return@forEach
+            if (e.folder == null || k in single) return@forEach
+            found[copyKey(k)] = e.name to listOf(e.addon to e.catalog)
+        }
+        val cats = found.map { (key, v) ->
+            val types = v.second.map { it.second.type }.toSet()
+            Addon.Catalog(types.singleOrNull() ?: "all", key, v.first, emptyList())
+        }
+        parts = found.mapValues { it.value.second }
+        val addon = Addon(ID, false, NAME, "1", "https://stremonino.local/browse/manifest.json", listOf("movie", "series"), listOf("catalog"), cats)
+        return cats.filter { Folders.rowKey(addon, it) !in hidden }.map { Folders.Entry(addon, it, null, it.name) }
+    }
+
+    /**
+     * A pick's page as add-on JSON ({"metas": [...]}): each part's page asked at the same time, then
+     * taken in turn (films, shows, films…) without repeats. Fails only if every part failed.
+     */
+    fun text(c: Addon.Catalog, skip: Int): String {
+        val p = parts[c.id] ?: return """{"metas":[]}"""
+        val n = p.size
+        val got = arrayOfNulls<Result<JSONArray>>(n)
+        val threads = p.mapIndexed { i, (a, cat) ->
+            Thread {
+                got[i] = runCatching { JSONObject(Http.get(CataloguePages.url(a, cat, skip / n))).optJSONArray("metas") ?: JSONArray() }
+            }.also { it.start() }
+        }
+        threads.forEach { it.join() }
+        val lists = got.mapNotNull { it?.getOrNull() }
+        if (lists.isEmpty()) got.firstNotNullOfOrNull { it?.exceptionOrNull() }?.let { throw it }
+        val out = JSONArray()
+        val seen = HashSet<String>()
+        val longest = lists.maxOfOrNull { it.length() } ?: 0
+        for (i in 0 until longest) for (l in lists) {
+            val m = l.optJSONObject(i) ?: continue
+            if (seen.add(m.optString("id"))) out.put(m)
+        }
+        return JSONObject().put("metas", out).toString()
+    }
+}
