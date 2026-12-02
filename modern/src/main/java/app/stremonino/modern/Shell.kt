@@ -53,7 +53,7 @@ import app.stremiolite.Meta
 
 /** The tabs, as Classic's Home sections: Watching, Browse, Index, App, then Settings. */
 /** Basket (your lists, the heart of it), Browse, Search, Index, and You (settings, your keys, the player…). */
-enum class Tab(val label: String) { Basket("Basket"), Browse("Browse"), Search("Search"), Index("Index"), You("You") }
+enum class Tab(val label: String) { Basket("Basket"), Browse("Browse"), Index("Index"), Search("Search"), You("You") }
 
 /** The frame around every screen: tabs along the bottom on a phone, a menu down the left on a TV. */
 @Composable
