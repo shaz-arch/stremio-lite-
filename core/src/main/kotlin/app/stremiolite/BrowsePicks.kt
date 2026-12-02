@@ -9,7 +9,9 @@ import org.json.JSONObject
  * service's films and shows, or a few services together).
  *
  * The default picks come with the Stremonino catalogue (its "browse" list, matched to your rows
- * by catalogue id, so any part your setup doesn't have is left out); your own copies come from
+ * by catalogue id, so any part your setup doesn't have is left out). A combined default can name
+ * an Index folder too, where it's listed as well, under its own key (taking it off Browse leaves
+ * it there, and the other way round). Your own copies come from
  * your layout ("Also show on Browse"). Picks are served by a stand-in add-on, so every front-end
  * shows and opens them like any other row: hide one, move it or rename it as usual.
  */
@@ -17,7 +19,7 @@ object BrowsePicks {
     const val ID = "stremonino.browse"
     private const val NAME = "Stremonino Browse"
 
-    private class Def(val name: String, val parts: List<String>)
+    private class Def(val name: String, val parts: List<String>, val folder: String?)
 
     /** The default picks, in Browse order ("id|type" parts). */
     private val defaults: List<Def> by lazy {
@@ -27,7 +29,7 @@ object BrowsePicks {
             (0 until a.length()).mapNotNull { i ->
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
                 val p = o.optJSONArray("parts") ?: return@mapNotNull null
-                Def(o.optString("name"), (0 until p.length()).map { p.optString(it) })
+                Def(o.optString("name"), (0 until p.length()).map { p.optString(it) }, o.optString("folder").ifBlank { null })
             }
         }.getOrDefault(emptyList())
     }
@@ -57,11 +59,14 @@ object BrowsePicks {
         }
         val onBrowse = base.filter { it.folder == null }.map { it.addon to it.catalog.id + "|" + it.catalog.type }.toSet()
         val found = LinkedHashMap<String, Pair<String, List<Pair<Addon, Addon.Catalog>>>>()
+        // Combined rows listed in an Index folder too: key → folder.
+        val inIndex = LinkedHashMap<String, String>()
         defaults.forEach { d ->
             val p = d.parts.mapNotNull(::find)
             if (p.isEmpty()) return@forEach
             if (p.size == 1 && (p[0].first to p[0].second.id + "|" + p[0].second.type) in onBrowse) return@forEach
             found["d:" + d.name] = d.name to p
+            if (p.size > 1 && d.folder != null) { found["i:" + d.name] = d.name to p; inIndex["i:" + d.name] = d.folder }
         }
         // Your own copies, unless the row is on Browse already or a default pick copies it.
         val single = found.values.filter { it.second.size == 1 }.map { Folders.rowKey(it.second[0].first, it.second[0].second) }.toSet()
@@ -76,7 +81,7 @@ object BrowsePicks {
         }
         parts = found.mapValues { it.value.second }
         val addon = Addon(ID, false, NAME, "1", "https://stremonino.local/browse/manifest.json", listOf("movie", "series"), listOf("catalog"), cats)
-        return cats.filter { Folders.rowKey(addon, it) !in hidden }.map { Folders.Entry(addon, it, null, it.name) }
+        return cats.filter { Folders.rowKey(addon, it) !in hidden }.map { Folders.Entry(addon, it, inIndex[it.id], it.name) }
     }
 
     /**

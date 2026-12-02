@@ -96,7 +96,8 @@ object Arrange {
     private fun row(app: MainActivity, key: String, path: String): Screen {
         val e = entries(app).firstOrNull { keyOf(it) == key }
         val name = e?.name ?: key
-        val isPick = e != null && BrowsePicks.owns(e.addon)
+        val ownRow = e != null && BrowsePicks.owns(e.addon)
+        val isPick = ownRow && e?.folder == null
         val copied = e?.let { BrowsePicks.copied(it) }
         // An Index row can show on the front page too (staying in its folder); a pick comes off it.
         val browse = when {
@@ -105,7 +106,7 @@ object Arrange {
                 else Settings.setHidden(app, key, true)
                 Home.redraw(); app.toast("Taken off the front page"); app.back()
             })
-            e != null && e.folder != null -> {
+            e != null && e.folder != null && !ownRow -> {
                 val on = key in Settings.layout(app).copies
                 Row(if (on) "Take its copy off the front page" else "Also show on the front page", action = {
                     val d = Settings.layout(app); Layout.setCopy(d, key, !on); save(app, d)
