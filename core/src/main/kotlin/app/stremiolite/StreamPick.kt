@@ -210,6 +210,10 @@ object StreamParse {
         return found
     }
 
+    /** Only the fail-safes' streams (blocking), for when the main add-on's picks turn out not to open. */
+    fun fetchBackup(addons: List<Addon>, type: String, id: String): List<Stream> =
+        tiers(addons.filter { it.supports("stream", type, id) }).second.let { if (it.isEmpty()) emptyList() else fetchFrom(it, type, id) }
+
     private fun fetchFrom(addons: List<Addon>, type: String, id: String): MutableList<Stream> {
         val found = mutableListOf<Stream>()
         for (a in addons) {

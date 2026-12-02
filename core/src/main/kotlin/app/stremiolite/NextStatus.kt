@@ -110,15 +110,23 @@ object NextStatus {
     private fun playable(addons: List<Addon>, type: String, id: String): Plays {
         val streamers = addons.filter { !it.isLocal && it.supports("stream", type, id) && Health.isStreamProvider(it) }
         if (streamers.isEmpty()) return Plays(0, "", null)
-        val found = StreamParse.fetchAll(streamers, type, id)
         val minutes = if (type == "movie") 110.0 else 45.0
-        val ok = found.filter { Best.score(it, minutes) != null }
+        val ok = StreamParse.fetchAll(streamers, type, id).filter { Best.score(it, minutes) != null }
         // Only a stream that really opens counts (a debrid "not cached" clip doesn't), the same
         // test Wait for better uses, so the two never disagree.
-        val pick = Best.pick(ok, minutes) ?: return Plays(0, "", null)
+        opens(ok, minutes)?.let { return Plays(ok.size, it.summary, it) }
+        // The main add-on's best few didn't open: try the fail-safes too, as a title page would,
+        // so a check never says "no stream" when pressing Play would have found one.
+        val seen = ok.map { StreamParse.dupKey(it) }.toSet()
+        val backup = StreamParse.fetchBackup(streamers, type, id).filter { Best.score(it, minutes) != null && StreamParse.dupKey(it) !in seen }
+        val plays = opens(backup, minutes) ?: return Plays(0, "", null)
+        return Plays(ok.size + backup.size, plays.summary, plays)
+    }
+
+    private fun opens(ok: List<Stream>, minutes: Double): Stream? {
+        val pick = Best.pick(ok, minutes) ?: return null
         val tries = (listOf(pick) + ok.filter { it !== pick }.sortedByDescending { Best.score(it, minutes) ?: 0.0 }).take(3)
-        val plays = tries.firstOrNull { !StreamCheck.broken(it.url) } ?: return Plays(0, "", null)
-        return Plays(ok.size, plays.summary, plays)
+        return tries.firstOrNull { !StreamCheck.broken(it.url) }
     }
 
     /** Works out [e]'s status (blocking) and remembers it. */
