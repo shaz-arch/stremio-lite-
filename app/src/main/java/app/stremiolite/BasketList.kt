@@ -32,7 +32,7 @@ object BasketList {
     }
 
     /** Titles still to check (checked ones are in Check Out). */
-    private fun unchecked(c: Context) = all(c).filter { NextStatus.of(it.id) == null }
+    private fun unchecked(c: Context) = all(c).filter { NextStatus.due(it.id) }
 
     fun summary(c: Context): String = unchecked(c).size.let { if (it == 0) "empty" else "$it · checking streams  ►" }
 

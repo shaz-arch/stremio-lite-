@@ -29,6 +29,18 @@ object NextStatus {
     fun of(id: String, now: Long = System.currentTimeMillis()): Status? =
         known[id]?.takeIf { now - it.second < KEEP_MS }?.first
 
+    /** A result saying there's no stream is checked again sooner: often it was only a brief outage. */
+    private const val RETRY_MS = 30 * 60_000L
+
+    /**
+     * Whether [id] wants checking: no result, one over 6 hours old, or one saying it doesn't play
+     * (Waiting) over 30 minutes old. Its last result still shows meanwhile ([of]).
+     */
+    fun due(id: String, now: Long = System.currentTimeMillis()): Boolean {
+        val (s, at) = known[id] ?: return true
+        return now - at >= (if (s.group == Group.WAITING) RETRY_MS else KEEP_MS)
+    }
+
     fun forget(id: String) { known.remove(id); forgotten[id] = System.currentTimeMillis() }
 
     // ---- shared on the account -----------------------------------------------------------------
@@ -85,7 +97,7 @@ object NextStatus {
     }
 
     /** Titles still to check. */
-    fun missing(list: List<NextWatch.Entry>) = list.filter { of(it.id) == null }
+    fun missing(list: List<NextWatch.Entry>) = list.filter { due(it.id) }
 
     private fun metaFirst(addons: List<Addon>) = addons.filter { !it.isLocal }.sortedBy { if (AioRows.isAio(it)) 0 else 1 }
 
