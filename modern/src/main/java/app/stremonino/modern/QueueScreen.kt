@@ -649,8 +649,17 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val open = QueueNav.folder
     BackHandler(enabled = open != null) { QueueNav.folder = null; QueueNav.note = "" }
     val pad = if (tv) 40.dp else 20.dp
+    // Your own lists: those in their hours go to the top; the rest sit with Calendar and Favourites.
+    val myLists = remember(version) { MyListsModel.all() }
+    LaunchedEffect(Unit) {
+        while (true) { MyListsModel.hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY); kotlinx.coroutines.delay(60_000) }
+    }
+    val nowLists = myLists.filter { it.on(MyListsModel.hour) }
+    val openList = MyListsModel.open
     Box(Modifier.fillMaxSize()) {
-        if (open == null) {
+        if (openList != null) {
+            MyListScreen(openList, tv, pad, onOpen)
+        } else if (open == null) {
             LazyColumn(
                 Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
                 state = QueueNav.overview,
@@ -659,6 +668,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             ) {
                 item(key = "head") { Heading("Basket", tv) }
                 item(key = "streamwarn") { StreamBanner(tv) }
+                items(nowLists, key = { "list-" + it.id }) { l -> MyListCard(l, tv) { MyListsModel.open = l.id } }
                 // The journey (All to Check out), then a little apart: Calendar, Watched, Favourites.
                 val split = shownFolders.indexOf(WFolder.CALENDAR)
                 items(shownFolders.take(split), key = { it.name }) { f ->
@@ -670,6 +680,8 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                         Text("Also yours", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim)
                     }
                 }
+                items(myLists.filter { it !in nowLists }, key = { "list-" + it.id }) { l -> MyListCard(l, tv) { MyListsModel.open = l.id } }
+                item(key = "newlist") { NewListLine(tv) }
                 items(shownFolders.drop(split), key = { it.name }) { f ->
                     FolderCard(f, all[f].orEmpty(), tv) { if (f == WFolder.SHARED) Pages.open(SharedListsPage()) else QueueNav.folder = f }
                 }
@@ -714,7 +726,7 @@ private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: 
 }
 
 @Composable
-private fun SmallPoster(titleId: String, w: androidx.compose.ui.unit.Dp) {
+internal fun SmallPoster(titleId: String, w: androidx.compose.ui.unit.Dp) {
     Box(Modifier.size(w, w * 1.5f).clip(RoundedCornerShape(6.dp)).background(Ink.line)) {
         val p = Library.poster(titleId)
         if (p.isNotEmpty()) AsyncImage(model = p, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -918,7 +930,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
 }
 
 /** Each section split into Films and Shows ("Ready · Films"); a section of one kind keeps its name. */
-private fun byKind(groups: List<Pair<String, List<Queue.Item>>>): List<Pair<String, List<Queue.Item>>> = groups.flatMap { (h, l) ->
+internal fun byKind(groups: List<Pair<String, List<Queue.Item>>>): List<Pair<String, List<Queue.Item>>> = groups.flatMap { (h, l) ->
     val films = l.filter { it.type == "movie" }
     val shows = l.filter { it.type != "movie" }
     fun name(k: String) = if (h.isEmpty()) k else "$h · $k"
@@ -931,7 +943,7 @@ private fun byKind(groups: List<Pair<String, List<Queue.Item>>>): List<Pair<Stri
 }
 
 @Composable
-private fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = null, hot: Boolean = false, click: () -> Unit) {
+internal fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = null, hot: Boolean = false, click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Row(
