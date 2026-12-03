@@ -517,6 +517,8 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
             MyQueue.togglePin(id, type, name, year); note = if (pinned) "Unpinned" else "Pinned: in Basket › Pinned, and its alerts are ones to act on"
         }
     }
+    // Your own lists (Morning shows, Evening films…).
+    MyListButtons(id, type, name, year) { note = it }
     // Shared lists (movie nights): add it for everyone on the list to vote on.
     if (!Kids.locked()) SharedListButtons(id, type, name, year) { note = it }
     if (type == "series") {
@@ -728,7 +730,7 @@ private fun InfoLine(label: String, value: String) {
 
 /** An icon above a short word; filled amber with a tick once it's on (on a list, waiting). */
 @Composable
-private fun Tile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, modifier: Modifier, click: () -> Unit) {
+internal fun Tile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, modifier: Modifier, click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     val color = if (on) Ink.onAmber else Ink.text
