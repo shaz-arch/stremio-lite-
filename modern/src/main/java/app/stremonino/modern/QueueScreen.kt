@@ -350,7 +350,7 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
 }
 
 /** The Basket's folders, as shown (the Alerts feed isn't one). */
-private val shownFolders = WFolder.entries.filter { it != WFolder.ALERTS }
+private val shownFolders = WFolder.entries.filter { it != WFolder.ALERTS && it != WFolder.SHARED }
 
 /** Which Watching folder is open, and which title in it is picked (kept while a title's page is open on top). */
 /** Which Ready titles you've seen in the Ready folder (on this device), so only new ones light it up. */
@@ -650,11 +650,12 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     BackHandler(enabled = open != null) { QueueNav.folder = null; QueueNav.note = "" }
     val pad = if (tv) 40.dp else 20.dp
     // Your own lists: those in their hours go to the top; the rest sit with Calendar and Favourites.
-    val myLists = remember(version) { MyListsModel.all() }
+    @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
+    val myLists = MyListsModel.ordered()
     LaunchedEffect(Unit) {
         while (true) { MyListsModel.hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY); kotlinx.coroutines.delay(60_000) }
     }
-    val nowLists = myLists.filter { it.on(MyListsModel.hour) }
+    val nowLists = myLists.filterIsInstance<MyListsModel.Entry.Mine>().filter { it.l.on(MyListsModel.hour) }
     val openList = MyListsModel.open
     Box(Modifier.fillMaxSize()) {
         if (openList != null) {
@@ -668,7 +669,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             ) {
                 item(key = "head") { Heading("Basket", tv) }
                 item(key = "streamwarn") { StreamBanner(tv) }
-                items(nowLists, key = { "list-" + it.id }) { l -> MyListCard(l, tv) { MyListsModel.open = l.id } }
+                items(nowLists, key = { "list-" + it.key }) { e -> MyListCard(e.l, tv) { MyListsModel.open = e.l.id } }
                 // The journey (All to Check out), then a little apart: Calendar, Watched, Favourites.
                 val split = shownFolders.indexOf(WFolder.CALENDAR)
                 items(shownFolders.take(split), key = { it.name }) { f ->
@@ -680,11 +681,23 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                         Text("Also yours", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim)
                     }
                 }
-                items(myLists.filter { it !in nowLists }, key = { "list-" + it.id }) { l -> MyListCard(l, tv) { MyListsModel.open = l.id } }
-                item(key = "newlist") { NewListLine(tv) }
                 items(shownFolders.drop(split), key = { it.name }) { f ->
-                    FolderCard(f, all[f].orEmpty(), tv) { if (f == WFolder.SHARED) Pages.open(SharedListsPage()) else QueueNav.folder = f }
+                    FolderCard(f, all[f].orEmpty(), tv) { QueueNav.folder = f }
                 }
+                // Lists: yours and shared ones, in the order set in Arrange your rows; then New list.
+                item(key = "lists") {
+                    Column(Modifier.padding(top = 14.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
+                        Text("Lists", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim)
+                    }
+                }
+                items(myLists.filter { e -> nowLists.none { it.key == e.key } }, key = { "list-" + it.key }) { e ->
+                    when (e) {
+                        is MyListsModel.Entry.Mine -> MyListCard(e.l, tv) { MyListsModel.open = e.l.id }
+                        is MyListsModel.Entry.Shared -> SharedListCard(e.m, tv) { Pages.open(SharedListPage(e.m.list)) }
+                    }
+                }
+                item(key = "newlist") { NewListLine(tv) }
             }
         } else {
             FolderList(open, all[open].orEmpty(), q.marks, tv, pad, onOpen)
