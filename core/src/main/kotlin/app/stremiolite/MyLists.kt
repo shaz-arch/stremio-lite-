@@ -45,14 +45,34 @@ object MyLists {
 
     fun deleted(raw: String?, id: String) = record(raw, parse(raw).filter { it.id != id })
 
-    /** Moved one place up ([by] -1) or down (+1). */
-    fun moved(raw: String?, id: String, by: Int): org.json.JSONObject {
-        val all = parse(raw).toMutableList()
-        val i = all.indexOfFirst { it.id == id }
+    /**
+     * The Basket's Lists section, your lists and shared ones together: their order and which are
+     * hidden, by key ("p:<id>" yours, "s:<list>" shared), in [ORDER_ID] (Settings › Arrange).
+     */
+    const val ORDER_ID = "stremiolite:listorder"
+
+    fun hiddenOf(raw: String?): Set<String> = NextWatch.parse(raw).filter { it.type == "hidden" }.mapTo(HashSet()) { it.id }
+
+    /** [keys] (every list there is, in their natural order) in the order you set; new ones at the end. */
+    fun arranged(raw: String?, keys: List<String>): List<String> {
+        val o = NextWatch.parse(raw).map { it.id }.filter { it in keys }
+        return o + keys.filter { it !in o }
+    }
+
+    private fun orderRecord(raw: String?, keys: List<String>, hidden: Set<String>) =
+        NextWatch.record(raw, keys.map { NextWatch.Entry(it, if (it in hidden) "hidden" else "", "", "") }, ORDER_ID)
+
+    /** [key] moved one place up ([by] -1) or down (+1). */
+    fun shifted(raw: String?, keys: List<String>, key: String, by: Int): org.json.JSONObject {
+        val all = arranged(raw, keys).toMutableList()
+        val i = all.indexOf(key)
         val j = i + by
         if (i >= 0 && j in all.indices) { val t = all[i]; all[i] = all[j]; all[j] = t }
-        return record(raw, all)
+        return orderRecord(raw, all, hiddenOf(raw))
     }
+
+    fun hidden(raw: String?, keys: List<String>, key: String, hide: Boolean) =
+        orderRecord(raw, arranged(raw, keys), hiddenOf(raw).let { if (hide) it + key else it - key })
 
     fun titles(raw: String?) = NextWatch.parse(raw)
     fun withTitle(raw: String?, list: UserList, e: NextWatch.Entry) = NextWatch.record(raw, NextWatch.added(titles(raw), e), list.titlesId)

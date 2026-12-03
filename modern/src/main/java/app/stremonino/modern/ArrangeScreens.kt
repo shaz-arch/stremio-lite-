@@ -89,6 +89,11 @@ sealed class ArrangePage : Page() {
     object Top : ArrangePage()
     /** Your combined rows, to change one. */
     object Combos : ArrangePage()
+    /** The Basket's Lists section: yours and shared ones, in order. */
+    object Lists : ArrangePage()
+    class ListOptions(val key: String) : ArrangePage() {
+        var confirm by androidx.compose.runtime.mutableStateOf(false)
+    }
 }
 
 private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
@@ -155,6 +160,8 @@ fun ArrangeScreen(p: ArrangePage, tv: Boolean) {
         ArrangePage.Top -> ArrangeTop(tv)
         is ArrangePage.ComboEdit -> ComboEdit(p, tv)
         ArrangePage.Combos -> CombosList(tv)
+        ArrangePage.Lists -> ListsArrange(tv)
+        is ArrangePage.ListOptions -> ListOptions(p, tv)
     }
 }
 
@@ -341,6 +348,7 @@ private fun ArrangeTop(tv: Boolean) {
         item { ListLine("Index", "${tree.folders.size} folders ›", tv) { Pages.open(ArrangePage.Folder("")) } }
         item { ListLine("Make a combined row", "mix rows you have · free ›", tv) { Pages.open(ArrangePage.ComboEdit(null)) } }
         if (d.combos.isNotEmpty()) item { ListLine("Your combined rows", "${d.combos.size} ›", tv) { Pages.open(ArrangePage.Combos) } }
+        item { ListLine("Basket lists", "${MyListsModel.ordered(withHidden = true).size} lists: yours and shared ›", tv) { Pages.open(ArrangePage.Lists) } }
         item { Text("Hidden rows show at the bottom of Browse or of their folder.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
     }
 }
@@ -490,4 +498,82 @@ private fun ComboEdit(p: ArrangePage.ComboEdit, tv: Boolean) {
         }
     }
     if (naming) NameDialog("Name your combined row", p.name) { n -> naming = false; if (n != null) p.name = n }
+}
+
+
+/** Arrange your rows › Basket lists: the Lists section's order (yours and shared together). */
+@Composable
+private fun ListsArrange(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
+    @Suppress("UNUSED_VARIABLE") val sv = SharedModel.version
+    androidx.compose.runtime.LaunchedEffect(Unit) { SharedModel.refresh() }
+    val all = MyListsModel.ordered(withHidden = true)
+    ArrangeColumn(tv, "Basket lists", "The Lists section of the Basket, top to bottom: your lists and shared ones. A list with hours still goes to the top of the Basket during them.") {
+        items(all, key = { it.key }) { e ->
+            val hidden = MyListsModel.isHidden(e.key)
+            val kind = when (e) {
+                is MyListsModel.Entry.Mine -> "your list" + (e.l.hours.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
+                is MyListsModel.Entry.Shared -> "shared"
+            }
+            MoveLine(e.name, (if (hidden) "hidden · " else "") + kind, tv,
+                up = { MyListsModel.shift(e.key, -1); ArrangeModel.note = "Moved up" },
+                down = { MyListsModel.shift(e.key, 1); ArrangeModel.note = "Moved down" },
+                open = { Pages.open(ArrangePage.ListOptions(e.key)) })
+        }
+        if (all.isEmpty()) item { Text("No lists yet: Basket › New list.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+    }
+}
+
+/** One Basket list: rename, hide or show, delete (or leave, for a shared list someone else made). */
+@Composable
+private fun ListOptions(p: ArrangePage.ListOptions, tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
+    @Suppress("UNUSED_VARIABLE") val sv = SharedModel.version
+    val e = MyListsModel.ordered(withHidden = true).firstOrNull { it.key == p.key }
+    if (e == null) { androidx.compose.runtime.LaunchedEffect(Unit) { Pages.back() }; return }
+    var naming by remember { mutableStateOf(false) }
+    val hidden = MyListsModel.isHidden(p.key)
+    val shared = (e as? MyListsModel.Entry.Shared)?.m
+    val owner = shared?.let { SharedModel.views[it.list]?.isOwner } ?: true
+    ArrangeColumn(tv, e.name, if (shared != null) "Shared list" else "Your list") {
+        item { ListLine("Rename", "›", tv) { naming = true } }
+        item {
+            ListLine(if (hidden) "Show it in the Basket" else "Hide it", if (hidden) "hidden now" else "it stays here, to show again", tv) {
+                MyListsModel.hide(p.key, !hidden); ArrangeModel.note = if (hidden) "Shown in the Basket again" else "Hidden from the Basket"
+            }
+        }
+        item {
+            val what = if (shared == null) "Delete this list" else if (owner) "Delete this list (for everyone on it)" else "Leave this list"
+            Button(if (p.confirm) "Yes: " + what.lowercase() else what, Modifier.fillMaxWidth(), primary = p.confirm) {
+                if (!p.confirm) { p.confirm = true; return@Button }
+                p.confirm = false
+                when (e) {
+                    is MyListsModel.Entry.Mine -> { MyListsModel.delete(e.l); ArrangeModel.note = "Deleted ${e.name}"; Pages.back() }
+                    is MyListsModel.Entry.Shared -> {
+                        ArrangeModel.note = if (owner) "Deleting…" else "Leaving…"
+                        ModernPlatform.async({ if (owner) app.stremiolite.SharedLists.delete(e.m) else app.stremiolite.SharedLists.leave(e.m) }) { r ->
+                            if (r.isSuccess) { SharedModel.forget(e.m.list); ArrangeModel.note = (if (owner) "Deleted " else "Left ") + e.name; Pages.back() }
+                            else ArrangeModel.note = "Couldn't: " + app.stremiolite.Http.describe(r.exceptionOrNull()!!)
+                        }
+                    }
+                }
+            }
+        }
+        if (p.confirm) item {
+            Text(if (shared == null) "Deletes it on every device. Its titles stay wherever else they are."
+                else if (owner) "Deletes the list for everyone on it." else "Takes you off the list; everyone else keeps it.",
+                fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+        }
+    }
+    if (naming) NameDialog("Rename list", e.name) { n ->
+        naming = false
+        if (n == null) return@NameDialog
+        when (e) {
+            is MyListsModel.Entry.Mine -> { MyListsModel.change(app.stremiolite.MyLists.UserList(e.l.id, n, e.l.from, e.l.to)); ArrangeModel.note = "Renamed" }
+            is MyListsModel.Entry.Shared -> {
+                ArrangeModel.note = "Renaming…"
+                SharedModel.run(e.m, { app.stremiolite.SharedLists.rename(it, n) }) { err -> ArrangeModel.note = err?.let { "Couldn't rename: $it" } ?: "Renamed (for everyone on it)" }
+            }
+        }
+    }
 }

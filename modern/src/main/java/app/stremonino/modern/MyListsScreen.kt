@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CameraRoll
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,7 +59,34 @@ object MyListsModel {
     val sorts = androidx.compose.runtime.mutableStateMapOf<String, ListSort>()
     val kinds = androidx.compose.runtime.mutableStateMapOf<String, String?>()
 
-    private fun put(o: org.json.JSONObject) = AccountLibrary.put(Account.authKey, o)
+    /** Goes up after each change here, so the Basket and Arrange redraw at once. */
+    var version by mutableIntStateOf(0)
+        private set
+
+    private fun put(o: org.json.JSONObject) { AccountLibrary.put(Account.authKey, o); version++ }
+
+    /** One list in the Basket's Lists section: yours, or a shared one. */
+    sealed class Entry(val key: String) {
+        class Mine(val l: MyLists.UserList) : Entry("p:" + l.id)
+        class Shared(val m: app.stremiolite.SharedLists.Membership) : Entry("s:" + m.list)
+        val name: String get() = when (this) {
+            is Mine -> l.name
+            is Shared -> SharedModel.views[m.list]?.name ?: m.name
+        }
+    }
+
+    /** Your lists and shared ones, in the order set in Arrange ([withHidden] for Arrange itself). */
+    fun ordered(withHidden: Boolean = false): List<Entry> {
+        val all: List<Entry> = all().map { Entry.Mine(it) } + SharedModel.mine().map { Entry.Shared(it) }
+        val raw = AccountLibrary.raw(MyLists.ORDER_ID)
+        val hidden = MyLists.hiddenOf(raw)
+        val by = all.associateBy { it.key }
+        return MyLists.arranged(raw, all.map { it.key }).mapNotNull { by[it] }.filter { withHidden || it.key !in hidden }
+    }
+    fun isHidden(key: String) = key in MyLists.hiddenOf(AccountLibrary.raw(MyLists.ORDER_ID))
+    private fun keys() = (all().map { "p:" + it.id } + SharedModel.mine().map { "s:" + it.list })
+    fun shift(key: String, by: Int) = put(MyLists.shifted(AccountLibrary.raw(MyLists.ORDER_ID), keys(), key, by))
+    fun hide(key: String, hide: Boolean) = put(MyLists.hidden(AccountLibrary.raw(MyLists.ORDER_ID), keys(), key, hide))
 
     fun all(): List<MyLists.UserList> = MyLists.parse(AccountLibrary.raw(MyLists.ID))
     fun byId(id: String) = all().firstOrNull { it.id == id }
@@ -72,7 +100,6 @@ object MyListsModel {
         return MyLists.parse(rec.toString()).last().id
     }
     fun change(l: MyLists.UserList) = put(MyLists.changed(AccountLibrary.raw(MyLists.ID), l))
-    fun move(id: String, by: Int) = put(MyLists.moved(AccountLibrary.raw(MyLists.ID), id, by))
     fun delete(l: MyLists.UserList) {
         put(MyLists.emptied(AccountLibrary.raw(l.titlesId), l))
         put(MyLists.deleted(AccountLibrary.raw(MyLists.ID), l.id))
@@ -171,20 +198,58 @@ fun MyListCard(l: MyLists.UserList, tv: Boolean, click: () -> Unit) {
     }
 }
 
-/** "New list": a name, then it's made (and opened). */
+/** "+ New list", always last in the Lists section: a list of your own, or a shared one (made or joined). */
 @Composable
 fun NewListLine(tv: Boolean) {
+    var menu by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
-    if (!naming) { Button("New list", Modifier.fillMaxWidth(), icon = Icons.Outlined.Add) { naming = true }; return }
+    Button("New list", Modifier.fillMaxWidth(), primary = menu, icon = Icons.Outlined.Add) { menu = !menu; naming = false }
+    if (!menu) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        NameField(name, "Name, e.g. Morning shows") { name = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button("Make it", primary = true) {
-                if (name.isBlank()) return@Button
-                MyListsModel.open = MyListsModel.make(name); naming = false; name = ""
+        if (!naming) {
+            ListLine("New personal list", "just yours, e.g. Morning shows ›", tv) { naming = true }
+            ListLine("New shared list", "with friends or your partner, to vote on ›", tv) { menu = false; Pages.open(MakeListPage()) }
+            ListLine("Join a shared list", "with a code someone sent you ›", tv) { menu = false; Pages.open(SharedListsPage()) }
+        } else {
+            NameField(name, "Name, e.g. Morning shows") { name = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button("Make it", primary = true) {
+                    if (name.isBlank()) return@Button
+                    MyListsModel.open = MyListsModel.make(name); naming = false; menu = false; name = ""
+                }
+                Button("Cancel") { naming = false; name = "" }
             }
-            Button("Cancel") { naming = false; name = "" }
+        }
+    }
+}
+
+/** A shared list's card in the Basket's Lists section: the people icon, what's left to watch. */
+@Composable
+fun SharedListCard(m: app.stremiolite.SharedLists.Membership, tv: Boolean, click: () -> Unit) {
+    @Suppress("UNUSED_VARIABLE") val sv = SharedModel.version
+    val view = SharedModel.views[m.list]
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Ink.raised)
+            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = click).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Glyph(Icons.Outlined.Groups, Ink.text, 22.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(view?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 20.sp else 17.sp, color = Ink.text)
+                Text(view?.let { v -> (if (v.toWatch.isEmpty()) "nothing to watch" else "${v.toWatch.size} to watch") + " · ${v.members.size} " + (if (v.members.size == 1) "person" else "people") } ?: "shared · opening…",
+                    fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
+            }
+            Text("►", fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
+        }
+        val posters = view?.toWatch.orEmpty()
+        if (posters.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            posters.take(if (tv) 8 else 5).forEach { i -> SmallPoster(i.title, if (tv) 56.dp else 48.dp) }
         }
     }
 }
@@ -305,11 +370,7 @@ private fun ListSettings(l: MyLists.UserList, name: String, setName: (String) ->
             }
             Button("No hours") { MyListsModel.change(MyLists.UserList(l.id, l.name)) }
         }
-        Text("Place among your lists", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.text)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button("Move up") { MyListsModel.move(l.id, -1) }
-            Button("Move down") { MyListsModel.move(l.id, 1) }
-        }
+        Text("Its place in the Basket, and hiding it: You › Arrange your rows › Basket lists.", fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
         Button(if (confirmDelete) "Yes, delete ${l.name}" else "Delete this list", primary = confirmDelete) {
             if (!confirmDelete) { setConfirm(true); return@Button }
             MyListsModel.delete(l); MyListsModel.open = null; QueueNav.note = ""
