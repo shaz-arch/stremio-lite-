@@ -125,13 +125,23 @@ object NextStatus {
         return p
     }
 
+    /**
+     * When a stream from the main add-on (AIOStreams) last really opened, in any check or title
+     * page: proof that streams work, so the "Streams working · checked" line can use it.
+     */
+    @Volatile var mainOpenedAt = 0L
+
     private fun playableFrom(streamers: List<Addon>, type: String, id: String): Plays {
         val minutes = if (type == "movie") 110.0 else 45.0
         val ok = StreamParse.fetchAll(streamers, type, id).filter { Best.score(it, minutes) != null }
         // Only a stream that really opens counts (a debrid "not cached" clip doesn't), the same
         // test Wait for better uses, so the two never disagree.
         DebugLog.add("  ${ok.size} usable for this device")
-        opens(ok, minutes)?.let { return Plays(ok.size, it.summary, it) }
+        opens(ok, minutes)?.let {
+            val main = StreamParse.tiers(streamers).first.map { a -> StreamParse.shortName(a.name) }
+            if (it.addon in main) mainOpenedAt = System.currentTimeMillis()
+            return Plays(ok.size, it.summary, it)
+        }
         // The main add-on's best few didn't open: try the fail-safes too, as a title page would,
         // so a check never says "no stream" when pressing Play would have found one.
         val seen = ok.map { StreamParse.dupKey(it) }.toSet()

@@ -178,6 +178,7 @@ object Playback {
                 val best = Best.pick(f.found, minutes, prefer)
                 app.stremiolite.DebugLog.add("Title page search: " + w.name + " · " + f.found.size + " found in " + app.stremiolite.DebugLog.ms(searchStart) +
                     (f.failsafeLine()?.let { " · $it" } ?: ""))
+                if (best != null && f.failsafeLine() == null) app.stremiolite.NextStatus.mainOpenedAt = System.currentTimeMillis()
                 app.stremiolite.NextStatus.found(w.videoId, if (best != null) f.found.size else 0, best?.summary.orEmpty())
                 MyQueue.saveChecks()
                 QueueNav.checked++
