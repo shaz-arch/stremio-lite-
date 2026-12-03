@@ -158,7 +158,7 @@ object MyQueue {
         app.stremiolite.DebugLog.add("Continue watching: checking " + todo.size + " due (" + todo.joinToString(", ") { it.first.name } + ")")
         continueChecking = true
         fun step(n: Int) {
-            if (n >= todo.size) { continueChecking = false; saveChecks(); return }
+            if (n >= todo.size) { continueChecking = false; saveChecks(); StreamWatch.check(); return }
             val (i, k) = todo[n]
             // Checked on another device meanwhile: nothing to do.
             takeChecks()
@@ -242,7 +242,7 @@ object MyQueue {
         if (todo.isNotEmpty()) app.stremiolite.DebugLog.add("Basket: checking " + todo.size + " (" + todo.joinToString(", ") { it.name } + ")")
         queueChecking = true
         fun step(i: Int) {
-            if (i >= todo.size || !stillOpen()) { queueChecking = false; saveChecks(); moveNotReady(); return }
+            if (i >= todo.size || !stillOpen()) { queueChecking = false; saveChecks(); moveNotReady(); StreamWatch.check(); return }
             takeChecks()
             if (!NextStatus.due(todo[i].id)) { step(i + 1); return }
             if (i > 0 && i % 5 == 0) saveChecks()

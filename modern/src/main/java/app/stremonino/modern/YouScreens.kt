@@ -326,16 +326,35 @@ object StreamWatch {
         return (if (Health.usingFailsafe(p)) "AIOStreams isn't working (your fail-safes are covering): " else "Streams aren't working: ") + Health.problemText(p)
     }
 
+    private var runningSince = 0L
+
     fun check(force: Boolean = false) {
         val pr = prefs ?: return
+        val now = System.currentTimeMillis()
+        // A title's stream from AIOStreams opened since the last check: that's proof enough.
+        val seen = app.stremiolite.NextStatus.mainOpenedAt
+        if (!force && seen > at()) {
+            pr.edit().putLong("at", seen).putString("problem", "").apply()
+            version++
+            app.stremiolite.DebugLog.add("Streams line: working (a title's AIOStreams stream just opened)")
+            return
+        }
+        // A check that never came back (the app was paused mid-way) doesn't block the next one.
+        if (running && now - runningSince > 3 * 60_000L) running = false
         val wait = if (problem().isEmpty()) EVERY_MS else WHILE_BROKEN_MS
-        if (running || (!force && System.currentTimeMillis() - at() < wait)) return
+        if (running || (!force && now - at() < wait)) return
         val addons = HomeModel.addons
-        if (addons.isEmpty() || Account.authKey == null) return
+        if (addons.isEmpty() || Account.authKey == null) {
+            app.stremiolite.DebugLog.add("Streams line: due but skipped (" + (if (addons.isEmpty()) "add-ons not loaded yet" else "not signed in") + ")")
+            return
+        }
         running = true
+        runningSince = now
+        app.stremiolite.DebugLog.add("Streams line: checking (last " + (if (at() == 0L) "never" else ago(now - at())) + ")")
         ModernPlatform.async({ Health.streamProblem(addons) }) { r ->
             running = false
             pr.edit().putLong("at", System.currentTimeMillis()).putString("problem", r.getOrNull() ?: "").apply()
+            app.stremiolite.DebugLog.add("Streams line: " + (r.getOrNull()?.takeIf { it.isNotEmpty() }?.let { Health.problemText(it) } ?: if (r.isFailure) "check failed, counted as working" else "working") + " · " + app.stremiolite.DebugLog.ms(now))
             version++
         }
     }
