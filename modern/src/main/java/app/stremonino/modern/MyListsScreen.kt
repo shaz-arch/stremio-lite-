@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.stremiolite.AccountLibrary
+import app.stremiolite.Meta
 import app.stremiolite.MyLists
 import app.stremiolite.NextStatus
 import app.stremiolite.NextWatch
@@ -316,6 +318,7 @@ private fun ListSettings(l: MyLists.UserList, name: String, setName: (String) ->
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 /** On a title's page: add it to (or take it off) your lists, or make a new one with it in. */
 @Composable
 fun MyListButtons(id: String, type: String, name: String, year: String, say: (String) -> Unit) {
