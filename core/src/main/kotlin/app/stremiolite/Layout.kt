@@ -26,8 +26,15 @@ object Layout {
         val copies: MutableList<String> = mutableListOf(),
         /** Your own combined rows ([BrowsePicks] serves them). */
         val combos: MutableList<Combo> = mutableListOf(),
+        /**
+         * Rows (row keys) hidden from Browse only, and from the Index only: a row on both stays in
+         * the other. (Settings' hidden rows still hide a row everywhere.)
+         */
+        val hideBrowse: MutableSet<String> = LinkedHashSet(),
+        val hideIndex: MutableSet<String> = LinkedHashSet(),
     ) {
-        val isEmpty get() = folder.isEmpty() && name.isEmpty() && order.isEmpty() && hidden.isEmpty() && copies.isEmpty() && combos.isEmpty()
+        val isEmpty get() = folder.isEmpty() && name.isEmpty() && order.isEmpty() && hidden.isEmpty() && copies.isEmpty() && combos.isEmpty() &&
+            hideBrowse.isEmpty() && hideIndex.isEmpty()
     }
 
     /**
@@ -55,6 +62,8 @@ object Layout {
         o.optJSONArray("hidden")?.let { a -> (0 until a.length()).forEach { d.hidden += a.optString(it) } }
         o.optJSONArray("copies")?.let { a -> (0 until a.length()).forEach { d.copies += a.optString(it) } }
         o.optJSONArray("combos")?.let { a -> (0 until a.length()).forEach { i -> a.optJSONObject(i)?.let { d.combos += Combo.from(it) } } }
+        o.optJSONArray("hideBrowse")?.let { a -> (0 until a.length()).forEach { d.hideBrowse += a.optString(it) } }
+        o.optJSONArray("hideIndex")?.let { a -> (0 until a.length()).forEach { d.hideIndex += a.optString(it) } }
         return d
     }
 
@@ -68,6 +77,8 @@ object Layout {
         o.put("hidden", JSONArray(d.hidden.toList()))
         if (d.copies.isNotEmpty()) o.put("copies", JSONArray(d.copies))
         if (d.combos.isNotEmpty()) o.put("combos", JSONArray(d.combos.map { it.json() }))
+        if (d.hideBrowse.isNotEmpty()) o.put("hideBrowse", JSONArray(d.hideBrowse.toList()))
+        if (d.hideIndex.isNotEmpty()) o.put("hideIndex", JSONArray(d.hideIndex.toList()))
         return o.toString()
     }
 
@@ -104,12 +115,20 @@ object Layout {
     }
 
     /** The front page rows, in order. */
-    fun front(entries: List<Folders.Entry>, d: Data): List<Folders.Entry> =
-        sorted(d, FRONT, entries.filter { it.folder == null }) { rowItem(Folders.rowKey(it.addon, it.catalog)) }
+    fun front(entries: List<Folders.Entry>, d: Data, withHiddenRows: Boolean = false): List<Folders.Entry> =
+        sorted(d, FRONT, entries.filter { it.folder == null && (withHiddenRows || Folders.rowKey(it.addon, it.catalog) !in d.hideBrowse) }) {
+            rowItem(Folders.rowKey(it.addon, it.catalog))
+        }
 
     /** The top of the Index: every folder with its sub-folders and rows, in order. */
-    fun tree(entries: List<Folders.Entry>, d: Data, withHidden: Boolean = false): Node =
-        node("", "", entries.filter { it.folder != null }, 0, d, withHidden)
+    fun tree(entries: List<Folders.Entry>, d: Data, withHidden: Boolean = false, withHiddenRows: Boolean = false): Node =
+        node("", "", entries.filter { it.folder != null && (withHiddenRows || Folders.rowKey(it.addon, it.catalog) !in d.hideIndex) }, 0, d, withHidden)
+
+    /** Hides [key] from Browse ([browse]) or the Index only, or shows it there again. */
+    fun hideIn(d: Data, key: String, browse: Boolean, hide: Boolean) {
+        val set = if (browse) d.hideBrowse else d.hideIndex
+        if (hide) set += key else set -= key
+    }
 
     fun isHidden(d: Data, path: String) = d.hidden.any { path == it || path.startsWith("$it > ") }
 
