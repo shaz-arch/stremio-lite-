@@ -741,8 +741,7 @@ private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: 
 @Composable
 internal fun SmallPoster(titleId: String, w: androidx.compose.ui.unit.Dp) {
     Box(Modifier.size(w, w * 1.5f).clip(RoundedCornerShape(6.dp)).background(Ink.line)) {
-        val p = Library.poster(titleId)
-        if (p.isNotEmpty()) AsyncImage(model = p, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        PosterImage(titleId, "", Library.poster(titleId), Modifier.fillMaxSize())
     }
 }
 

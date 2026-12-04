@@ -73,7 +73,12 @@ object SharedModel {
     /** Does [work] on [m]'s list, keeps the result, and says how it went ([done] gets null when fine). */
     fun run(m: SharedLists.Membership, work: (SharedLists.Membership) -> SharedLists.View, done: (String?) -> Unit) {
         ModernPlatform.async({ work(m) }) { r ->
-            r.onSuccess { views[m.list] = it; version++; done(null) }
+            r.onSuccess {
+                views[m.list] = it
+                // Renamed (here or by someone else): the name kept on your account follows, so title pages show it.
+                if (it.name.isNotEmpty() && it.name != m.name) of(m.list)?.let { k -> keep(SharedLists.Membership(k.list, k.member, k.token, it.name, k.me)) }
+                version++; done(null)
+            }
                 .onFailure { e ->
                     if (e is SharedLists.Refused && e.gone) {
                         forget(m.list)
@@ -326,7 +331,7 @@ fun SharedListButtons(id: String, type: String, name: String, year: String, say:
     }
     Button(
         when {
-            on.isNotEmpty() -> "Shared: " + on.joinToString(", ") { it.name } + " ✓"
+            on.isNotEmpty() -> "Shared: " + on.joinToString(", ") { SharedModel.views[it.list]?.name ?: it.name } + " ✓"
             else -> "Shared list"
         },
         icon = Icons.Outlined.Groups,
@@ -340,7 +345,8 @@ fun SharedListButtons(id: String, type: String, name: String, year: String, say:
     if (picking) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         mine.forEach { m ->
             val already = m in on
-            Button(if (already) "${m.name} ✓" else "Add to ${m.name}", primary = !already) {
+            val shown = SharedModel.views[m.list]?.name ?: m.name
+            Button(if (already) "$shown ✓" else "Add to $shown", primary = !already) {
                 if (!already) { add(m); picking = false }
             }
         }

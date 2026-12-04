@@ -133,7 +133,7 @@ private fun MoveLine(label: String, detail: String, tv: Boolean, up: () -> Unit,
 
 /** Asks for a name (a folder's or a row's); ">" can't be used, as it separates folders. */
 @Composable
-private fun NameDialog(title: String, initial: String, done: (String?) -> Unit) {
+internal fun NameDialog(title: String, initial: String, done: (String?) -> Unit) {
     var text by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = { done(null) },
