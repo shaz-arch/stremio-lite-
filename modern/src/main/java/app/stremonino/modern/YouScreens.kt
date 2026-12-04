@@ -155,6 +155,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
                 ModernPlatform.async({ WaitingCheck.runAll(c.applicationContext) }) { r -> bg = r.getOrNull() ?: ("couldn't: " + r.exceptionOrNull()?.let { app.stremiolite.Http.describe(it) }) }
             }
         }
+        line("Refresh all", RefreshAll.line(), tv) { RefreshAll.go() }
         line("Setup check", "rows, streams, keys ›", tv) { Pages.open(SetupPage.Check) }
         line("Timings", "speed and smoothness on this device ›", tv) { Pages.open(TimingsPage) }
         line("Debug log", "what each stream check did ›", tv) { Pages.open(DebugLogPage) }
@@ -444,4 +445,51 @@ fun DebugLogScreen(tv: Boolean) {
                 modifier = androidx.compose.ui.Modifier.padding(vertical = 2.dp))
         } }
     }
+}
+
+
+/**
+ * Refresh all (and sync): sends this device's changes, takes the account's latest (layout, lists,
+ * check results, shared lists), reloads the rows, then rechecks Continue watching, the basket and
+ * Next watch, and the streams line, as if none had been checked yet.
+ */
+object RefreshAll {
+    var running by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    private var at = 0L
+    @Suppress("unused") var tick by androidx.compose.runtime.mutableIntStateOf(0)
+
+    fun line(): String = when {
+        running -> "refreshing…"
+        at == 0L -> "sync, reload rows, recheck streams"
+        else -> (System.currentTimeMillis() - at).let { ms -> "done " + if (ms < 90_000) "just now" else if (ms < 3_600_000) "${ms / 60_000} min ago" else "${ms / 3_600_000} h ago" }
+    }
+
+    fun go() {
+        if (running || Account.authKey == null) return
+        running = true; tick++
+        val start = System.currentTimeMillis()
+        app.stremiolite.DebugLog.add("Refresh all")
+        MyQueue.saveChecks()
+        Shared.change({ }) {
+            Library.pull(force = true)
+            SharedModel.refresh(force = true)
+            app.stremiolite.NextStatus.refreshedAt = System.currentTimeMillis()
+            HomeModel.reload {
+                MyQueue.checkContinue()
+                MyQueue.checkQueue { true }
+                StreamWatch.check(force = true)
+                running = false; at = System.currentTimeMillis(); tick++
+                app.stremiolite.DebugLog.add("Refresh all: synced and rows reloaded in " + app.stremiolite.DebugLog.ms(start) + "; rechecks running")
+            }
+        }
+    }
+}
+
+/** The Basket's Refresh all line: a small button by the streams line. */
+@Composable
+fun RefreshAllLine(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val t = RefreshAll.tick
+    @Suppress("UNUSED_VARIABLE") val c = QueueNav.checked
+    Button(if (RefreshAll.running) "Refreshing…" else "Refresh all", icon = androidx.compose.material.icons.Icons.Outlined.Refresh) { RefreshAll.go() }
 }
