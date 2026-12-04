@@ -710,9 +710,10 @@ private fun Transfer(tv: Boolean) {
         TransferState.busy = true; TransferState.note = "Importing…"
         ModernPlatform.async({
             val said = ArrayList<String>()
-            if (TransferState.takeRows && r.rows != null && inst != null && pw != null) {
+            val fileRows = r.rows
+            if (TransferState.takeRows && fileRows != null && inst != null && pw != null) {
                 val l = AioRows.load(inst, pw)
-                val rows = app.stremiolite.SetupFile.applyRows(l.catalogs, r.rows)
+                val rows = app.stremiolite.SetupFile.applyRows(l.catalogs, fileRows)
                 val n = RowSetup.serverCount(rows)
                 if (n > RowSetup.SERVER_LIMIT) throw AioRows.Failed("the file switches on $n rows, over the free server's ${RowSetup.SERVER_LIMIT}: nothing was changed")
                 l.config.put("catalogs", rows)

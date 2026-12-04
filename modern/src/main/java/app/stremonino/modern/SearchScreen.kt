@@ -223,7 +223,7 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
         }
         // Your Index folders and rows whose names match ("nature" → Documentaries › Nature): instant, no add-ons asked.
         if (!SearchModel.ai) {
-            val places = remember(q, HomeModel.tree) { IndexSearch.find(q) }
+            val places = IndexSearch.find(q)
             if (places.isNotEmpty()) {
                 item(key = "h:places") { Text("Folders & rows", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
                 items(places, key = { "place:" + it.key }) { pl -> ListLine(pl.name, pl.where + " ›", tv, pl.open) }
