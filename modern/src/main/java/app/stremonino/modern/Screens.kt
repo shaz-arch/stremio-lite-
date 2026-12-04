@@ -180,7 +180,7 @@ fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mar
             // The name shows until (or instead of) the picture.
             Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Ink.dim,
                 maxLines = 3, modifier = Modifier.padding(8.dp))
-            PosterImage(m.id, m.type, m.poster, Modifier.fillMaxSize())
+            PosterImage(m.id, m.type, m.poster, Modifier.fillMaxSize(), m.background)
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
             // Where it is in your queue (watched, ready, waiting…), as a plain mark.
             if (mark.isNotEmpty()) Row(

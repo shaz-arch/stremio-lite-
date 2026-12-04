@@ -21,7 +21,14 @@ object Posters {
     private val asked = HashSet<String>()
     private var running = 0
 
-    /** The poster to show: one fetched for [id] if its own failed, else [given]. */
+    /**
+     * AIOMetadata's "no poster yet" picture (missing_poster.png, sometimes inside its poster
+     * proxy's link): a real image, so it never fails to load, but it isn't the title's.
+     */
+    fun standIn(url: String): Boolean = url.isNotEmpty() &&
+        runCatching { java.net.URLDecoder.decode(url, "UTF-8") }.getOrDefault(url).contains("missing_poster", ignoreCase = true)
+
+    /** The poster to show: one fetched for [id] if its own failed or was a stand-in, else [given]. */
     fun of(id: String, given: String): String = found[id]?.takeIf { it.isNotEmpty() } ?: given
 
     /** [given] for [id] is missing or didn't load: look for the title's own. */
@@ -38,7 +45,10 @@ object Posters {
             ModernPlatform.async({
                 val all = HomeModel.addonsNow()
                 val t = if (type == "movie" || type == "series") type else "movie"
-                TitleDetails.load(all, HomeModel.metaSource(all, t, id), t, id).poster
+                // Its poster, or (when that's a stand-in too, common for shows not out yet) its background picture.
+                TitleDetails.load(all, HomeModel.metaSource(all, t, id), t, id).let { m ->
+                    m.poster.takeUnless { it.isEmpty() || standIn(it) } ?: m.background.takeUnless { standIn(it) }.orEmpty()
+                }
             }) { r ->
                 synchronized(this) { running-- }
                 val p = r.getOrNull().orEmpty()
@@ -52,12 +62,15 @@ object Posters {
 
 /** A poster picture that asks [Posters] for the title's own when [url] is empty or fails to load. */
 @Composable
-fun PosterImage(id: String, type: String, url: String, modifier: Modifier) {
+fun PosterImage(id: String, type: String, url: String, modifier: Modifier, background: String = "") {
     @Suppress("UNUSED_VARIABLE") val v = Posters.version
-    val shown = Posters.of(id, url)
-    if (shown.isEmpty()) { androidx.compose.runtime.LaunchedEffect(id) { Posters.missing(id, type) }; return }
+    val own = if (Posters.standIn(url)) "" else url
+    // Meanwhile (or if nothing better turns up), the row's own background picture, cropped to fit.
+    val shown = Posters.of(id, own).ifEmpty { background.takeUnless { Posters.standIn(it) }.orEmpty() }
+    if (own.isEmpty()) androidx.compose.runtime.LaunchedEffect(id) { Posters.missing(id, type) }
+    if (shown.isEmpty()) return
     coil.compose.AsyncImage(
         model = shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier,
-        onError = { if (shown == url) Posters.missing(id, type) },
+        onError = { if (shown == own) Posters.missing(id, type) },
     )
 }

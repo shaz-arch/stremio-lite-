@@ -259,7 +259,7 @@ fun MetaLine(m: Meta, mark: String, tv: Boolean, extra: String = "", click: () -
     ) {
         val w = if (tv) 44.dp else 38.dp
         androidx.compose.foundation.layout.Box(Modifier.size(w, w * 1.5f).clip(RoundedCornerShape(6.dp)).background(Ink.line)) {
-            PosterImage(m.id, m.type, m.poster, Modifier.fillMaxSize())
+            PosterImage(m.id, m.type, m.poster, Modifier.fillMaxSize(), m.background)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
