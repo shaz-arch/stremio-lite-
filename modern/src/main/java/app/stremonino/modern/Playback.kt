@@ -152,7 +152,12 @@ object Playback {
         start(s, w, startAt)
     }
 
+    /** When the current look ([fetch]) started, so a title page reopened later looks again. */
+    var lookedAt = 0L
+        private set
+
     private fun begin(w: Watch) {
+        lookedAt = System.currentTimeMillis()
         videoId = w.videoId
         titleId = w.id
         picked = null
@@ -172,16 +177,19 @@ object Playback {
         fetch = f.listen {
             answers++
             if (f.done && doneAt == 0L) {
-                doneAt = System.currentTimeMillis(); verify(w.videoId, f)
-                // What this search found is the title's status too: Continue watching and the Basket
-                // show it at once (and your other devices, through the account).
-                val best = Best.pick(f.found, minutes, prefer)
+                doneAt = System.currentTimeMillis()
                 app.stremiolite.DebugLog.add("Title page search: " + w.name + " · " + f.found.size + " found in " + app.stremiolite.DebugLog.ms(searchStart) +
                     (f.failsafeLine()?.let { " · $it" } ?: ""))
-                if (best != null && f.failsafeLine() == null) app.stremiolite.NextStatus.mainOpenedAt = System.currentTimeMillis()
-                app.stremiolite.NextStatus.found(w.videoId, if (best != null) f.found.size else 0, best?.summary.orEmpty())
-                MyQueue.saveChecks()
-                QueueNav.checked++
+                // What this search found, once its pick is tested to open, is the title's status too:
+                // Continue watching, the Basket and the Wait buttons go by it at once (and your other
+                // devices, through the account), so they never disagree with this page.
+                verify(w.videoId, f) { opened ->
+                    if (opened != null && f.failsafeLine() == null) app.stremiolite.NextStatus.mainOpenedAt = System.currentTimeMillis()
+                    app.stremiolite.DebugLog.add("  " + w.name + ": " + (opened?.let { "plays: " + it.summary } ?: if (f.found.isEmpty()) "no stream right now" else "none of the best few opens"))
+                    app.stremiolite.NextStatus.found(w.videoId, if (opened != null) f.found.size else 0, opened?.summary.orEmpty())
+                    MyQueue.saveChecks()
+                    QueueNav.checked++
+                }
             }
         }
     }
@@ -229,15 +237,15 @@ object Playback {
     private var verified by mutableIntStateOf(0)
 
     /** Check streams, as Play best does: tests that the pick really opens, and the next ones if it doesn't. */
-    private fun verify(vid: String, f: StreamFetch) {
+    private fun verify(vid: String, f: StreamFetch, done: (Stream?) -> Unit = {}) {
         verified = 1
         fun step(n: Int) {
             if (videoId != vid) return
             val s = Best.pick(f.found.filter { it.url !in bad }, minutes, prefer)
-            if (s == null || n >= 3) { verified = 2; answers++; if (videoId == vid && !playing() && status.contains("streams found")) status = summary(); return }
+            if (s == null || n >= 3) { verified = 2; answers++; if (videoId == vid && !playing() && status.contains("streams found")) status = summary(); done(null); return }
             app.stremiolite.Platform.async.background({ app.stremiolite.StreamCheck.broken(s.url) }) { r ->
                 if (r.getOrDefault(false)) { bad += s.url; step(n + 1) }
-                else { verified = 2; answers++; if (videoId == vid && !playing() && status.contains("streams found")) status = summary() }
+                else { verified = 2; answers++; if (videoId == vid && !playing() && status.contains("streams found")) status = summary(); done(s) }
             }
         }
         step(0)
@@ -263,6 +271,12 @@ object Playback {
     fun seconds(): Long {
         val f = fetch ?: return 0
         return ((if (doneAt > 0) doneAt else System.currentTimeMillis()) - f.started) / 1000
+    }
+
+    /** This page's search for [vid] is done and tested, and nothing Play best would pick opens. */
+    fun noneOpens(vid: String?): Boolean {
+        val f = fetch ?: return false
+        return vid != null && videoId == vid && f.done && verified == 2 && Best.pick(f.found.filter { it.url !in bad }, minutes, prefer) == null
     }
 
     private fun summary(): String {

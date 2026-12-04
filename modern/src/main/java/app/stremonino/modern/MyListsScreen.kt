@@ -203,24 +203,17 @@ fun MyListCard(l: MyLists.UserList, tv: Boolean, click: () -> Unit) {
 fun NewListLine(tv: Boolean) {
     var menu by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
     Button("New list", Modifier.fillMaxWidth(), primary = menu, icon = Icons.Outlined.Add) { menu = !menu; naming = false }
     if (!menu) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!naming) {
-            ListLine("New personal list", "just yours, e.g. Morning shows ›", tv) { naming = true }
-            ListLine("New shared list", "with friends or your partner, to vote on ›", tv) { menu = false; Pages.open(MakeListPage()) }
-            ListLine("Join a shared list", "with a code someone sent you ›", tv) { menu = false; Pages.open(SharedListsPage()) }
-        } else {
-            NameField(name, "Name, e.g. Morning shows") { name = it }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button("Make it", primary = true) {
-                    if (name.isBlank()) return@Button
-                    MyListsModel.open = MyListsModel.make(name); naming = false; menu = false; name = ""
-                }
-                Button("Cancel") { naming = false; name = "" }
-            }
-        }
+        ListLine("New personal list", "just yours, e.g. Morning shows ›", tv) { naming = true }
+        ListLine("New shared list", "with friends or your partner, to vote on ›", tv) { menu = false; Pages.open(MakeListPage()) }
+        ListLine("Join a shared list", "with a code someone sent you ›", tv) { menu = false; Pages.open(SharedListsPage()) }
+    }
+    // A pop-up, so the keyboard never covers what you're typing.
+    if (naming) NameDialog("New list (e.g. Morning shows)", "") { n ->
+        naming = false
+        if (n != null) { MyListsModel.open = MyListsModel.make(n); menu = false }
     }
 }
 
@@ -386,7 +379,6 @@ fun MyListButtons(id: String, type: String, name: String, year: String, say: (St
     @Suppress("UNUSED_VARIABLE") val v = Library.version
     var picking by remember(id) { mutableStateOf(false) }
     var naming by remember(id) { mutableStateOf(false) }
-    var newName by remember(id) { mutableStateOf("") }
     val all = MyListsModel.all()
     val on = all.filter { MyListsModel.has(it, id) }
     Button(if (on.isNotEmpty()) "My lists: " + on.joinToString(", ") { it.name } + " ✓" else "My lists", Modifier.fillMaxWidth(),
@@ -402,13 +394,12 @@ fun MyListButtons(id: String, type: String, name: String, year: String, say: (St
         if (!naming) Button("New list", icon = Icons.Outlined.Add) { naming = true }
         Button("Done") { picking = false; naming = false }
     }
-    if (picking && naming) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        NameField(newName, "Name, e.g. Evening films") { newName = it }
-        Button("Make it and add $name", primary = true) {
-            if (newName.isBlank()) return@Button
-            val listId = MyListsModel.make(newName)
+    if (picking && naming) NameDialog("New list, with $name on it", "") { n ->
+        naming = false
+        if (n != null) {
+            val listId = MyListsModel.make(n)
             MyListsModel.byId(listId)?.let { MyListsModel.toggle(it, id, type, name, year) }
-            say("Made ${newName.trim()}, with $name on it"); naming = false; newName = ""
+            say("Made $n, with $name on it")
         }
     }
 }

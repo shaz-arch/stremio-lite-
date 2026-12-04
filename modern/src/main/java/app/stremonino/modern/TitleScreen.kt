@@ -162,9 +162,19 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     val look = PlaySettings.titleLook
     LaunchedEffect(targetWatch?.videoId, look) {
         val w = targetWatch ?: return@LaunchedEffect
-        if (Playback.videoId == w.videoId || Playback.playing() || Autoplay.next != null || look == 2) return@LaunchedEffect
+        // The same title looked at under 10 minutes ago keeps that answer; older, it looks again.
+        val recent = Playback.videoId == w.videoId && System.currentTimeMillis() - Playback.lookedAt < 10 * 60_000L
+        val skip = when {
+            look == 2 -> "set to only when asked"
+            recent -> "looked " + ((System.currentTimeMillis() - Playback.lookedAt) / 60_000) + " min ago"
+            Playback.playing() -> "something is playing"
+            Autoplay.next != null -> "autoplay is counting down"
+            else -> null
+        }
+        if (skip != null) { app.stremiolite.DebugLog.add("Title page: ${w.name}: no look on opening ($skip)"); return@LaunchedEffect }
         if (look == 1) kotlinx.coroutines.delay(1_500)
-        Playback.look(w)
+        app.stremiolite.DebugLog.add("Title page: ${w.name}: looking for streams" + if (look == 1) " (after a moment)" else "")
+        Playback.look(w, fresh = Playback.videoId == w.videoId)
     }
 
     BackHandler(enabled = panel) { panel = false }
@@ -281,7 +291,9 @@ private fun Heads(
     }
     // Playing (Classic's first lines): Resume / Play best, from the start, Choose a stream, Check streams.
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item), Modifier.fillMaxWidth().focusRequester(play), primary = true, icon = Icons.Outlined.PlayArrow) {
+        // Not highlighted once this page has found nothing that opens (Wait: stream is the step then).
+        Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item), Modifier.fillMaxWidth().focusRequester(play),
+            primary = !Playback.noneOpens(w?.videoId), icon = Icons.Outlined.PlayArrow) {
             if (f != null) onPlay()
         }
         // The other ways to play, as tiles like the rest of the page.
