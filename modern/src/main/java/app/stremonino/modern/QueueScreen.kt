@@ -689,6 +689,8 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 items(shownFolders.drop(split), key = { it.name }) { f ->
                     FolderCard(f, all[f].orEmpty(), tv) { QueueNav.folder = f }
                 }
+                // Downloads (phone), once there are any.
+                if (!tv) item(key = "downloads") { DownloadsCard(tv) }
                 // Lists: yours and shared ones, in the order set in Arrange your rows; then New list.
                 item(key = "lists") {
                     Column(Modifier.padding(top = 14.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

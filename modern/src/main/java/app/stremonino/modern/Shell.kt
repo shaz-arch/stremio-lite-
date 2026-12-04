@@ -121,6 +121,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 is SpeedPage -> SpeedScreen(tv)
                 is TimingsPage -> TimingsScreen(tv)
                 is DebugLogPage -> DebugLogScreen(tv)
+                is DownloadPage -> DownloadScreen(page, tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { open = it }
                 else -> {}
             }
