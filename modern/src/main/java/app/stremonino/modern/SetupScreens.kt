@@ -93,6 +93,8 @@ sealed class SetupPage : Page() {
     /** One category's rows, to tick one by one (the same picks as the checklist it came from). */
     class CategoryRows(val picks: RowSetup.Picks, val category: String, val edit: AioRows.Loaded?) : SetupPage()
     object Collections : SetupPage()
+    /** Export or import your setup (rows, layout, lists) as a file. */
+    object Transfer : SetupPage()
     object Check : SetupPage()
     /** Something running (creating rows…): its lines as they come. */
     class Progress(val title: String) : SetupPage() {
@@ -182,6 +184,7 @@ fun SetupScreen(p: SetupPage, tv: Boolean) {
         is SetupPage.Checklist -> Checklist(p, tv)
         is SetupPage.CategoryRows -> CategoryRows(p, tv)
         SetupPage.Collections -> Collections(tv)
+        SetupPage.Transfer -> Transfer(tv)
         SetupPage.Check -> Check(tv)
         is SetupPage.Progress -> Progress(p, tv)
     }
@@ -427,6 +430,7 @@ private fun Rows(tv: Boolean) {
             val saved = Setup.savedPassword(inst)
             if (saved != null) open(inst, saved) else askFor = inst
         }
+        line("Export or import your setup", "rows, layout and lists, as a file ›", tv) { Pages.open(SetupPage.Transfer) }
         line("TMDB Collections add-on", (if (RowSetup.hasCollectionsAddon(Setup.addons())) "on your account ✓" else "needed for Collections") + " ›", tv) { Pages.open(SetupPage.Collections) }
         line(if (list.isEmpty()) "Create your rows" else "Start again from the full catalogue", "›", tv) { Pages.open(SetupPage.Checklist(RowSetup.defaults(), null, null)) }
         if (list.isNotEmpty()) note("(Starting again makes a new AIOMetadata and replaces yours.)")
@@ -617,5 +621,156 @@ private fun Progress(p: SetupPage.Progress, tv: Boolean) {
     Form(tv, p.title) {
         p.lines.forEach { l -> item { Text(l, fontFamily = Body, fontSize = 15.sp, color = Ink.text) } }
         p.next?.let { n -> item { Button("Try again", Modifier.fillMaxWidth(), primary = true) { n() } } }
+    }
+}
+
+
+// ── Export / import ─────────────────────────────────────────────────────
+
+/** The file being imported, and what to take from it (kept while the page is open). */
+private object TransferState {
+    var read by mutableStateOf<app.stremiolite.SetupFile.Read?>(null)
+    var takeRows by mutableStateOf(true)
+    var takeLayout by mutableStateOf(true)
+    var takeLists by mutableStateOf(true)
+    var note by mutableStateOf("")
+    var busy by mutableStateOf(false)
+}
+
+/** Your lists' records, for the file. */
+private fun listRecords(): Triple<String?, Map<String, String?>, String?> {
+    val raw = app.stremiolite.AccountLibrary.raw(app.stremiolite.MyLists.ID)
+    val titles = app.stremiolite.MyLists.parse(raw).associate { it.id to app.stremiolite.AccountLibrary.raw(it.titlesId) }
+    return Triple(raw, titles, app.stremiolite.AccountLibrary.raw(app.stremiolite.MyLists.ORDER_ID))
+}
+
+/** Adds the file's lists to yours: into a list of the same name, else as a new list (with its hours). */
+private fun importLists(r: app.stremiolite.SetupFile.Read): Int {
+    var n = 0
+    app.stremiolite.MyLists.parse(r.lists).forEach { l ->
+        val mine = MyListsModel.all().firstOrNull { it.name.equals(l.name, ignoreCase = true) }
+            ?: MyListsModel.byId(MyListsModel.make(l.name))?.also { MyListsModel.change(app.stremiolite.MyLists.UserList(it.id, it.name, l.from, l.to)) }
+            ?: return@forEach
+        app.stremiolite.MyLists.titles(r.listTitles[l.id]).forEach { e ->
+            if (!MyListsModel.has(mine, e.id)) { MyListsModel.toggle(mine, e.id, e.type, e.name, e.year); n++ }
+        }
+    }
+    return n
+}
+
+@Composable
+private fun Transfer(tv: Boolean) {
+    val ctx = LocalContext.current
+    val list = SetupFlow.aioRows(Setup.addons())
+    val inst = (list.firstOrNull { it.stickRows } ?: list.firstOrNull())?.let { AioRows.install(it) }
+    var askFor by remember { mutableStateOf<String?>(null) }   // "export" or "import"
+    var pending by remember { mutableStateOf<String?>(null) }  // the file's text, to save
+    val saver = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val text = pending
+        if (uri == null || text == null) { TransferState.note = "Not saved"; return@rememberLauncherForActivityResult }
+        TransferState.note = runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }; "Saved your setup file" }
+            .getOrElse { "Couldn't save it: " + (it.message ?: "") }
+    }
+    val opener = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val r = runCatching { app.stremiolite.SetupFile.read(ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }) }
+        r.onSuccess { TransferState.read = it; TransferState.note = "" }.onFailure { TransferState.note = "Couldn't read it: " + (it.message ?: "") }
+    }
+    fun clipboard(): android.content.ClipboardManager? = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+
+    /** Builds the file ([pw] opens your AIOMetadata for its rows; null leaves rows out), then [then] gets the text. */
+    fun build(pw: String?, then: (String) -> Unit) {
+        TransferState.busy = true; TransferState.note = "Gathering your setup…"
+        ModernPlatform.async({
+            val rows = if (inst != null && pw != null) AioRows.load(inst, pw).catalogs else null
+            val (lists, titles, order) = listRecords()
+            app.stremiolite.SetupFile.build(rows, app.stremiolite.Layout.json(Shared.layout()), lists, titles, order).toString(1)
+        }) { r ->
+            TransferState.busy = false
+            r.onSuccess { if (inst != null && pw != null) Setup.remember(inst, pw); TransferState.note = ""; then(it) }
+                .onFailure { TransferState.note = "Couldn't gather it: " + SetupFlow.errorText(it) }
+        }
+    }
+    fun exportWith(pw: String?, toClipboard: Boolean) = build(pw) { text ->
+        if (toClipboard) { clipboard()?.setPrimaryClip(android.content.ClipData.newPlainText("Stremonino setup", text)); TransferState.note = "Copied: paste it into a message or a note" }
+        else { pending = text; runCatching { saver.launch("stremonino-setup.json") }.onFailure { TransferState.note = "This device can't save files here: use Copy instead" } }
+    }
+    var exportTo by remember { mutableStateOf(false) }   // true = clipboard
+    fun startExport(clip: Boolean) {
+        exportTo = clip
+        if (inst == null) { exportWith(null, clip); return }
+        val saved = Setup.savedPassword(inst)
+        if (saved != null) exportWith(saved, clip) else askFor = "export"
+    }
+
+    fun runImport(pw: String?) {
+        val r = TransferState.read ?: return
+        TransferState.busy = true; TransferState.note = "Importing…"
+        ModernPlatform.async({
+            val said = ArrayList<String>()
+            val fileRows = r.rows
+            if (TransferState.takeRows && fileRows != null && inst != null && pw != null) {
+                val l = AioRows.load(inst, pw)
+                val rows = app.stremiolite.SetupFile.applyRows(l.catalogs, fileRows)
+                val n = RowSetup.serverCount(rows)
+                if (n > RowSetup.SERVER_LIMIT) throw AioRows.Failed("the file switches on $n rows, over the free server's ${RowSetup.SERVER_LIMIT}: nothing was changed")
+                l.config.put("catalogs", rows)
+                AioRows.save(l, pw)
+                said += "rows: $n on"
+            }
+            said
+        }) { res ->
+            res.onSuccess { said ->
+                if (TransferState.takeRows && r.rows != null && inst != null && pw != null) Setup.remember(inst, pw)
+                if (TransferState.takeLayout && r.layout != null) {
+                    Shared.putLayout(app.stremiolite.Layout.parse(r.layout)); Shared.send(); said += "Browse and Index arrangement"
+                }
+                if (TransferState.takeLists && r.lists != null) said += "lists: ${importLists(r)} titles added"
+                TransferState.busy = false
+                TransferState.note = "Imported " + said.joinToString(", ") + ". Reloading your rows…"
+                HomeModel.reload { TransferState.note = "Imported " + said.joinToString(", ") + "." }
+                TransferState.read = null
+            }.onFailure { TransferState.busy = false; TransferState.note = "Couldn't import: " + SetupFlow.errorText(it) }
+        }
+    }
+    fun startImport() {
+        val r = TransferState.read ?: return
+        if (TransferState.takeRows && r.rows != null) {
+            if (inst == null) { TransferState.note = "There's no AIOMetadata on this account to put the rows in: make your rows first (Your rows), or untick Rows"; return }
+            val saved = Setup.savedPassword(inst)
+            if (saved != null) runImport(saved) else askFor = "import"
+        } else runImport(null)
+    }
+
+    Form(tv, "Export or import your setup", "Your rows (which are on, their names, order and combinations), how Browse and the Index are arranged, and your own lists, as one file. Keys and passwords are never in it.") {
+        if (TransferState.note.isNotEmpty()) item { Text(TransferState.note, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
+        section("Export")
+        if (!tv) line("Save as a file", "stremonino-setup.json ›", tv) { if (!TransferState.busy) startExport(false) }
+        line("Copy it", "to paste into a message or a note ›", tv) { if (!TransferState.busy) startExport(true) }
+        if (inst == null) note("(No AIOMetadata on this account, so the file will have your layout and lists, but no rows.)")
+        section("Import")
+        if (!tv) line("Open a setup file", "›", tv) { runCatching { opener.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) } }
+        line("Paste a copied setup", "›", tv) {
+            val text = clipboard()?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+            runCatching { app.stremiolite.SetupFile.read(text) }.onSuccess { TransferState.read = it; TransferState.note = "" }
+                .onFailure { TransferState.note = "Nothing to paste: copy a setup first (" + (it.message ?: "") + ")" }
+        }
+        TransferState.read?.let { r ->
+            section("In the file" + if (r.made > 0) " (made " + java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK).format(java.util.Date(r.made)) + ")" else "")
+            if (r.rows != null) line((if (TransferState.takeRows) "✓ " else "    ") + "Rows", "${r.rowCount} on · replaces which of yours are on", tv) { TransferState.takeRows = !TransferState.takeRows }
+            if (r.layout != null) line((if (TransferState.takeLayout) "✓ " else "    ") + "Browse and Index arrangement", "replaces yours", tv) { TransferState.takeLayout = !TransferState.takeLayout }
+            if (r.lists != null && r.listCount > 0) line((if (TransferState.takeLists) "✓ " else "    ") + "Lists", "${r.listCount} · added to yours (same name: merged)", tv) { TransferState.takeLists = !TransferState.takeLists }
+            item { Button(if (TransferState.busy) "Importing…" else "Import", Modifier.fillMaxWidth(), primary = true) { if (!TransferState.busy) startImport() } }
+            note("Rows go into your own AIOMetadata (your keys stay). Rows the file doesn't have are switched off; ones it has that yours lacks are added.")
+        }
+    }
+    askFor?.let { what ->
+        AskText("AIOMetadata password", "The one you chose when your rows were made. This device remembers it.", secret = true) { pw ->
+            askFor = null
+            if (pw.isNullOrEmpty()) return@AskText
+            if (what == "export") exportWith(pw, exportTo) else runImport(pw)
+        }
     }
 }

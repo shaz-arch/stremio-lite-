@@ -45,6 +45,11 @@ fun WhoScreen(tv: Boolean, done: () -> Unit) {
                     if (here) done() else act?.let { Profiles.switchTo(it, p.id) }
                 }
             }
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Ink.line).padding(top = 1.dp))
+            // As Classic: a new profile (create a free Stremio account, sign in with a code or with
+            // email and password), and managing them (You › Profiles: rename, kids lock, remove).
+            Button("Add a profile", Modifier.fillMaxWidth()) { act?.let { Profiles.addNew(it) } }
+            Button("Manage profiles", Modifier.fillMaxWidth()) { TabNav.request = Tab.You; done() }
             Button("Don't ask at start", Modifier.fillMaxWidth()) { Profiles.askAtStart = false; done() }
         }
     }

@@ -668,7 +668,12 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "head") { Heading("Basket", tv) }
-                item(key = "streamwarn") { StreamBanner(tv) }
+                item(key = "streamwarn") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) { StreamBanner(tv) }
+                        RefreshAllLine(tv)
+                    }
+                }
                 items(nowLists, key = { "list-" + it.key }) { e -> MyListCard(e.l, tv) { MyListsModel.open = e.l.id } }
                 // The journey (All to Check out), then a little apart: Calendar, Watched, Favourites.
                 val split = shownFolders.indexOf(WFolder.CALENDAR)

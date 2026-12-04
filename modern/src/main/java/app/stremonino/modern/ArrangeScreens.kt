@@ -348,6 +348,7 @@ private fun ArrangeTop(tv: Boolean) {
         item { ListLine("Index", "${tree.folders.size} folders ›", tv) { Pages.open(ArrangePage.Folder("")) } }
         item { ListLine("Make a combined row", "mix rows you have · free ›", tv) { Pages.open(ArrangePage.ComboEdit(null)) } }
         if (d.combos.isNotEmpty()) item { ListLine("Your combined rows", "${d.combos.size} ›", tv) { Pages.open(ArrangePage.Combos) } }
+        item { ListLine("Export or import your setup", "rows, layout and lists, as a file ›", tv) { Pages.open(SetupPage.Transfer) } }
         item { ListLine("Basket lists", "${MyListsModel.ordered(withHidden = true).size} lists: yours and shared ›", tv) { Pages.open(ArrangePage.Lists) } }
         item { Text("Hidden rows show at the bottom of Browse or of their folder.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
     }

@@ -36,8 +36,12 @@ object NextStatus {
      * Whether [id] wants checking: no result, one over 6 hours old, or one saying it doesn't play
      * (Waiting) over 30 minutes old. Its last result still shows meanwhile ([of]).
      */
+    /** Refresh all: every result from before this is due again (whatever the account's copy says). */
+    @Volatile var refreshedAt = 0L
+
     fun due(id: String, now: Long = System.currentTimeMillis()): Boolean {
         val (s, at) = known[id] ?: return true
+        if (at < refreshedAt) return true
         return now - at >= (if (s.group == Group.WAITING) RETRY_MS else KEEP_MS)
     }
 
