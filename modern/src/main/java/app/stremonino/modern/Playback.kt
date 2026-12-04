@@ -152,6 +152,37 @@ object Playback {
         start(s, w, startAt)
     }
 
+    /**
+     * A download, from this phone ([Offline]): [url] is the phone's own little server; [subFile]
+     * a saved subtitle copy VLC can read, [subUrl] the same for Just Player or mpv.
+     */
+    fun playFile(w: Watch, url: String, subFile: String?, subUrl: String?, subLang: String, startAt: Long) {
+        if (kidsStop(w) { playFile(w, url, subFile, subUrl, subLang, startAt) }) return
+        videoId = w.videoId; titleId = w.id
+        picked = null; retry = null; tried.clear()
+        status = "Playing your download" + (if (subLang.isNotEmpty()) " · ${Languages.name(subLang)} subtitles" else "")
+        prefs.edit().putString("pending", w.json().toString()).putString("stream", url)
+            .putLong("launched", System.currentTimeMillis()).apply()
+        val just = (player == JUST || player == MPV) && installed(player)
+        val tries = if (just) listOf(Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(url), "video/*")
+            setPackage(player)
+            putExtra("title", w.title)
+            if (subUrl != null) {
+                val u = Uri.parse(subUrl)
+                putExtra("subs", arrayOf<android.os.Parcelable>(u))
+                putExtra("subs.name", arrayOf(Languages.name(subLang)))
+                putExtra("subs.enable", arrayOf<android.os.Parcelable>(u))
+            }
+            putExtra("return_result", true)
+            if (startAt > 0) putExtra("position", startAt.toInt())
+        }) else listOf(vlcIntent(url, w.title, startAt, true, subFile), vlcIntent(url, w.title, startAt, false, subFile))
+        for (i in tries + Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/*"), "Play with")) {
+            try { launcher.launch(i); Sleep.started(startAt); Kids.arm(); return } catch (e: Exception) { /* the next way */ }
+        }
+        status = "No video player found: install VLC."
+    }
+
     /** When the current look ([fetch]) started, so a title page reopened later looks again. */
     var lookedAt = 0L
         private set
@@ -502,6 +533,8 @@ object Playback {
         // Reaching the credits counts as the end (for Autoplay and the watched mark).
         val credits = app.stremiolite.Skips.known(w.videoId)?.let { app.stremiolite.Skips.creditsAt(it) }
         val ended = o.finished || (credits != null && (o.position ?: 0) >= credits)
+        // A download watched to the end goes, if you've asked for that (Download settings).
+        if (ended) Offline.watched(w.videoId)
         if (o.position != null || o.completed) {
             AccountLibrary.recordPlay(
                 Account.authKey, w.id, w.type, w.name, w.videoId,

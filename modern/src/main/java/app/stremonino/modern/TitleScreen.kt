@@ -317,7 +317,7 @@ private fun Heads(
         if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = 12.sp, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
     // Your lists, then waiting, then taking it off what it's on (Classic's next lines).
-    QueueButtons(m, f, item)
+    QueueButtons(m, f, item, w, tv)
     if (f != null && f.type != "movie" && WatchState.episodes(f).isNotEmpty()) {
         Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 18.sp, color = Ink.text,
             modifier = Modifier.padding(top = 6.dp))
@@ -485,7 +485,7 @@ private fun StreamRow(text: String, detail: String, picked: Boolean, click: () -
  * watched or Continue watching when it's on them.
  */
 @Composable
-private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
+private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?, downloadWatch: Watch? = null, tv: Boolean = false) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     @Suppress("UNUSED_VARIABLE") val version = Library.version
     val id = f?.id ?: m.id
@@ -531,6 +531,8 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?) {
     }
     // Your own lists (Morning shows, Evening films…).
     MyListButtons(id, type, name, year) { note = it }
+    // Downloads, to watch without internet (phone).
+    if (!tv) DownloadButtons(downloadWatch, f)
     // Shared lists (movie nights): add it for everyone on the list to vote on.
     if (!Kids.locked()) SharedListButtons(id, type, name, year) { note = it }
     if (type == "series") {

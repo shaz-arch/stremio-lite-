@@ -107,6 +107,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         line("Skip intros and recaps", if (PlaySettings.skipIntros) "on" else "off", tv) { PlaySettings.toggleSkipIntros() }
         line("Look for streams when a title opens", PlaySettings.titleLookNames[PlaySettings.titleLook], tv) { PlaySettings.nextTitleLook() }
         line("Sleep timer", (if (Sleep.on) Sleep.summary() else "off") + " ›", tv) { Pages.open(SleepPage) }
+        if (!tv) line("Downloads", "quality, Wi-Fi, delete once watched ›", tv) { Pages.open(DownloadPage.Settings) }
 
         head("Look")
         line("Theme", Look.modeLabel(), tv) { Look.nextMode() }
