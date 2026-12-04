@@ -188,7 +188,7 @@ private fun FolderArrange(path: String, tv: Boolean) {
                     open = { Pages.open(ArrangePage.Folder(n.path)) })
             }
             // Hidden rows whose folder isn't showing (every row in it hidden): here, to show again.
-            hiddenSection(tv, hiddenIn { f -> f != null && tree.folders.none { n -> f == n.path || f.startsWith(n.path + " > ") } })
+            hiddenSection(tv, hiddenIn(false) { f -> f != null && tree.folders.none { n -> f == n.path || f.startsWith(n.path + " > ") } }, false)
             item {
                 ResetButton("Reset the Index to default", "Yes, reset the Index",
                     "Back to the automatic Index: folders, order and names as your add-ons give them (Browse and hidden rows stay as they are).") {
