@@ -221,6 +221,14 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
             }
             Text(line, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
         }
+        // Your Index folders and rows whose names match ("nature" → Documentaries › Nature): instant, no add-ons asked.
+        if (!SearchModel.ai) {
+            val places = remember(q, HomeModel.tree) { IndexSearch.find(q) }
+            if (places.isNotEmpty()) {
+                item(key = "h:places") { Text("Folders & rows", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
+                items(places, key = { "place:" + it.key }) { pl -> ListLine(pl.name, pl.where + " ›", tv, pl.open) }
+            }
+        }
         if (SearchModel.ai) {
             items(SearchModel.found, key = { "ai:" + it.second.type + it.second.id }) { (_, m) -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
             return@LazyColumn
@@ -241,5 +249,41 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
         if (SearchModel.errors.isNotEmpty()) item {
             Text(SearchModel.errors.joinToString("\n"), fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
         }
+    }
+}
+
+
+/** Search › Folders & rows: Index folders and rows (and Browse rows) whose names hold every word typed. */
+object IndexSearch {
+    class Place(val key: String, val name: String, val where: String, val open: () -> Unit)
+
+    fun find(q: String, max: Int = 8): List<Place> {
+        val words = q.lowercase().split(Regex("\\s+")).filter { it.length > 1 }
+        if (words.isEmpty()) return emptyList()
+        fun hit(s: String) = s.lowercase().let { n -> words.all { it in n } }
+        val entries = HomeModel.entries()
+        val d = Shared.layout()
+        val out = ArrayList<Place>()
+        val seen = HashSet<String>()
+        fun walk(n: app.stremiolite.Layout.Node, trail: List<String>) {
+            for (f in n.folders) {
+                val t = trail + f.name
+                if (hit(f.name) && seen.add("f:" + f.path)) out += Place("f:" + f.path, f.name, "folder · Index › " + trail.joinToString(" › ").ifEmpty { "top" } + " · ${f.count} rows") { Pages.open(Page.Folder(f)) }
+                walk(f, t)
+            }
+            for (e in n.rows) {
+                val k = app.stremiolite.Folders.rowKey(e.addon, e.catalog)
+                if (hit(e.name) && seen.add("r:" + k)) out += Place("r:" + k, e.name, "row · Index › " + trail.joinToString(" › ")) {
+                    Pages.open(Page.Catalogue(e.addon, e.catalog, e.name, asList = true))
+                }
+            }
+        }
+        walk(app.stremiolite.Layout.tree(entries, d), emptyList())
+        app.stremiolite.Layout.front(entries, d).forEach { e ->
+            val k = app.stremiolite.Folders.rowKey(e.addon, e.catalog)
+            if (hit(e.name) && seen.add("r:" + k)) out += Place("r:" + k, e.name, "row · Browse") { Pages.open(Page.Catalogue(e.addon, e.catalog, e.name)) }
+        }
+        // Folders first, then rows; whole-name matches before partial ones.
+        return out.sortedWith(compareBy<Place>({ !it.key.startsWith("f:") }, { it.name.lowercase() != q.trim().lowercase() })).take(max)
     }
 }
