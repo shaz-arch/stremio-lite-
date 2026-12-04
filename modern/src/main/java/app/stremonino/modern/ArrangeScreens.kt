@@ -77,6 +77,8 @@ sealed class ArrangePage : Page() {
     class RowOptions(val key: String, val from: String) : ArrangePage()
     class MoveTo(val key: String, val from: String) : ArrangePage()
     object Hidden : ArrangePage()
+    /** Settings' Hide Browse rows ([browse]) or Hide Index rows: every row there, each shown or hidden. */
+    class HideIn(val browse: Boolean) : ArrangePage()
     /** Making ([id] null) or changing one of your combined rows: the draft lives here while you pick. */
     class ComboEdit(val id: String?) : ArrangePage() {
         var name by androidx.compose.runtime.mutableStateOf("")
@@ -157,6 +159,7 @@ fun ArrangeScreen(p: ArrangePage, tv: Boolean) {
         is ArrangePage.RowOptions -> RowOptions(p, tv)
         is ArrangePage.MoveTo -> MoveTo(p, tv)
         ArrangePage.Hidden -> HiddenRows(tv)
+        is ArrangePage.HideIn -> HideIn(p.browse, tv)
         ArrangePage.Top -> ArrangeTop(tv)
         is ArrangePage.ComboEdit -> ComboEdit(p, tv)
         ArrangePage.Combos -> CombosList(tv)
@@ -185,7 +188,7 @@ private fun FolderArrange(path: String, tv: Boolean) {
                     open = { Pages.open(ArrangePage.Folder(n.path)) })
             }
             // Hidden rows whose folder isn't showing (every row in it hidden): here, to show again.
-            hiddenSection(tv, hiddenIn { f -> f != null && tree.folders.none { n -> f == n.path || f.startsWith(n.path + " > ") } })
+            hiddenSection(tv, hiddenIn(false) { f -> f != null && tree.folders.none { n -> f == n.path || f.startsWith(n.path + " > ") } }, false)
             item {
                 ResetButton("Reset the Index to default", "Yes, reset the Index",
                     "Back to the automatic Index: folders, order and names as your add-ons give them (Browse and hidden rows stay as they are).") {
@@ -231,7 +234,7 @@ private fun FolderArrange(path: String, tv: Boolean) {
         }
         if (items.isEmpty()) item { Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
         // Rows hidden from here: at the bottom, to show again.
-        hiddenSection(tv, hiddenIn { f -> if (front) f == null else f == path })
+        hiddenSection(tv, hiddenIn(front) { f -> if (front) f == null else f == path }, front)
         if (front) item {
             ResetButton("Reset Browse to default", "Yes, reset Browse",
                 "Back to Browse as your add-ons give it: their order, and rows you moved here go back to their folders (hidden rows stay hidden).") {
@@ -277,15 +280,23 @@ private fun RowOptions(p: ArrangePage.RowOptions, tv: Boolean) {
         if (isPick) item {
             ListLine("Take off Browse", if (copied != null) "its row stays in the Index" else "the rows it's made from stay in the Index", tv) {
                 if (copied != null) ArrangeModel.layoutChange("Taken off Browse") { dd, _ -> Layout.setCopy(dd, copied, false) }
-                else ArrangeModel.change("Taken off Browse. Arrange your rows › Hidden rows brings it back.") { Shared.setHidden(p.key, true) }
+                else hideIn(p.key, true)
                 Pages.back()
             }
         }
         item { ListLine("Rename", "›", tv) { naming = true } }
-        if (!isPick) item {
-            ListLine("Hide it everywhere", "", tv) {
-                ArrangeModel.change("Hidden. Arrange your rows › Hidden rows brings it back.") { Shared.setHidden(p.key, true) }
-                Pages.back()
+        if (!isPick) {
+            val onBrowse = p.from == Layout.FRONT
+            item {
+                ListLine(if (onBrowse) "Hide from Browse" else "Hide from the Index", if (onBrowse) "stays in its Index folder, if it's in one" else "stays on Browse, if it's there too", tv) {
+                    hideIn(p.key, onBrowse); Pages.back()
+                }
+            }
+            item {
+                ListLine("Hide it everywhere", "Browse and the Index", tv) {
+                    ArrangeModel.change("Hidden everywhere. Arrange your rows › Hide Browse rows or Hide Index rows brings it back.") { Shared.setHidden(p.key, true) }
+                    Pages.back()
+                }
             }
         }
         item { ListLine("Open it", "›", tv) { e?.let { Pages.open(Page.Catalogue(it.addon, it.catalog, it.name)) } } }
@@ -350,24 +361,93 @@ private fun ArrangeTop(tv: Boolean) {
         if (d.combos.isNotEmpty()) item { ListLine("Your combined rows", "${d.combos.size} ›", tv) { Pages.open(ArrangePage.Combos) } }
         item { ListLine("Export or import your setup", "rows, layout and lists, as a file ›", tv) { Pages.open(SetupPage.Transfer) } }
         item { ListLine("Basket lists", "${MyListsModel.ordered(withHidden = true).size} lists: yours and shared ›", tv) { Pages.open(ArrangePage.Lists) } }
-        item { Text("Hidden rows show at the bottom of Browse or of their folder.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
+        val dd = Shared.layout()
+        val every = Shared.hiddenRows()
+        item { ListLine("Hide Browse rows", "${dd.hideBrowse.size + every.size} hidden ›", tv) { Pages.open(ArrangePage.HideIn(true)) } }
+        item { ListLine("Hide Index rows", "${dd.hideIndex.size + every.size} hidden ›", tv) { Pages.open(ArrangePage.HideIn(false)) } }
+        item { Text("Hidden rows also show at the bottom of Browse or of their folder, to show again.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
     }
 }
 
-/** The hidden rows whose place ([folder] null = Browse) matches. */
-private fun hiddenIn(where: (String?) -> Boolean): List<Folders.Entry> {
-    val hidden = Shared.hiddenRows()
-    if (hidden.isEmpty()) return emptyList()
-    return Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), Shared.layout())
-        .filter { ArrangeModel.keyOf(it) in hidden && where(it.folder) }
+/** The rows hidden from this place (Browse when [browse]; hidden everywhere, or from here only) whose folder matches. */
+private fun hiddenIn(browse: Boolean, where: (String?) -> Boolean): List<Folders.Entry> {
+    val everywhere = Shared.hiddenRows()
+    val d = Shared.layout()
+    val here = if (browse) d.hideBrowse else d.hideIndex
+    if (everywhere.isEmpty() && here.isEmpty()) return emptyList()
+    return Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), d)
+        .filter { val k = ArrangeModel.keyOf(it); (k in everywhere || k in here) && where(it.folder) }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.hiddenSection(tv: Boolean, list: List<Folders.Entry>) {
+/** Shows [key] in this place (Browse when [browse]) again; one hidden everywhere stays hidden in the other place. */
+private fun showIn(key: String, browse: Boolean) {
+    ArrangeModel.change("Shown again " + if (browse) "on Browse" else "in the Index") {
+        val d = Shared.layout()
+        if (key in Shared.hiddenRows()) {
+            Shared.setHidden(key, false)
+            Layout.hideIn(d, key, !browse, true)
+        }
+        Layout.hideIn(d, key, browse, false)
+        Shared.putLayout(d)
+    }
+}
+
+private fun hideIn(key: String, browse: Boolean) {
+    ArrangeModel.change("Hidden " + (if (browse) "from Browse (still in the Index)" else "from the Index") + ". You › Arrange your rows › " +
+        (if (browse) "Hide Browse rows" else "Hide Index rows") + " brings it back.") {
+        val d = Shared.layout(); Layout.hideIn(d, key, browse, true); Shared.putLayout(d)
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.hiddenSection(tv: Boolean, list: List<Folders.Entry>, browse: Boolean) {
     if (list.isEmpty()) return
+    val everywhere = Shared.hiddenRows()
     item(key = "hidden-head") { Text("Hidden (${list.size})", fontFamily = Display, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 12.dp)) }
     items(list, key = { "hidden:" + ArrangeModel.keyOf(it) }) { e ->
-        ListLine(e.name, ArrangeModel.typeOf(e) + " · show", tv) {
-            ArrangeModel.change("Shown again") { Shared.setHidden(ArrangeModel.keyOf(e), false) }
+        val k = ArrangeModel.keyOf(e)
+        ListLine(e.name, ArrangeModel.typeOf(e) + (if (k in everywhere) " · hidden everywhere" else "") + " · show", tv) { showIn(k, browse) }
+    }
+}
+
+/** You › Arrange your rows › Hide Browse rows / Hide Index rows: every row there, tap to hide or show. */
+@Composable
+private fun HideIn(browse: Boolean, tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
+    val d = Shared.layout()
+    val everywhere = Shared.hiddenRows()
+    val all = Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), d)
+    fun line(e: Folders.Entry): Pair<String, Boolean> {
+        val k = ArrangeModel.keyOf(e)
+        val hidden = k in everywhere || k in (if (browse) d.hideBrowse else d.hideIndex)
+        return (if (hidden) (if (k in everywhere) "hidden everywhere" else "hidden") else "shown") to hidden
+    }
+    val title = if (browse) "Hide Browse rows" else "Hide Index rows"
+    val sub = if (browse) "Rows hidden here come off Browse only: any that are in an Index folder stay there."
+        else "Rows hidden here come out of the Index only: any that are also on Browse stay there."
+    ArrangeColumn(tv, title, sub) {
+        if (browse) {
+            val rows = Layout.front(all, d, withHiddenRows = true)
+            items(rows, key = { "b:" + ArrangeModel.keyOf(it) }) { e ->
+                val (what, hidden) = line(e)
+                ListLine((if (hidden) "    " else "✓ ") + e.name, ArrangeModel.typeOf(e) + " · " + what, tv) {
+                    if (hidden) showIn(ArrangeModel.keyOf(e), true) else hideIn(ArrangeModel.keyOf(e), true)
+                }
+            }
+            if (rows.isEmpty()) item { Text("No rows on Browse.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+        } else {
+            fun walk(n: Layout.Node, out: MutableList<Pair<String, List<Folders.Entry>>>) {
+                n.folders.forEach { f -> if (f.rows.isNotEmpty()) out += f.path to f.rows; walk(f, out) }
+            }
+            val groups = ArrayList<Pair<String, List<Folders.Entry>>>().also { walk(Layout.tree(all, d, withHidden = true, withHiddenRows = true), it) }
+            groups.forEach { (path, rows) ->
+                item(key = "h:$path") { Text(path.replace(" > ", " › "), fontFamily = Display, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp)) }
+                items(rows, key = { "i:$path/" + ArrangeModel.keyOf(it) }) { e ->
+                    val (what, hidden) = line(e)
+                    ListLine((if (hidden) "    " else "✓ ") + e.name, ArrangeModel.typeOf(e) + " · " + what, tv) {
+                        if (hidden) showIn(ArrangeModel.keyOf(e), false) else hideIn(ArrangeModel.keyOf(e), false)
+                    }
+                }
+            }
         }
     }
 }
