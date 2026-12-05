@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Downloads (and their subtitles), handed to the video player to read. -->
+<paths>
+    <external-files-path name="downloads" path="Movies/" />
+    <files-path name="downloads-internal" path="." />
+</paths>

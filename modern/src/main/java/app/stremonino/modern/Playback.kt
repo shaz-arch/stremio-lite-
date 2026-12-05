@@ -163,9 +163,15 @@ object Playback {
         status = "Playing your download" + (if (subLang.isNotEmpty()) " · ${Languages.name(subLang)} subtitles" else "")
         prefs.edit().putString("pending", w.json().toString()).putString("stream", url)
             .putLong("launched", System.currentTimeMillis()).apply()
+        val video = Uri.parse(url)
+        // The player may read the file (and its subtitles) only because it's told it can.
+        fun grant(i: Intent): Intent = i.apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            clipData = android.content.ClipData.newRawUri("video", video).also { cd -> subUrl?.let { cd.addItem(android.content.ClipData.Item(Uri.parse(it))) } }
+        }
         val just = (player == JUST || player == MPV) && installed(player)
         val tries = if (just) listOf(Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.parse(url), "video/*")
+            setDataAndType(video, "video/*")
             setPackage(player)
             putExtra("title", w.title)
             if (subUrl != null) {
@@ -177,8 +183,8 @@ object Playback {
             putExtra("return_result", true)
             if (startAt > 0) putExtra("position", startAt.toInt())
         }) else listOf(vlcIntent(url, w.title, startAt, true, subFile), vlcIntent(url, w.title, startAt, false, subFile))
-        for (i in tries + Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/*"), "Play with")) {
-            try { launcher.launch(i); Sleep.started(startAt); Kids.arm(); return } catch (e: Exception) { /* the next way */ }
+        for (i in tries + Intent.createChooser(grant(Intent(Intent.ACTION_VIEW).setDataAndType(video, "video/*")), "Play with")) {
+            try { launcher.launch(grant(i)); Sleep.started(startAt); Kids.arm(); return } catch (e: Exception) { /* the next way */ }
         }
         status = "No video player found: install VLC."
     }

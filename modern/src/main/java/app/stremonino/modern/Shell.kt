@@ -85,6 +85,14 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         }
     }
     val title = open
+    // A download page opened from a title page shows over it; Back returns to the title.
+    (Pages.stack.lastOrNull() as? DownloadPage)?.let { dp ->
+        if (title != null) {
+            BackHandler { Pages.back() }
+            DownloadScreen(dp, tv)
+            return
+        }
+    }
     if (title != null) {
         // A title on its own, so the remote can't wander onto the rows behind it.
         TitleScreen(title, tv, close = { open = null }, openTitle = { open = it })

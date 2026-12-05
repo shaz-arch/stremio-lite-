@@ -1,6 +1,11 @@
 package app.stremonino.modern
 
 import android.app.DownloadManager
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
@@ -41,8 +46,8 @@ import java.io.File
 /**
  * Downloads (phone): films and episodes saved for watching without internet, as Classic does it.
  * Android's own download service does the work (in the background, with a notification), into
- * this app's folder; playing goes through a small server on the phone only, so the player can
- * read that folder. A finished one can also be copied out to wherever you choose (Save to phone).
+ * this app's folder; playing hands the player that one file (and its subtitles) to read. A finished
+ * one can also be copied out to wherever you choose (Save to phone).
  */
 object Offline {
     private lateinit var c: Context
@@ -50,20 +55,34 @@ object Offline {
         private set
     var note by mutableStateOf("")
 
-    fun init(ctx: Context) { c = ctx.applicationContext }
+    fun init(ctx: Context) {
+        c = ctx.applicationContext
+        capState = prefs.getInt("cap", 3); mobileState = prefs.getBoolean("mobile", false); deleteState = prefs.getBoolean("deleteWatched", false)
+    }
     private val ready get() = ::c.isInitialized
     private val prefs get() = c.getSharedPreferences(Profiles.name("downloads"), Context.MODE_PRIVATE)
 
+    // Kept as screen state too, so a settings line changes the moment it's tapped.
+    private var capState by mutableIntStateOf(3)
+    private var mobileState by mutableStateOf(false)
+    private var deleteState by mutableStateOf(false)
+
     /** "Download quality": the highest a download picks (the smallest good file at that height). */
     var cap: Int
-        get() = prefs.getInt("cap", 3)
-        set(v) { prefs.edit().putInt("cap", v).apply(); version++ }
+        get() = capState
+        set(v) { capState = v; prefs.edit().putInt("cap", v).apply(); version++ }
     var mobileData: Boolean
-        get() = prefs.getBoolean("mobile", false)
-        set(v) { prefs.edit().putBoolean("mobile", v).apply(); version++ }
+        get() = mobileState
+        set(v) { mobileState = v; prefs.edit().putBoolean("mobile", v).apply(); version++ }
     var deleteWatched: Boolean
-        get() = prefs.getBoolean("deleteWatched", false)
-        set(v) { prefs.edit().putBoolean("deleteWatched", v).apply(); version++ }
+        get() = deleteState
+        set(v) { deleteState = v; prefs.edit().putBoolean("deleteWatched", v).apply(); version++ }
+
+    /** A short message at the top of the Downloads pages; it clears itself after a few seconds. */
+    fun say(text: String) {
+        note = text
+        app.stremiolite.Platform.async.later(6_000) { if (note == text) note = "" }
+    }
 
     private fun store() = File(c.filesDir, Profiles.name("downloads") + ".json")
     fun dir(): File = File(c.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: c.filesDir, "Stremonino").also { it.mkdirs() }
@@ -153,7 +172,7 @@ object Offline {
                     if (File(it.file).length() in 1 until Downloads.MIN_BYTES) {
                         // An error clip ("file unavailable"), not the film: don't keep it.
                         File(it.file).delete(); it.status = Downloads.FAILED; it.why = "no playable video in that copy"
-                    } else { it.status = Downloads.DONE; it.why = ""; server?.rescan() }
+                    } else { it.status = Downloads.DONE; it.why = "" }
                 }
                 DownloadManager.STATUS_FAILED -> { it.status = Downloads.FAILED; it.why = if (reason in 400..599) "the link stopped working" else "failed" }
                 DownloadManager.STATUS_PAUSED -> { it.status = Downloads.RUNNING; it.why = when (reason) {
@@ -174,7 +193,6 @@ object Offline {
         File(item.file).delete()
         File(File(item.file).parentFile, File(item.file).nameWithoutExtension + ".srt").delete()
         synchronized(this) { val list = all(); list.removeAll { it.key == key }; save(list) }
-        server?.rescan()
     }
 
     /** Watched to the end: delete the download if you've asked for that. */
@@ -184,25 +202,22 @@ object Offline {
 
     // ── playing ──
 
-    private var server: LocalFiles.Server? = null
-    private val key: String by lazy { java.util.UUID.randomUUID().toString().replace("-", "").take(16) }
+    private fun uri(f: File): Uri = androidx.core.content.FileProvider.getUriForFile(c, c.packageName + ".files", f)
 
+    /** Plays [d] straight from the phone (the player is given permission to read just that file and its subtitles). */
     fun play(d: Downloads.Item) {
         val f = File(d.file)
-        if (!f.isFile) { note = "The file has gone: download it again"; return }
-        val srv = server ?: LocalFiles.Server({ listOf(dir()) }, key).also { server = it }
-        val port = srv.start(0, loopback = true)
-        val id = LocalFiles.id(f)
-        val base = "http://127.0.0.1:$port/$key"
-        val url = "$base/v/$id/" + Uri.encode(f.name)
+        if (!f.isFile) { say("The file has gone: download it again"); return }
+        val video = runCatching { uri(f) }.getOrElse { say("Couldn't open the file: ${it.message}"); return }
         val srt = File(f.parentFile, f.nameWithoutExtension + ".srt")
         val w = Watch.from(d.watch)
         val info = Library.info(w.id)?.takeIf { it.videoId == w.videoId }
         val startAt = info?.offset?.takeIf { it > 0 && (info.duration <= 0 || it < info.duration - 60_000) } ?: 0L
-        if (!srt.isFile) { Playback.playFile(w, url, null, null, "", startAt); return }
-        // VLC only reads a subtitle file it can reach: a copy goes where it can (as for streams).
+        app.stremiolite.DebugLog.add("Playing download: ${w.title} (" + LocalFiles.size(f.length()) + (if (srt.isFile) ", with subtitles" else "") + ")")
+        if (!srt.isFile) { Playback.playFile(w, video.toString(), null, null, "", startAt); return }
+        // VLC reads a subtitle file by its path, so it gets a copy it can reach (as for streams).
         ModernPlatform.async({ SubtitleSave.save(c, app.stremiolite.SubtitleFile.name(w.videoId, d.sub, "srt"), srt.readBytes()) }) { r ->
-            Playback.playFile(w, url, r.getOrNull(), "$base/s/$id/sub.srt", d.sub, startAt)
+            Playback.playFile(w, video.toString(), r.getOrNull(), uri(srt).toString(), d.sub, startAt)
         }
     }
 
@@ -320,7 +335,7 @@ private fun DownloadOne(p: DownloadPage.One, tv: Boolean) {
     if (d == null) { LaunchedEffect(Unit) { Pages.back() }; return }
     val saver = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("video/*")) { uri ->
-        if (uri != null) Offline.copyOut(d, uri) { Offline.note = it }
+        if (uri != null) Offline.copyOut(d, uri) { Offline.say(it) }
     }
     DlColumn(tv, d.title) {
         if (d.done) item { Button("Play", Modifier.fillMaxWidth(), primary = true) { Offline.play(d) } }
@@ -329,14 +344,14 @@ private fun DownloadOne(p: DownloadPage.One, tv: Boolean) {
         if (d.sub.isNotEmpty()) item { ListLine("Subtitles", app.stremiolite.Languages.name(d.sub), tv) {} }
         if (d.done && !tv) item {
             ListLine("Save to phone", "a copy you can open in other apps ›", tv) {
-                runCatching { saver.launch(File(d.file).name) }.onFailure { Offline.note = "This phone can't save files here" }
+                runCatching { saver.launch(File(d.file).name) }.onFailure { Offline.say("This phone can't save files here") }
             }
         }
         if (d.status == Downloads.FAILED) item {
             Button("Try again", Modifier.fillMaxWidth()) {
                 val w = Watch.from(d.watch)
                 Offline.remove(d.key)
-                Offline.startMany(listOf(w)) { Offline.note = it }
+                Offline.startMany(listOf(w)) { Offline.say(it) }
                 Pages.back()
             }
         }
@@ -344,7 +359,7 @@ private fun DownloadOne(p: DownloadPage.One, tv: Boolean) {
             val what = if (d.done) "Delete" else "Cancel"
             Button(if (p.sure) "Yes, $what".lowercase().replaceFirstChar { it.uppercase() } else what, Modifier.fillMaxWidth(), primary = p.sure) {
                 if (!p.sure) { p.sure = true; return@Button }
-                Offline.remove(d.key); Offline.note = if (d.done) "Deleted ${d.title}" else "Cancelled ${d.title}"; Pages.back()
+                Offline.remove(d.key); Offline.say(if (d.done) "Deleted ${d.title}" else "Cancelled ${d.title}"); Pages.back()
             }
         }
         if (d.done) item { Text("Saved in this app's own folder, so other apps don't see it. Save to phone puts a copy where you choose.", fontFamily = Body, fontSize = 12.sp, color = Ink.dim) }
@@ -373,7 +388,7 @@ private fun DownloadChoose(p: DownloadPage.Choose, tv: Boolean) {
                 val best = c.best
                 item {
                     if (best != null) Button("Download the best fit: " + best.quality.trim() + (if (best.size.isNotEmpty()) " · " + best.size else ""), Modifier.fillMaxWidth(), primary = true) {
-                        Offline.note = Offline.start(w, best); Pages.back()
+                        Offline.say(Offline.start(w, best)); Pages.back()
                     } else Text("No good copy checked out: choose one below.", fontFamily = Body, fontSize = 14.sp, color = Ink.text)
                 }
                 if (checking.isNotEmpty()) item { Text(checking, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
@@ -384,7 +399,7 @@ private fun DownloadChoose(p: DownloadPage.Choose, tv: Boolean) {
                             checking = "Checking that copy…"
                             ModernPlatform.async({ app.stremiolite.StreamCheck.broken(st.url) }) { b ->
                                 if (b.getOrDefault(false)) checking = "That copy has no playable video. Pick another."
-                                else { checking = ""; Offline.note = Offline.start(w, st); Pages.back() }
+                                else { checking = ""; Offline.say(Offline.start(w, st)); Pages.back() }
                             }
                         }
                     }
@@ -402,9 +417,9 @@ private fun DownloadEpisodes(p: DownloadPage.Episodes, tv: Boolean) {
     DlColumn(tv, "Download episodes", p.f.name + " · quality: " + Downloads.capLabel(Offline.cap)) {
         item {
             Button("Download ${p.ticked.size} ticked", Modifier.fillMaxWidth(), primary = p.ticked.isNotEmpty()) {
-                if (p.ticked.isEmpty()) { Offline.note = "Tick some episodes first"; return@Button }
+                if (p.ticked.isEmpty()) { Offline.say("Tick some episodes first"); return@Button }
                 val pick = eps.filter { it.id in p.ticked }.mapNotNull { p.watchFor(it) }
-                Offline.startMany(pick) { Offline.note = it }
+                Offline.startMany(pick) { Offline.say(it) }
                 Pages.back()
             }
         }
@@ -446,6 +461,8 @@ fun DownloadButtons(w: Watch?, f: Full?) {
     @Suppress("UNUSED_VARIABLE") val v = Offline.version
     if (w == null) return
     val d = Offline.item(w.videoId)
+    val busy = d != null && !d.done && d.status != Downloads.FAILED
+    LaunchedEffect(busy) { while (busy) { ModernPlatform.async({ Offline.refresh() }) { }; kotlinx.coroutines.delay(2_000) } }
     val label = when {
         d == null || d.status == Downloads.FAILED -> "Download" + if (w.label.isNotEmpty()) " " + w.label else ""
         d.done -> "Downloaded ✓ · play offline"
@@ -476,12 +493,38 @@ object TitleWatch {
 }
 
 
-/** The Basket's Downloads card (phone): what's downloading and saved; nothing until there's one. */
+/** The Basket's Downloads card (phone), like the other folders: icon, what's downloading and saved, posters. */
 @Composable
 fun DownloadsCard(tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val v = Offline.version
-    LaunchedEffect(Unit) { ModernPlatform.async({ Offline.refresh() }) { } }
     val list = Offline.all()
+    val busy = list.any { !it.done && it.status != Downloads.FAILED }
+    // While something is downloading, the card keeps up (and says when it's finished).
+    LaunchedEffect(busy) {
+        ModernPlatform.async({ Offline.refresh() }) { }
+        while (busy) { kotlinx.coroutines.delay(3_000); ModernPlatform.async({ Offline.refresh() }) { } }
+    }
     if (list.isEmpty()) return
-    ListLine("Downloads", Offline.summary(list) + " ›", tv) { Pages.open(DownloadPage.List) }
+    var focused by remember { mutableStateOf(false) }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().then(Modifier.clip(shape)).background(Ink.raised, shape)
+            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { Pages.open(DownloadPage.List) }.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Glyph(androidx.compose.material.icons.Icons.Outlined.Download, Ink.text, 22.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Downloads", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 20.sp else 17.sp, color = Ink.text)
+                Text(Offline.summary(list), fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
+            }
+            Text("►", fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            list.sortedByDescending { it.added }.map { Watch.from(it.watch).id }.distinct().take(if (tv) 8 else 5)
+                .forEach { id -> SmallPoster(id, if (tv) 56.dp else 48.dp) }
+        }
+    }
 }
