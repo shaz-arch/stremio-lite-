@@ -1,0 +1,269 @@
+package app.stremonino.modern
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/*
+ * The design base every screen is built from (the polish plan's Foundations, F1–F7): one type scale,
+ * one set of spaces, one focus look, one button set, one set of icon sizes, one screen top and one
+ * rule for Back. A phone and a TV use the same parts; only the numbers differ.
+ */
+
+/** True on a TV (Fire TV, Android TV). Set once in MainActivity, so any part can size itself. */
+val LocalTv = staticCompositionLocalOf { false }
+
+// ── F1: type scale ────────────────────────────────────────────────────
+
+/**
+ * Every text size in the app is one of these. TV sizes are for a 960dp-wide screen seen from the sofa.
+ * Phone sizes keep what the phone app already used.
+ */
+object T {
+    /** Badges, poster captions, tiny marks. */
+    val small: TextUnit @Composable @ReadOnlyComposable get() = if (LocalTv.current) 12.sp else 11.sp
+    /** Status lines (Mono) and small notes. */
+    val meta: TextUnit @Composable @ReadOnlyComposable get() = if (LocalTv.current) 14.sp else 12.sp
+    /** Secondary text: the detail beside a name, a note under a heading. */
+    val label: TextUnit @Composable @ReadOnlyComposable get() = if (LocalTv.current) 15.sp else 13.sp
+    /** Main text: names in lists, buttons, descriptions. */
+    val body: TextUnit @Composable @ReadOnlyComposable get() = if (LocalTv.current) 17.sp else 15.sp
+    /** Section and row headings. */
+    val title: TextUnit @Composable @ReadOnlyComposable get() = if (LocalTv.current) 20.sp else 17.sp
+    /** Larger headings inside a screen: a hero card's name, a panel's heading. */
+    val heading: TextUnit @Composable @ReadOnlyComposable get() = if (LocalTv.current) 24.sp else 20.sp
+    /** A screen's own heading. */
+    val screen: TextUnit @Composable @ReadOnlyComposable get() = if (LocalTv.current) 32.sp else 26.sp
+    /** A title page's name. */
+    val display: TextUnit @Composable @ReadOnlyComposable get() = if (LocalTv.current) 46.sp else 32.sp
+}
+
+// ── F2: spaces ────────────────────────────────────────────────────────
+
+/** Every screen's edges and gaps. A TV keeps clear of the edge, where some sets cut the picture off. */
+object Space {
+    /** Left and right edge of a screen. */
+    fun side(tv: Boolean): Dp = if (tv) 48.dp else 20.dp
+    /** Top of a screen (under the status bar on a phone). */
+    fun top(tv: Boolean): Dp = if (tv) 32.dp else 16.dp
+    /** Bottom of a screen. */
+    fun bottom(tv: Boolean): Dp = if (tv) 32.dp else 28.dp
+    /** Between the lines of a list. */
+    val line: Dp = 8.dp
+    /** Between the parts of a screen (rows of posters, sections). */
+    fun part(tv: Boolean): Dp = if (tv) 28.dp else 22.dp
+    /** Between things side by side (posters, buttons, chips). */
+    fun beside(tv: Boolean): Dp = if (tv) 16.dp else 10.dp
+    /** A whole screen's list padding. */
+    fun screen(tv: Boolean) = PaddingValues(start = side(tv), end = side(tv), top = top(tv), bottom = bottom(tv))
+}
+
+// ── F5: icon sizes ────────────────────────────────────────────────────
+
+/** The one outline set, in three sizes by role (never any other size). */
+object IconSize {
+    /** On its own: tabs, folder cards, tiles. */
+    val big: Dp @Composable @ReadOnlyComposable get() = if (LocalTv.current) 26.dp else 22.dp
+    /** Beside text: in buttons and list lines. */
+    val inline: Dp @Composable @ReadOnlyComposable get() = if (LocalTv.current) 22.dp else 18.dp
+    /** Inside a badge, sized to its small text. */
+    val tiny: Dp @Composable @ReadOnlyComposable get() = if (LocalTv.current) 14.dp else 12.dp
+}
+
+// ── F3: the focus look ────────────────────────────────────────────────
+
+/** Whether the remote is on something; [focusLook] keeps it up to date. */
+@Stable
+class Focus {
+    var on by mutableStateOf(false)
+}
+
+@Composable
+fun rememberFocus() = remember { Focus() }
+
+/**
+ * The one focus look: a cream outline on whatever the remote is on, and on a TV posters and tiles
+ * grow a little ([grow]). Goes before the part's clip and background, so the outline sits on top.
+ * [rest] is the outline when it isn't focused (the list's line, amber for a lit card, or none).
+ */
+fun Modifier.focusLook(
+    f: Focus,
+    shape: Shape,
+    rest: Color = Color.Transparent,
+    restWidth: Dp = 1.dp,
+    grow: Boolean = false,
+): Modifier = composed {
+    val tv = LocalTv.current
+    val scale by animateFloatAsState(if (grow && tv && f.on) 1.06f else 1f, tween(110), label = "focus")
+    this
+        .then(if (grow && tv) Modifier.graphicsLayer { scaleX = scale; scaleY = scale } else Modifier)
+        .border(if (f.on) 3.dp else if (rest == Color.Transparent) 0.dp else restWidth, if (f.on) Ink.text else rest, shape)
+        .onFocusChanged { f.on = it.isFocused }
+}
+
+// ── F4: buttons ───────────────────────────────────────────────────────
+
+/** Every button is one of these, all the same height. */
+enum class Kind {
+    /** The screen's one main action: filled amber. */
+    Main,
+    /** Everything else: outlined. */
+    Second,
+    /** Small print: no outline until focused (toolbars, less-used actions). */
+    Quiet,
+}
+
+/** The one button height, whatever its kind. */
+fun buttonHeight(tv: Boolean): Dp = if (tv) 52.dp else 48.dp
+
+/** A button from the set: [Kind.Main], [Kind.Second] or [Kind.Quiet], with an optional icon. */
+@Composable
+fun Button(
+    label: String,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    kind: Kind = if (primary) Kind.Main else Kind.Second,
+    click: () -> Unit,
+) {
+    val tv = LocalTv.current
+    val f = rememberFocus()
+    val shape = RoundedCornerShape(10.dp)
+    val main = kind == Kind.Main
+    val color = if (main) Ink.onAmber else Ink.text
+    Row(
+        modifier.heightIn(min = buttonHeight(tv))
+            .focusLook(f, shape, rest = if (kind == Kind.Second) Ink.line else Color.Transparent)
+            .clip(shape)
+            .background(if (main) Ink.amber else if (f.on) Ink.raised else Color.Transparent)
+            .clickable(onClick = click)
+            .padding(horizontal = if (tv) 16.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        if (icon != null) Glyph(icon, color, IconSize.inline)
+        Text(label, fontFamily = Body, fontWeight = if (main) FontWeight.SemiBold else FontWeight.Medium, fontSize = T.body,
+            color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A toolbar choice (Films / Shows, a sort, a season): a pill, filled when it's the one picked. */
+@Composable
+fun ToolChip(label: String, on: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, click: () -> Unit) {
+    val tv = LocalTv.current
+    val f = rememberFocus()
+    val shape = RoundedCornerShape(50)
+    val color = if (on) Ink.onAmber else Ink.text
+    Row(
+        Modifier.heightIn(min = if (tv) 44.dp else 40.dp)
+            .focusLook(f, shape, rest = if (on) Color.Transparent else Ink.line)
+            .clip(shape)
+            .background(if (on) Ink.amber else if (f.on) Ink.raised else Color.Transparent)
+            .clickable(onClick = click)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) Glyph(icon, color, IconSize.inline)
+        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = color, maxLines = 1)
+    }
+}
+
+// ── F6 + F7: the screen top and Back ──────────────────────────────────
+
+/**
+ * The top of every screen, always in this order: Back (phone only), the heading, a dim line under it,
+ * then a toolbar of chips that scrolls sideways if it's wide. On the right of the heading, [actions].
+ *
+ * Back: on a phone a back arrow left of the heading; on a TV nothing on screen, as the remote's Back
+ * key does it. [back] runs for both, and for the phone's own back gesture, so they always agree.
+ */
+@Composable
+fun ScreenTop(
+    title: String,
+    tv: Boolean,
+    back: (() -> Unit)? = null,
+    line: String = "",
+    actions: @Composable RowScope.() -> Unit = {},
+    toolbar: (@Composable RowScope.() -> Unit)? = null,
+) {
+    if (back != null) BackHandler(onBack = back)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (back != null && !tv) BackArrow(back)
+            Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.weight(1f))
+            actions()
+        }
+        if (line.isNotEmpty()) Text(line, fontFamily = Body, fontSize = T.label, color = Ink.dim)
+        if (toolbar != null) Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            content = toolbar,
+        )
+    }
+}
+
+/** The phone's back arrow: one size, one place (left of the heading). Never shown on a TV. */
+@Composable
+fun BackArrow(click: () -> Unit) {
+    val f = rememberFocus()
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier.size(44.dp).focusLook(f, shape).clip(shape).clickable(onClick = click),
+        contentAlignment = Alignment.Center,
+    ) { Glyph(Icons.AutoMirrored.Outlined.ArrowBack, Ink.text, IconSize.big) }
+}
+
+/**
+ * Back for screens that keep their own top: the phone's back arrow on its own line, nothing on a TV
+ * (the remote's Back key does the same [back]).
+ */
+@Composable
+fun BackLine(tv: Boolean, back: () -> Unit) {
+    BackHandler(onBack = back)
+    if (!tv) BackArrow(back)
+}

@@ -139,7 +139,7 @@ object CalendarModel {
     private fun epLabel(v: app.stremiolite.Video) = "S%02dE%02d".format(v.season, v.episode)
 }
 
-private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
+private fun pad(tv: Boolean) = Space.side(tv)
 
 /**
  * Coming soon as two Browse rows ("Films coming soon", "Shows coming soon"): a stand-in add-on, so
@@ -220,22 +220,21 @@ fun ForYouScreen(p: ForYouPage, tv: Boolean, state: androidx.compose.foundation.
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = state,
-        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Back") { Pages.back() }
-                Heading(title, tv)
-                if (!ForYouModel.hasKey()) Text("For you needs a TMDB key: add it in You › Your keys.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                ScreenTop(title, tv, back = { Pages.back() })
+                if (!ForYouModel.hasKey()) Text("For you needs a TMDB key: add it in You › Your keys.", fontFamily = Body, fontSize = T.body, color = Ink.dim)
                 else Button(if (ForYouModel.building) "Finding suggestions…" else "Refresh suggestions") { ForYouModel.refresh(force = true) }
-                if (ForYouModel.note.isNotEmpty()) Text(ForYouModel.note, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
+                if (ForYouModel.note.isNotEmpty()) Text(ForYouModel.note, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
             }
         }
-        if (r != null && groups.isEmpty()) item { Text("Nothing here yet: it fills as you watch and add favourites.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+        if (r != null && groups.isEmpty()) item { Text("Nothing here yet: it fills as you watch and add favourites.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
         groups.forEach { (name, list) ->
             if (name.isNotEmpty()) item(key = "h$name") {
-                Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
+                Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
             }
             items(Kids.visible(list.map { ForYouRows.meta(it) }), key = { name + "/" + it.id }) { m ->
                 MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) }
@@ -302,15 +301,14 @@ fun ComingSoonScreen(p: ComingSoonPage, tv: Boolean, state: androidx.compose.fou
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = state,
-        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Back") { Pages.back() }
-                Heading(if (films) "Coming soon: films" else "Coming soon: shows", tv)
+                ScreenTop(if (films) "Coming soon: films" else "Coming soon: shows", tv, back = { Pages.back() })
                 val from = if (used.isEmpty()) "none" else used.joinToString(" + ") { it.second.name }
-                Text("From: $from", fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
+                Text("From: $from", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
                 val note = when {
                     used.isEmpty() -> if (films) "None of your catalogues has an Upcoming or In Cinemas list. Tick Releases in Your rows (AIOMetadata)."
                         else "None of your catalogues has a list of new or coming series."
@@ -319,12 +317,12 @@ fun ComingSoonScreen(p: ComingSoonPage, tv: Boolean, state: androidx.compose.fou
                     list.any { it.date < 0 } -> "Looking up release dates: ${list.count { it.date >= 0 }} of ${list.size}…"
                     else -> ""
                 }
-                if (note.isNotEmpty()) Text(note, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+                if (note.isNotEmpty()) Text(note, fontFamily = Body, fontSize = T.label, color = Ink.dim)
             }
         }
         if (list != null) ComingSoon.groups(list).forEach { (name, group) ->
             item(key = "h$name") {
-                Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
+                Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
             }
             val ok = Kids.visible(group.map { it.meta }).mapTo(HashSet()) { it.id }
             items(group.filter { it.meta.id in ok }, key = { name + "/" + it.meta.id }) { e ->

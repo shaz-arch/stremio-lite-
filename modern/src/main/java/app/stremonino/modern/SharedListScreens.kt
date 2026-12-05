@@ -121,12 +121,12 @@ private fun Field(value: String, label: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun Small(t: String, color: androidx.compose.ui.graphics.Color = Ink.dim) = Text(t, fontFamily = Mono, fontSize = 12.sp, color = color)
+private fun Small(t: String, color: androidx.compose.ui.graphics.Color = Ink.dim) = Text(t, fontFamily = Mono, fontSize = T.meta, color = color)
 
 @Composable
-private fun Section(t: String) = Text(t, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 12.dp))
+private fun Section(t: String) = Text(t, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 12.dp))
 
-private fun padOf(tv: Boolean) = PaddingValues(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp)
+private fun padOf(tv: Boolean) = PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv))
 
 /** Basket › Shared lists: the lists you're in, joining one with a code, and Make a new list ›. */
 @Composable
@@ -142,10 +142,9 @@ fun SharedListsScreen(p: SharedListsPage, tv: Boolean) {
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()).imePadding(),
         state = p.list, contentPadding = padOf(tv), verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { Button("Back") { Pages.back() } }
-        item { Heading("Shared lists", tv) }
+        item { ScreenTop("Shared lists", tv, back = { Pages.back() }) }
         item { Text("Lists you share with friends or your partner: everyone adds titles and votes, and on the night the top one's ready to play.",
-            fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+            fontFamily = Body, fontSize = T.body, color = Ink.dim) }
         if (SharedModel.note.isNotEmpty()) item { Small(SharedModel.note, Ink.amber) }
         if (mine.isEmpty()) item { Small("You're not in any yet: join with a code someone sent you, or make one.") }
         items(mine, key = { it.list }) { m ->
@@ -185,9 +184,8 @@ fun MakeListScreen(p: MakeListPage, tv: Boolean) {
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()).imePadding(),
         state = p.list, contentPadding = padOf(tv), verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { Button("Shared lists") { Pages.back() } }
-        item { Heading("Make a new list", tv) }
-        item { Text("You'll get a 6-letter code to send to the people you want on it. Up to 10 people.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+        item { ScreenTop("Make a new list", tv, back = { Pages.back() }) }
+        item { Text("You'll get a 6-letter code to send to the people you want on it. Up to 10 people.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
         if (note.isNotEmpty()) item { Small(note, Ink.amber) }
         item { Field(name, "List name, e.g. Friday films") { name = it.take(40) } }
         item { Field(me, "Your name (what others on the list see)") { me = it.take(30) } }
@@ -225,9 +223,8 @@ fun SharedListScreen(p: SharedListPage, tv: Boolean, onOpen: (Meta) -> Unit) {
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = p.list, contentPadding = padOf(tv), verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { Button("Shared lists") { Pages.back() } }
+        item { ScreenTop(view?.name ?: m?.name ?: "Shared list", tv, back = { Pages.back() }) }
         if (m == null) { item { Small("You're no longer in this list.") }; return@LazyColumn }
-        item { Heading(view?.name ?: m.name, tv) }
         if (view == null) { item { Small(note.ifEmpty { "Opening…" }) }; return@LazyColumn }
         item { Small("Code ${view.code} · ${view.members.size} " + (if (view.members.size == 1) "person" else "people") + " · you're ${m.me}" + if (view.isOwner) " (you made it)" else "") }
         if (note.isNotEmpty()) item { Small(note, Ink.amber) }
@@ -241,7 +238,7 @@ fun SharedListScreen(p: SharedListPage, tv: Boolean, onOpen: (Meta) -> Unit) {
                 }
             }
         }
-        if (tv) item { Text("Join code: ${view.code}", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Ink.amber) }
+        if (tv) item { Text("Join code: ${view.code}", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.amber) }
         item { Section(if (view.toWatch.isEmpty()) "Nothing on it yet: add titles from their page (Shared list)" else "To watch, most votes first") }
         items(view.toWatch, key = { "w" + it.title }) { i ->
             SharedRow(i, tv, { open(i) }) {
@@ -267,7 +264,7 @@ fun SharedListScreen(p: SharedListPage, tv: Boolean, onOpen: (Meta) -> Unit) {
         items(view.members, key = { "p" + it.id }) { person ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(person.name + (if (person.id == view.owner) " · made it" else "") + if (person.id == view.me) " · you" else "",
-                    fontFamily = Body, fontSize = 14.sp, color = Ink.text, modifier = Modifier.weight(1f))
+                    fontFamily = Body, fontSize = T.body, color = Ink.text, modifier = Modifier.weight(1f))
                 if (view.isOwner && person.id != view.me) Button(if (p.confirm == "m" + person.id) "Yes, remove" else "Remove", primary = p.confirm == "m" + person.id) {
                     if (p.confirm != "m" + person.id) { p.confirm = "m" + person.id; return@Button }
                     p.confirm = ""; act({ SharedLists.removeMember(it, person.id) }, "${person.name} removed")
@@ -304,10 +301,10 @@ private fun SharedRow(i: SharedLists.Item, tv: Boolean, open: () -> Unit, action
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(i.name + if (i.year.isNotEmpty()) " (${i.year.take(4)})" else "", fontFamily = Body, fontWeight = FontWeight.SemiBold,
-                    fontSize = if (tv) 17.sp else 15.sp, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Small("added by ${i.byName}" + if (i.voters.isNotEmpty()) " · votes: " + i.voters.joinToString(", ") else "")
             }
-            Glyph(if (i.type == "movie") Icons.Outlined.CameraRoll else Icons.Outlined.LiveTv, Ink.dim, 18.dp)
+            Glyph(if (i.type == "movie") Icons.Outlined.CameraRoll else Icons.Outlined.LiveTv, Ink.dim, IconSize.inline)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button("Open", click = open)

@@ -38,9 +38,9 @@ fun UpNextBar(tv: Boolean) {
                 .clip(RoundedCornerShape(14.dp)).background(Ink.raised).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Up next", fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
-            Text(w.name + " · " + w.label, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 18.sp, color = Ink.text)
-            Text("Starting in ${Autoplay.left} s", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+            Text("Up next", fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
+            Text(w.name + " · " + w.label, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+            Text("Starting in ${Autoplay.left} s", fontFamily = Body, fontSize = T.body, color = Ink.dim)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button("Play now", Modifier.focusRequester(focus), primary = true) { Autoplay.go() }
                 Button("Stop") { Autoplay.stop(); Playback.note("Autoplay stopped") }

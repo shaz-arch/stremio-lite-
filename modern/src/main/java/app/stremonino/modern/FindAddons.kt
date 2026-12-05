@@ -61,13 +61,12 @@ fun FindAddonsScreen(p: FindAddonsPage, tv: Boolean) {
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = p.list,
-        contentPadding = PaddingValues(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        item { Button("Back") { Pages.back() } }
-        item { Heading("Find add-ons", tv) }
+        item { ScreenTop("Find add-ons", tv, back = { Pages.back() }) }
         if (sources.isEmpty()) {
-            item { Text("None of your add-ons offer an add-on list. Add the stremio-addons.net list to browse one.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+            item { Text("None of your add-ons offer an add-on list. Add the stremio-addons.net list to browse one.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
         } else {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -76,18 +75,18 @@ fun FindAddonsScreen(p: FindAddonsPage, tv: Boolean) {
                             focusedBorderColor = Ink.amber, unfocusedBorderColor = Ink.line, cursorColor = Ink.amber))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button("Search", primary = true) { p.shown = p.query.trim() }
-                        Button("Sort: " + AddonFinder.SORTS[p.sortBy]) { p.sortBy = (p.sortBy + 1) % AddonFinder.SORTS.size }
+                        ToolChip("Sort: " + AddonFinder.SORTS[p.sortBy]) { p.sortBy = (p.sortBy + 1) % AddonFinder.SORTS.size }
                     }
-                    Text("From: " + sources.joinToString(", ") { it.label }, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
+                    Text("From: " + sources.joinToString(", ") { it.label }, fontFamily = Mono, fontSize = T.small, color = Ink.dim)
                 }
             }
             val all = p.all
             when {
-                all == null -> item { Text("Loading the lists…", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
-                all.isEmpty() -> item { Text(if (p.failed) "Couldn't load the lists." else "The lists are empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+                all == null -> item { Text("Loading the lists…", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
+                all.isEmpty() -> item { Text(if (p.failed) "Couldn't load the lists." else "The lists are empty.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
                 else -> AddonFinder.sorted(all.filter { AddonFinder.matches(it, p.shown) }, p.sortBy).forEach { (heading, list) ->
                     heading?.let { h -> item(key = "h:$h") {
-                        Text("$h (${list.size})", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
+                        Text("$h (${list.size})", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
                     } }
                     list.forEach { e ->
                         item(key = "e:" + e.transportUrl) {
@@ -98,9 +97,9 @@ fun FindAddonsScreen(p: FindAddonsPage, tv: Boolean) {
                                 if (p.open == e.transportUrl || p.open == "qr:" + e.configureUrl) Column(
                                     Modifier.padding(start = 14.dp).widthIn(max = 600.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    if (installed(e.id)) Text("✓ Installed on your account", fontFamily = Body, fontSize = 13.sp, color = Ink.amber)
-                                    if (e.description.isNotEmpty()) Text(e.description.take(400), fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
-                                    if (e.version.isNotEmpty()) Text("Version " + e.version, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
+                                    if (installed(e.id)) Text("✓ Installed on your account", fontFamily = Body, fontSize = T.label, color = Ink.amber)
+                                    if (e.description.isNotEmpty()) Text(e.description.take(400), fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                                    if (e.version.isNotEmpty()) Text("Version " + e.version, fontFamily = Mono, fontSize = T.small, color = Ink.dim)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (e.configurable || e.configurationRequired) Button("Set it up on its page") { openLink(e.configureUrl) }
                                         if (!e.configurationRequired) Button(if (e.configurable) "Install as it is" else "Install", primary = true) {
@@ -108,7 +107,7 @@ fun FindAddonsScreen(p: FindAddonsPage, tv: Boolean) {
                                         }
                                     }
                                     if (e.configurable || e.configurationRequired) {
-                                        Text("Set it up there, copy its install link, then paste it here.", fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+                                        Text("Set it up there, copy its install link, then paste it here.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
                                         Button("Paste its install link") { p.asking = true }
                                     }
                                     if (p.open == "qr:" + e.configureUrl) LinkQr(e.configureUrl)
@@ -119,7 +118,7 @@ fun FindAddonsScreen(p: FindAddonsPage, tv: Boolean) {
                 }
             }
         }
-        if (p.note.isNotEmpty()) item { Text(p.note, fontFamily = Body, fontSize = 13.sp, color = Ink.amber) }
+        if (p.note.isNotEmpty()) item { Text(p.note, fontFamily = Body, fontSize = T.label, color = Ink.amber) }
         item { ListLine("Add the stremio-addons.net list", "›", tv) { if (tv) p.open = "qr:$SITE_LIST" else openLink(SITE_LIST) } }
         if (p.open == "qr:$SITE_LIST") item { LinkQr(SITE_LIST) }
     }

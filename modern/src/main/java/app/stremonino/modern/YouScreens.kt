@@ -40,22 +40,22 @@ import app.stremiolite.SetupFlow
 import app.stremiolite.WhatsNew
 
 private fun LazyListScope.head(text: String) = item(key = "h:$text") {
-    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 14.dp))
+    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 14.dp))
 }
 
 private fun LazyListScope.note(text: String) = item {
-    Text(text, fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
+    Text(text, fontFamily = Body, fontSize = T.label, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
 }
 
 private fun LazyListScope.line(label: String, value: String, tv: Boolean, click: () -> Unit) = item(key = "l:$label") { ListLine(label, value, tv, click) }
 
-private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
+private fun pad(tv: Boolean) = Space.side(tv)
 
 @Composable
 private fun YouList(tv: Boolean, state: androidx.compose.foundation.lazy.LazyListState, content: LazyListScope.() -> Unit) = LazyColumn(
     Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
     state = state,
-    contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+    contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
     verticalArrangement = Arrangement.spacedBy(6.dp),
     content = content,
 )
@@ -83,7 +83,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         @Suppress("UNUSED_VARIABLE") val lv = Look.mode
         item(key = "head") { Heading("You", tv) }
         item(key = "who") {
-            Text((Profiles.current()?.name ?: "You") + "  ·  " + Account.email.ifEmpty { "signed in" }, fontFamily = Body, fontSize = 15.sp, color = Ink.text)
+            Text((Profiles.current()?.name ?: "You") + "  ·  " + Account.email.ifEmpty { "signed in" }, fontFamily = Body, fontSize = T.body, color = Ink.text)
         }
         // A locked (kids) profile: settings, profiles and signing out are behind the parent PIN.
         if (Kids.locked() && !unlocked) {
@@ -184,8 +184,7 @@ object ProfilesPage : Page()
 @Composable
 fun ProfilesScreen(tv: Boolean) {
     YouList(tv, ProfilesPage.list) {
-        item { Button("Back") { Pages.back() } }
-        item { Heading("Profiles", tv) }
+        item { ScreenTop("Profiles", tv, back = { Pages.back() }) }
         item { ProfilesSection(tv) }
     }
 }
@@ -197,8 +196,7 @@ object PlayerPage : Page()
 fun PlayerScreen(tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val p = Playback.player
     YouList(tv, PlayerPage.list) {
-        item { Button("Back") { Pages.back() } }
-        item { Heading("Player", tv) }
+        item { ScreenTop("Player", tv, back = { Pages.back() }) }
         note("Subtitles are automatic: a subtitle file in your language when your add-ons have one, otherwise the video's own.")
         listOf(Playback.MPV, Playback.JUST, Playback.VLC).forEach { pkg ->
             val name = Playback.playerName(pkg)
@@ -222,8 +220,7 @@ object SleepPage : Page()
 fun SleepScreen(tv: Boolean) {
     YouList(tv, SleepPage.list) {
         @Suppress("UNUSED_VARIABLE") val sv = SleepArm.version
-        item { Button("Back") { Pages.back() } }
-        item { Heading("Sleep timer", tv) }
+        item { ScreenTop("Sleep timer", tv, back = { Pages.back() }) }
         note(if (Sleep.on) Sleep.summary() else "Off. When time's up, Stremonino comes to the front so the player pauses, and Autoplay doesn't start the next episode.")
         (Sleep.CHOICES + Sleep.END_OF_THIS).forEach { m ->
             line(if (m == Sleep.END_OF_THIS) "After this film or episode" else Sleep.label(m), "", tv) { SleepArm.set(m); Pages.back() }
@@ -238,8 +235,7 @@ object WhatsNewPage : Page()
 @Composable
 fun WhatsNewScreen(tv: Boolean) {
     YouList(tv, WhatsNewPage.list) {
-        item { Button("Back") { Pages.back() } }
-        item { Heading("What's new", tv) }
+        item { ScreenTop("What's new", tv, back = { Pages.back() }) }
         WhatsNew.NOTES.take(15).forEach { n ->
             head("Build ${n.build}")
             n.lines.forEach { note("• $it") }
@@ -269,8 +265,7 @@ fun HealthScreen(p: HealthPage, tv: Boolean) {
         }
     }
     YouList(tv, p.list) {
-        item { Button("Back") { Pages.back() } }
-        item { Heading("Is everything working?", tv) }
+        item { ScreenTop("Is everything working?", tv, back = { Pages.back() }) }
         val done = p.results.count { it.second != null }
         val failed = p.results.count { it.second?.ok == false }
         note(Health.summary(done, p.results.size, failed))
@@ -278,7 +273,7 @@ fun HealthScreen(p: HealthPage, tv: Boolean) {
             Column {
                 ListLine(name, when { r == null -> "checking…"; r.ok -> "✓ " + r.text; else -> "✗ " + r.text }, tv) {}
                 if (r != null && !r.ok && r.help.isNotEmpty())
-                    Text(r.help, fontFamily = Body, fontSize = 13.sp, color = Ink.amber, modifier = Modifier.padding(start = 14.dp, top = 2.dp))
+                    Text(r.help, fontFamily = Body, fontSize = T.label, color = Ink.amber, modifier = Modifier.padding(start = 14.dp, top = 2.dp))
             }
         }
         item { Button("Check again") { p.round++ } }
@@ -371,17 +366,16 @@ fun StreamBanner(tv: Boolean) {
     if (b.isNotEmpty()) { ListLine("⚠ $b", "Check ›", tv) { Pages.open(HealthPage()) }; return }
     val line = StreamWatch.line()
     if (!line.startsWith("working")) return
-    var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val ring = rememberFocus()
     androidx.compose.foundation.layout.Row(
-        androidx.compose.ui.Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .border(if (focused) 2.dp else 0.dp, if (focused) Ink.text else androidx.compose.ui.graphics.Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .onFocusChanged { focused = it.isFocused }
+        androidx.compose.ui.Modifier.focusLook(ring, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
             .clickable { Pages.open(HealthPage()) }.padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("●", fontSize = 10.sp, color = Ink.green)
-        Text("Streams " + line, fontFamily = Mono, fontSize = 12.sp, color = Ink.green)
+        Text("●", fontSize = T.small, color = Ink.green)
+        Text("Streams " + line, fontFamily = Mono, fontSize = T.meta, color = Ink.green)
     }
 }
 
@@ -396,8 +390,7 @@ fun TimingsScreen(tv: Boolean) {
     // Kept up to date while it's open.
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2_000); TimingsPage.version++ } }
     YouList(tv, TimingsPage.list) {
-        item { Button("Back") { Pages.back() } }
-        item { Heading("Timings", tv) }
+        item { ScreenTop("Timings", tv, back = { Pages.back() }) }
         note("How long things take on this device, and how smoothly each screen draws. Kept in memory only (cleared when the app closes), never sent anywhere.")
         head("Smoothness")
         val frames = Perf.lines()
@@ -429,8 +422,7 @@ fun DebugLogScreen(tv: Boolean) {
     }
     val lines = app.stremiolite.DebugLog.all()
     YouList(tv, DebugLogPage.list) {
-        item { Button("Back") { Pages.back() } }
-        item { Heading("Debug log", tv) }
+        item { ScreenTop("Debug log", tv, back = { Pages.back() }) }
         note("What each stream check did, newest first: which add-ons answered, how many streams, which ones opened, and when the fail-safe was used. The last 400 lines, kept on this device only.")
         if (!tv) item {
             Button("Copy the log" + if (DebugLogPage.note.isNotEmpty()) " · " + DebugLogPage.note else "") {
@@ -443,7 +435,7 @@ fun DebugLogScreen(tv: Boolean) {
         item { Button("Clear") { app.stremiolite.DebugLog.clear(); DebugLogPage.note = ""; DebugLogPage.version++ } }
         if (lines.isEmpty()) note("Nothing yet: open the Basket or a title and it fills in.")
         else lines.asReversed().forEach { l -> item {
-            Text(l, fontFamily = Mono, fontSize = if (tv) 14.sp else 11.sp, color = if (l.drop(17).startsWith("  ")) Ink.dim else Ink.text,
+            Text(l, fontFamily = Mono, fontSize = T.meta, color = if (l.drop(17).startsWith("  ")) Ink.dim else Ink.text,
                 modifier = androidx.compose.ui.Modifier.padding(vertical = 2.dp))
         } }
     }

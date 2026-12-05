@@ -127,28 +127,28 @@ fun SignInScreen(tv: Boolean, doneIn: () -> Unit) {
                 .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = if (tv) 48.dp else 32.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 34.sp, color = Ink.text)
+            Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.display, color = Ink.text)
             if (Profiles.canCancel()) {
                 // Adding a profile: its own Stremio account (a child's, a partner's…).
                 Text("Add a profile: sign in with that person's Stremio account. It gets its own add-ons, Basket and history.",
-                    fontFamily = Body, fontSize = 15.sp, color = Ink.dim)
+                    fontFamily = Body, fontSize = T.body, color = Ink.dim)
                 val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
                 // Back to a profile that's signed in (this unfinished one is dropped).
                 Profiles.signedInOthers().forEach { p -> Button("Back to ${p.name}", Modifier.fillMaxWidth()) { act?.let { Profiles.leaveNew(it, p.id) } } }
-            } else Text("Sign in with your Stremio account: the same one Classic uses.", fontFamily = Body, fontSize = 15.sp, color = Ink.dim)
+            } else Text("Sign in with your Stremio account: the same one Classic uses.", fontFamily = Body, fontSize = T.body, color = Ink.dim)
 
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised)
                     .border(1.dp, Ink.line, RoundedCornerShape(14.dp)).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("WITH A CODE", fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
-                Text("On your phone or computer, open link.stremio.com and enter:", fontFamily = Body, fontSize = 14.sp, color = Ink.text)
+                Text("WITH A CODE", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+                Text("On your phone or computer, open link.stremio.com and enter:", fontFamily = Body, fontSize = T.body, color = Ink.text)
                 Text(code.ifEmpty { "· · · ·" }, fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 40.sp, color = Ink.amber)
-                Text(codeNote, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+                Text(codeNote, fontFamily = Body, fontSize = T.label, color = Ink.dim)
             }
 
-            Text("OR WITH EMAIL AND PASSWORD", fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+            Text("OR WITH EMAIL AND PASSWORD", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
             OutlinedTextField(
                 value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), colors = fieldColors,
@@ -162,17 +162,17 @@ fun SignInScreen(tv: Boolean, doneIn: () -> Unit) {
             )
             if (!creating) {
                 Button(if (busy) "Signing in…" else "Sign in", Modifier.fillMaxWidth(), primary = true) { login() }
-                Text("NEW TO STREMIO?", fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+                Text("NEW TO STREMIO?", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
                 Button("Create a free Stremio account", Modifier.fillMaxWidth()) { creating = true; note = "" }
             } else {
                 Text("A free Stremio account keeps your add-ons, library and watched marks, and works in Stremio's own apps too. " +
-                    "Type the email and a password (6+ characters) above.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                    "Type the email and a password (6+ characters) above.", fontFamily = Body, fontSize = T.body, color = Ink.dim)
                 Button((if (agreed) "✓ " else "☐ ") + "I agree to Stremio's Terms of Service (stremio.com/tos) and Privacy Policy (stremio.com/privacy)",
                     Modifier.fillMaxWidth()) { agreed = !agreed }
                 Button(if (busy) "Creating…" else "Create the account", Modifier.fillMaxWidth(), primary = true) { create() }
                 Button("I already have one: sign in", Modifier.fillMaxWidth()) { creating = false; note = "" }
             }
-            if (note.isNotEmpty()) Text(note, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            if (note.isNotEmpty()) Text(note, fontFamily = Body, fontSize = T.label, color = Ink.dim)
         }
     }
 }

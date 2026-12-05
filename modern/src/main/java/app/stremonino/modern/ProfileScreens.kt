@@ -38,7 +38,7 @@ fun WhoScreen(tv: Boolean, done: () -> Unit) {
                 .padding(horizontal = 24.dp, vertical = if (tv) 48.dp else 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Who's watching?", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 30.sp, color = Ink.text)
+            Text("Who's watching?", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text)
             Profiles.all().forEach { p ->
                 val here = p.id == Profiles.currentId
                 Button(p.name + (if (s.isLocked(p.id)) "  ·  kids" else ""), Modifier.fillMaxWidth(), primary = here) {
@@ -66,12 +66,12 @@ fun ProfilesSection(tv: Boolean) {
     var ask by remember { mutableStateOf(Profiles.askAtStart) }
     val s = Kids.state()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Profiles", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink.text, modifier = Modifier.padding(top = 8.dp))
+        Text("Profiles", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, modifier = Modifier.padding(top = 8.dp))
         Profiles.all().forEach { p ->
             val here = p.id == Profiles.currentId
             val tag = listOfNotNull(if (here) "in use" else null, if (s.isLocked(p.id)) "locked" else null).joinToString(" · ")
             Text(p.name + (if (tag.isNotEmpty()) "  ($tag)" else "") + Profiles.email(p.id).let { if (it.isEmpty()) "" else "  ·  $it" },
-                fontFamily = Body, fontSize = 15.sp, color = Ink.text)
+                fontFamily = Body, fontSize = T.body, color = Ink.text)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!here) Button("Switch") { act?.let { Profiles.switchTo(it, p.id) } }
                 Button("Rename") { renaming = p.id; newName = p.name }
@@ -80,7 +80,7 @@ fun ProfilesSection(tv: Boolean) {
                     if (removing == p.id) { Profiles.remove(act ?: return@Button, p.id); removing = null } else removing = p.id
                 }
             }
-            if (removing == p.id) Text("Takes ${p.name} off this device. Its Stremio account and everything in it stay.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            if (removing == p.id) Text("Takes ${p.name} off this device. Its Stremio account and everything in it stay.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
             if (renaming == p.id) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(newName, { newName = it }, singleLine = true, modifier = Modifier.widthIn(max = 280.dp))
                 Button("Save", primary = true) { Profiles.rename(p.id, newName); renaming = null }
@@ -91,6 +91,6 @@ fun ProfilesSection(tv: Boolean) {
             ask = !ask; Profiles.askAtStart = ask
         }
         Text("Each profile is a Stremio account with its own add-ons, Basket and history. The kids lock and its PIN are the same as Classic's and follow the accounts to your other devices.",
-            fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
+            fontFamily = Body, fontSize = T.label, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
     }
 }

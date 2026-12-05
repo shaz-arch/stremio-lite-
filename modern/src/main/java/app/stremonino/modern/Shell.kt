@@ -172,11 +172,11 @@ private fun UpdateBar(tv: Boolean) {
     val c = androidx.compose.ui.platform.LocalContext.current
     Row(
         Modifier.fillMaxWidth().then(if (tv) Modifier else Modifier.statusBarsPadding()).background(Ink.raised)
-            .padding(horizontal = if (tv) 40.dp else 20.dp, vertical = 8.dp),
+            .padding(horizontal = Space.side(tv), vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(Updates.status.ifEmpty { "Build $n is ready" }, fontFamily = Body, fontSize = 13.sp, color = Ink.text, modifier = Modifier.weight(1f))
+        Text(Updates.status.ifEmpty { "Build $n is ready" }, fontFamily = Body, fontSize = T.label, color = Ink.text, modifier = Modifier.weight(1f))
         Button("Install", primary = true) { Updates.install(c) }
     }
 }
@@ -209,7 +209,7 @@ private fun BottomTabs(current: Tab, pick: (Tab) -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     TabIcon(t, color)
-                    Text(t.label + badge(t), fontFamily = Body, fontSize = 11.sp, color = if (badge(t).isNotEmpty() && t != current) Ink.amber else color)
+                    Text(t.label + badge(t), fontFamily = Body, fontSize = T.small, color = if (badge(t).isNotEmpty() && t != current) Ink.amber else color)
                 }
             }
         }
@@ -222,7 +222,7 @@ private fun Rail(current: Tab, pick: (Tab) -> Unit) {
         Modifier.width(200.dp).fillMaxHeight().background(Ink.bar).padding(horizontal = 16.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = Ink.text,
+        Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text,
             modifier = Modifier.padding(start = 12.dp, bottom = 20.dp))
         shownTabs().forEach { t -> RailItem(t.label + badge(t), t == current) { pick(t) } }
         // The clock (You › Look), under the menu.
@@ -233,18 +233,16 @@ private fun Rail(current: Tab, pick: (Tab) -> Unit) {
 
 @Composable
 private fun RailItem(label: String, on: Boolean, click: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
-            .background(if (on) Ink.amber else if (focused) Ink.raised else Color.Transparent)
-            .then(if (focused) Modifier.border(2.dp, Ink.text, shape) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).focusLook(ring, shape).clip(shape)
+            .background(if (on) Ink.amber else if (ring.on) Ink.raised else Color.Transparent)
             .clickable { click() }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Text(label, fontFamily = Body, fontSize = 17.sp, color = if (on) Ink.onAmber else if (focused) Ink.text else Ink.dim)
+        Text(label, fontFamily = Body, fontSize = T.title, color = if (on) Ink.onAmber else if (ring.on) Ink.text else Ink.dim)
     }
 }
 
@@ -258,7 +256,7 @@ private fun TabIcon(t: Tab, color: Color) {
             Tab.Index -> androidx.compose.material.icons.Icons.Outlined.FolderOpen
             Tab.Search -> androidx.compose.material.icons.Icons.Outlined.Search
             Tab.You -> androidx.compose.material.icons.Icons.Outlined.AccountCircle
-        }, color, 22.dp,
+        }, color, IconSize.big,
     )
 }
 

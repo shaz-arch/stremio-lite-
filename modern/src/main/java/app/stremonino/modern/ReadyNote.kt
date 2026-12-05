@@ -71,7 +71,7 @@ fun ReadyBar(tv: Boolean) {
                 .clip(RoundedCornerShape(14.dp)).background(Ink.raised).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(t, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 20.sp else 16.sp, color = Ink.text)
+            Text(t, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button("Open Ready", primary = true) {
                     ReadyNote.close(); QueueNav.folder = WFolder.READY; TabNav.request = Tab.Basket

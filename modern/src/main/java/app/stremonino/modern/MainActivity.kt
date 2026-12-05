@@ -33,7 +33,8 @@ class MainActivity : ComponentActivity() {
         Playback.launcher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> Playback.returned(r.data) }
         val tv = isTv()
         setContent {
-            StremoninoTheme {
+            // Every part sizes itself for a phone or a TV from this (Design.kt).
+            androidx.compose.runtime.CompositionLocalProvider(LocalTv provides tv) { StremoninoTheme {
                 var signedIn by remember { mutableStateOf(Account.authKey != null) }
                 // "Who's watching?" when the app starts with two or more profiles (not after a switch,
                 // and not from a locked profile, which needs the PIN to leave).
@@ -57,7 +58,7 @@ class MainActivity : ComponentActivity() {
                     }
                     PinDialog()
                 }
-            }
+            } }
         }
     }
 

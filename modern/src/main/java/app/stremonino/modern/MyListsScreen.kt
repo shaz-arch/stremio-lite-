@@ -175,22 +175,20 @@ fun MyListCard(l: MyLists.UserList, tv: Boolean, click: () -> Unit) {
     @Suppress("UNUSED_VARIABLE") val c = QueueNav.checked
     val items = MyListsModel.titles(l).map { MyListsModel.item(it) }
     val now = l.on(MyListsModel.hour)
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(12.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Ink.raised)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (now) Ink.amber else Ink.line, shape)
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (now) Ink.amber else Ink.line).clip(shape).background(Ink.raised)
             .clickable(onClick = click).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Glyph(Icons.Outlined.BookmarkBorder, if (now) Ink.amber else Ink.text, 22.dp)
+            Glyph(Icons.Outlined.BookmarkBorder, if (now) Ink.amber else Ink.text, IconSize.big)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(l.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 20.sp else 17.sp, color = if (now) Ink.amber else Ink.text)
-                Text(MyListsModel.status(l, items), fontFamily = Mono, fontSize = 13.sp, color = if (now) Ink.amber else Ink.dim)
+                Text(l.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = if (now) Ink.amber else Ink.text)
+                Text(MyListsModel.status(l, items), fontFamily = Mono, fontSize = T.label, color = if (now) Ink.amber else Ink.dim)
             }
-            Text("►", fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
+            Text("►", fontFamily = Mono, fontSize = T.label, color = Ink.dim)
         }
         if (items.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items.take(if (tv) 8 else 5).forEach { i -> SmallPoster(i.titleId, if (tv) 56.dp else 48.dp) }
@@ -222,23 +220,21 @@ fun NewListLine(tv: Boolean) {
 fun SharedListCard(m: app.stremiolite.SharedLists.Membership, tv: Boolean, click: () -> Unit) {
     @Suppress("UNUSED_VARIABLE") val sv = SharedModel.version
     val view = SharedModel.views[m.list]
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(12.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Ink.raised)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.fillMaxWidth().focusLook(ring, shape, rest = Ink.line).clip(shape).background(Ink.raised)
             .clickable(onClick = click).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Glyph(Icons.Outlined.Groups, Ink.text, 22.dp)
+            Glyph(Icons.Outlined.Groups, Ink.text, IconSize.big)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(view?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 20.sp else 17.sp, color = Ink.text)
+                Text(view?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
                 Text(view?.let { v -> (if (v.toWatch.isEmpty()) "nothing to watch" else "${v.toWatch.size} to watch") + " · ${v.members.size} " + (if (v.members.size == 1) "person" else "people") } ?: "shared · opening…",
-                    fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
+                    fontFamily = Mono, fontSize = T.label, color = Ink.dim)
             }
-            Text("►", fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
+            Text("►", fontFamily = Mono, fontSize = T.label, color = Ink.dim)
         }
         val posters = view?.toWatch.orEmpty()
         if (posters.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -280,34 +276,31 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
     LazyColumn(
         state = MyListsModel.list(id),
         modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-        contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = pad, end = pad, top = Space.top(tv), bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "head") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button("Basket", icon = Icons.AutoMirrored.Outlined.ArrowBack) { MyListsModel.open = null; QueueNav.note = "" }
-                Heading(l.name, tv)
+                ScreenTop(l.name, tv, back = { MyListsModel.open = null; QueueNav.note = "" },
+                    actions = { Button(if (editing) "Done" else "Edit list", primary = editing, kind = if (editing) Kind.Main else Kind.Quiet) { editing = !editing; name = l.name; confirmDelete = false } },
+                    toolbar = if (items.isEmpty()) null else ({
+                        ToolChip("Both", on = kind == null) { MyListsModel.kinds[id] = null }
+                        ToolChip("Films · ${items.count { it.type == "movie" }}", on = kind == "movie", icon = Icons.Outlined.CameraRoll) { MyListsModel.kinds[id] = "movie" }
+                        ToolChip("Shows · ${items.count { it.type != "movie" }}", on = kind == "series", icon = Icons.Outlined.LiveTv) { MyListsModel.kinds[id] = "series" }
+                        ToolChip("Sort: ${sort.label}") { MyListsModel.sorts[id] = sort.next() }
+                    }))
                 if (l.timed) Text("At the top of the Basket " + l.hours + if (l.on(MyListsModel.hour)) " (now)" else "",
-                    fontFamily = Mono, fontSize = 12.sp, color = if (l.on(MyListsModel.hour)) Ink.amber else Ink.dim)
-                if (items.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button("Both", primary = kind == null) { MyListsModel.kinds[id] = null }
-                    Button("Films · ${items.count { it.type == "movie" }}", primary = kind == "movie", icon = Icons.Outlined.CameraRoll) { MyListsModel.kinds[id] = "movie" }
-                    Button("Shows · ${items.count { it.type != "movie" }}", primary = kind == "series", icon = Icons.Outlined.LiveTv) { MyListsModel.kinds[id] = "series" }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (items.isNotEmpty()) Button("Sort: ${sort.label}") { MyListsModel.sorts[id] = sort.next() }
-                    Button(if (editing) "Done" else "Edit list", primary = editing) { editing = !editing; name = l.name; confirmDelete = false }
-                }
+                    fontFamily = Mono, fontSize = T.meta, color = if (l.on(MyListsModel.hour)) Ink.amber else Ink.dim)
                 if (editing) ListSettings(l, name, { name = it }, confirmDelete, { confirmDelete = it })
-                if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
-                if (items.isEmpty()) Text("Empty. Add titles from their page: My lists › ${l.name}.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+                if (items.isEmpty()) Text("Empty. Add titles from their page: My lists › ${l.name}.", fontFamily = Body, fontSize = T.body, color = Ink.dim)
             }
         }
         groups.forEach { (heading, list) ->
             if (heading.isNotEmpty()) item(key = "g$heading") {
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
-                    Text(heading, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim)
+                    Text(heading, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim)
                 }
             }
             items(list, key = { heading + "/" + it.id }) { i ->
@@ -326,7 +319,7 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
                     MyListsModel.empty(l); confirmEmpty = false; QueueNav.note = "Emptied"
                 }
                 if (confirmEmpty) Text("Takes all ${items.size} off ${l.name}, on every device. The list stays, and the titles stay wherever else they are.",
-                    fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+                    fontFamily = Body, fontSize = T.meta, color = Ink.dim)
             }
         }
     }
@@ -343,32 +336,32 @@ private fun ListSettings(l: MyLists.UserList, name: String, setName: (String) ->
         if (name.isNotBlank() && name.trim() != l.name) Button("Save the name", primary = true) {
             MyListsModel.change(MyLists.UserList(l.id, name.trim(), l.from, l.to)); QueueNav.note = "Renamed"
         }
-        Text("Hours", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.text)
+        Text("Hours", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
         Text(
             if (l.timed) "From ${MyLists.clock(l.from)} to ${MyLists.clock(l.to)} it goes to the top of the Basket." else "No hours: it stays in its place in the Basket.",
-            fontFamily = Body, fontSize = 13.sp, color = Ink.dim,
+            fontFamily = Body, fontSize = T.label, color = Ink.dim,
         )
         if (!l.timed) Button("Give it hours") { MyListsModel.change(MyLists.UserList(l.id, l.name, 6, 11)) }
         else {
             fun set(from: Int, to: Int) = MyListsModel.change(MyLists.UserList(l.id, l.name, (from + 24) % 24, ((to + 24) % 24).let { if (it == (from + 24) % 24) (it + 1) % 24 else it }))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("From " + MyLists.clock(l.from), fontFamily = Mono, fontSize = 13.sp, color = Ink.text, modifier = Modifier.weight(1f))
+                Text("From " + MyLists.clock(l.from), fontFamily = Mono, fontSize = T.label, color = Ink.text, modifier = Modifier.weight(1f))
                 Button("−") { set(l.from - 1, l.to) }
                 Button("+") { set(l.from + 1, l.to) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("To " + MyLists.clock(l.to), fontFamily = Mono, fontSize = 13.sp, color = Ink.text, modifier = Modifier.weight(1f))
+                Text("To " + MyLists.clock(l.to), fontFamily = Mono, fontSize = T.label, color = Ink.text, modifier = Modifier.weight(1f))
                 Button("−") { set(l.from, l.to - 1) }
                 Button("+") { set(l.from, l.to + 1) }
             }
             Button("No hours") { MyListsModel.change(MyLists.UserList(l.id, l.name)) }
         }
-        Text("Its place in the Basket, and hiding it: You › Arrange your rows › Basket lists.", fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+        Text("Its place in the Basket, and hiding it: You › Arrange your rows › Basket lists.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
         Button(if (confirmDelete) "Yes, delete ${l.name}" else "Delete this list", primary = confirmDelete) {
             if (!confirmDelete) { setConfirm(true); return@Button }
             MyListsModel.delete(l); MyListsModel.open = null; QueueNav.note = ""
         }
-        if (confirmDelete) Text("Deletes the list on every device. Its titles stay wherever else they are.", fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+        if (confirmDelete) Text("Deletes the list on every device. Its titles stay wherever else they are.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
     }
 }
 

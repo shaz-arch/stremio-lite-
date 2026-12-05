@@ -98,21 +98,20 @@ sealed class ArrangePage : Page() {
     }
 }
 
-private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
+private fun pad(tv: Boolean) = Space.side(tv)
 
 @Composable
 private fun ArrangeColumn(tv: Boolean, title: String, sub: String = "", body: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Back") { Pages.back() }
-                Heading(title, tv)
-                if (sub.isNotEmpty()) Text(sub, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
-                if (ArrangeModel.note.isNotEmpty()) Text(ArrangeModel.note, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
+                ScreenTop(title, tv, back = { Pages.back() })
+                if (sub.isNotEmpty()) Text(sub, fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                if (ArrangeModel.note.isNotEmpty()) Text(ArrangeModel.note, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
             }
         }
         body()
@@ -124,8 +123,8 @@ private fun ArrangeColumn(tv: Boolean, title: String, sub: String = "", body: an
 private fun MoveLine(label: String, detail: String, tv: Boolean, up: () -> Unit, down: () -> Unit, open: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Column(Modifier.weight(1f)) {
-            Text(label, fontFamily = Body, fontSize = if (tv) 16.sp else 15.sp, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (detail.isNotEmpty()) Text(detail, fontFamily = Body, fontSize = 12.sp, color = Ink.dim, maxLines = 1)
+            Text(label, fontFamily = Body, fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotEmpty()) Text(detail, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1)
         }
         Button("↑", click = up)
         Button("↓", click = down)
@@ -232,7 +231,7 @@ private fun FolderArrange(path: String, tv: Boolean) {
                     else Pages.open(ArrangePage.RowOptions(item.removePrefix("r:"), path))
                 })
         }
-        if (items.isEmpty()) item { Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+        if (items.isEmpty()) item { Text("Empty.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
         // Rows hidden from here: at the bottom, to show again.
         hiddenSection(tv, hiddenIn(front) { f -> if (front) f == null else f == path }, front)
         if (front) item {
@@ -342,7 +341,7 @@ private fun HiddenRows(tv: Boolean) {
                 ArrangeModel.change("Shown again") { Shared.setHidden(ArrangeModel.keyOf(e), false) }
             }
         }
-        if (all.isEmpty()) item { Text("None.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+        if (all.isEmpty()) item { Text("None.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
     }
 }
 
@@ -365,7 +364,7 @@ private fun ArrangeTop(tv: Boolean) {
         val every = Shared.hiddenRows()
         item { ListLine("Hide Browse rows", "${dd.hideBrowse.size + every.size} hidden ›", tv) { Pages.open(ArrangePage.HideIn(true)) } }
         item { ListLine("Hide Index rows", "${dd.hideIndex.size + every.size} hidden ›", tv) { Pages.open(ArrangePage.HideIn(false)) } }
-        item { Text("Hidden rows also show at the bottom of Browse or of their folder, to show again.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
+        item { Text("Hidden rows also show at the bottom of Browse or of their folder, to show again.", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
     }
 }
 
@@ -402,7 +401,7 @@ private fun hideIn(key: String, browse: Boolean) {
 private fun androidx.compose.foundation.lazy.LazyListScope.hiddenSection(tv: Boolean, list: List<Folders.Entry>, browse: Boolean) {
     if (list.isEmpty()) return
     val everywhere = Shared.hiddenRows()
-    item(key = "hidden-head") { Text("Hidden (${list.size})", fontFamily = Display, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 12.dp)) }
+    item(key = "hidden-head") { Text("Hidden (${list.size})", fontFamily = Display, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 12.dp)) }
     items(list, key = { "hidden:" + ArrangeModel.keyOf(it) }) { e ->
         val k = ArrangeModel.keyOf(e)
         ListLine(e.name, ArrangeModel.typeOf(e) + (if (k in everywhere) " · hidden everywhere" else "") + " · show", tv) { showIn(k, browse) }
@@ -433,14 +432,14 @@ private fun HideIn(browse: Boolean, tv: Boolean) {
                     if (hidden) showIn(ArrangeModel.keyOf(e), true) else hideIn(ArrangeModel.keyOf(e), true)
                 }
             }
-            if (rows.isEmpty()) item { Text("No rows on Browse.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+            if (rows.isEmpty()) item { Text("No rows on Browse.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
         } else {
             fun walk(n: Layout.Node, out: MutableList<Pair<String, List<Folders.Entry>>>) {
                 n.folders.forEach { f -> if (f.rows.isNotEmpty()) out += f.path to f.rows; walk(f, out) }
             }
             val groups = ArrayList<Pair<String, List<Folders.Entry>>>().also { walk(Layout.tree(all, d, withHidden = true, withHiddenRows = true), it) }
             groups.forEach { (path, rows) ->
-                item(key = "h:$path") { Text(path.replace(" > ", " › "), fontFamily = Display, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 10.dp)) }
+                item(key = "h:$path") { Text(path.replace(" > ", " › "), fontFamily = Display, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 10.dp)) }
                 items(rows, key = { "i:$path/" + ArrangeModel.keyOf(it) }) { e ->
                     val (what, hidden) = line(e)
                     ListLine((if (hidden) "    " else "✓ ") + e.name, ArrangeModel.typeOf(e) + " · " + what, tv) {
@@ -457,7 +456,7 @@ private fun HideIn(browse: Boolean, tv: Boolean) {
 private fun ResetButton(label: String, sure: String, about: String, go: () -> Unit) {
     var asked by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 12.dp)) {
-        if (asked) Text(about, fontFamily = Body, fontSize = 13.sp, color = Ink.amber)
+        if (asked) Text(about, fontFamily = Body, fontSize = T.label, color = Ink.amber)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(if (asked) sure else label, primary = asked) { if (asked) { asked = false; go() } else asked = true }
             if (asked) Button("Cancel") { asked = false }
@@ -519,7 +518,7 @@ private fun CombosList(tv: Boolean) {
                 Pages.open(ArrangePage.ComboEdit(c.id))
             }
         }
-        if (list.isEmpty()) item { Text("None yet.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+        if (list.isEmpty()) item { Text("None yet.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
     }
 }
 
@@ -540,7 +539,7 @@ private fun ComboEdit(p: ArrangePage.ComboEdit, tv: Boolean) {
     }
     ArrangeColumn(tv, if (p.id == null) "Make a combined row" else "Change combined row",
         "Pick two or more rows: they're mixed in turn (one from each, then the next). Free: it doesn't count towards your 200.") {
-        if (problem.isNotEmpty()) item { Text(problem, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
+        if (problem.isNotEmpty()) item { Text(problem, fontFamily = Mono, fontSize = T.meta, color = Ink.amber) }
         item { ListLine("Name", p.name.ifEmpty { "choose one" } + " ›", tv) { naming = true } }
         item { ListLine((if (p.browse) "✓ " else "    ") + "On Browse", "", tv) { p.browse = !p.browse } }
         item { ListLine((if (p.index) "✓ " else "    ") + "In the Index", "in ${Layout.COMBINED} (move it from there)", tv) { p.index = !p.index } }
@@ -569,7 +568,7 @@ private fun ComboEdit(p: ArrangePage.ComboEdit, tv: Boolean) {
         }
         // The rows to pick from, by where they are now (Browse first).
         all.groupBy { it.folder ?: "" }.toList().sortedBy { if (it.first.isEmpty()) 0 else 1 }.forEach { (folder, rows) ->
-            item { Text(if (folder.isEmpty()) "Browse" else folder.replace(" > ", " › "), fontFamily = Display, fontSize = 15.sp, color = Ink.dim) }
+            item { Text(if (folder.isEmpty()) "Browse" else folder.replace(" > ", " › "), fontFamily = Display, fontSize = T.body, color = Ink.dim) }
             rows.forEach { e ->
                 val k = ArrangeModel.keyOf(e)
                 item(key = "c:" + k) {
@@ -601,7 +600,7 @@ private fun ListsArrange(tv: Boolean) {
                 down = { MyListsModel.shift(e.key, 1); ArrangeModel.note = "Moved down" },
                 open = { Pages.open(ArrangePage.ListOptions(e.key)) })
         }
-        if (all.isEmpty()) item { Text("No lists yet: Basket › New list.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+        if (all.isEmpty()) item { Text("No lists yet: Basket › New list.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
     }
 }
 
@@ -643,7 +642,7 @@ private fun ListOptions(p: ArrangePage.ListOptions, tv: Boolean) {
         if (p.confirm) item {
             Text(if (shared == null) "Deletes it on every device. Its titles stay wherever else they are."
                 else if (owner) "Deletes the list for everyone on it." else "Takes you off the list; everyone else keeps it.",
-                fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+                fontFamily = Body, fontSize = T.meta, color = Ink.dim)
         }
     }
     if (naming) NameDialog("Rename list", e.name) { n ->

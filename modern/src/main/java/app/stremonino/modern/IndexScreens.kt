@@ -74,7 +74,7 @@ object Pages {
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
 }
 
-private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
+private fun pad(tv: Boolean) = Space.side(tv)
 
 // ── Index: your folders, as Classic's Index ─────────────────────────────
 
@@ -87,13 +87,13 @@ fun IndexScreen(tv: Boolean) {
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = indexScroll,
-        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { Heading("Index", tv) }
         when {
-            tree == null -> item { Text(HomeModel.status.ifEmpty { "Loading your folders…" }, fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
-            tree.folders.isEmpty() -> item { Text("No folders: every row is on Browse.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
+            tree == null -> item { Text(HomeModel.status.ifEmpty { "Loading your folders…" }, fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+            tree.folders.isEmpty() -> item { Text("No folders: every row is on Browse.", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
             else -> items(tree.folders, key = { it.path }) { n -> FolderLine(n, tv) { Pages.open(Page.Folder(n)) } }
         }
 
@@ -102,22 +102,20 @@ fun IndexScreen(tv: Boolean) {
 
 @Composable
 private fun FolderLine(n: Layout.Node, tv: Boolean, click: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(12.dp)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (tv) 60.dp else 54.dp).clip(shape)
-            .background(if (focused) Ink.raised else Color.Transparent)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.fillMaxWidth().heightIn(min = if (tv) 60.dp else 54.dp).focusLook(ring, shape, rest = Ink.line).clip(shape)
+            .background(if (ring.on) Ink.raised else Color.Transparent)
             .clickable(onClick = click)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Glyph(Icons.Outlined.Folder, Ink.amber, 22.dp)
-        Text(n.name, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = if (tv) 18.sp else 16.sp, color = Ink.text,
+        Glyph(Icons.Outlined.Folder, Ink.amber, IconSize.big)
+        Text(n.name, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = Ink.text,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text("${n.count}", fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
+        Text("${n.count}", fontFamily = Mono, fontSize = T.label, color = Ink.dim)
     }
 }
 
@@ -129,13 +127,12 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = p.list,
-        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Back") { Pages.back() }
-                Heading(Layout.parts(n.path).joinToString(" · "), tv)
+                ScreenTop(Layout.parts(n.path).joinToString(" · "), tv, back = { Pages.back() })
             }
         }
         items(n.folders, key = { "f:" + it.path }) { f -> FolderLine(f, tv) { Pages.open(Page.Folder(f)) } }
@@ -148,21 +145,19 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
 /** One line of a list: a name, a dim detail on the right; the remote's highlight when focused. */
 @Composable
 fun ListLine(label: String, detail: String, tv: Boolean, click: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (tv) 50.dp else 46.dp).clip(shape)
-            .background(if (focused) Ink.raised else Color.Transparent)
-            .border(if (focused) 3.dp else 0.dp, if (focused) Ink.text else Color.Transparent, shape)
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.fillMaxWidth().heightIn(min = if (tv) 50.dp else 46.dp).focusLook(ring, shape).clip(shape)
+            .background(if (ring.on) Ink.raised else Color.Transparent)
             .clickable(onClick = click)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(label, fontFamily = Body, fontSize = if (tv) 16.sp else 15.sp, color = Ink.text,
+        Text(label, fontFamily = Body, fontSize = T.body, color = Ink.text,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (detail.isNotEmpty()) Text(detail, fontFamily = Body, fontSize = 12.sp, color = Ink.dim, maxLines = 1)
+        if (detail.isNotEmpty()) Text(detail, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1)
     }
 }
 
@@ -251,12 +246,10 @@ fun genreLine(m: Meta): String {
 /** A title as a line: small poster, name (with its queue mark), and the detail line. */
 @Composable
 fun MetaLine(m: Meta, mark: String, tv: Boolean, extra: String = "", click: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(if (focused) Ink.raised else Color.Transparent)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.fillMaxWidth().focusLook(ring, shape, rest = Ink.line).clip(shape).background(if (ring.on) Ink.raised else Color.Transparent)
             .clickable(onClick = click).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -267,19 +260,19 @@ fun MetaLine(m: Meta, mark: String, tv: Boolean, extra: String = "", click: () -
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Glyphs.forMark(mark)?.let { Glyph(it, Ink.amber, 16.dp) }
-                Text(m.name, fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = if (tv) 17.sp else 15.sp, color = Ink.text,
+                Glyphs.forMark(mark)?.let { Glyph(it, Ink.amber, IconSize.inline) }
+                Text(m.name, fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.body, color = Ink.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(detailLine(m), fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.dim, maxLines = 1)
+            Text(detailLine(m), fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
             genreLine(m).takeIf { it.isNotEmpty() }?.let {
-                Text(it, fontFamily = Body, fontSize = if (tv) 13.sp else 12.sp, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(it, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // A line of its own when the list adds one (Coming soon: the date and where it's shown).
-            if (extra.isNotEmpty()) Text(extra, fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.amber, maxLines = 1,
+            if (extra.isNotEmpty()) Text(extra, fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         }
-        Text("►", fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
+        Text("►", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
     }
 }
 
@@ -298,16 +291,15 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = list,
-        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Back") { Pages.back() }
-                Heading(p.title, tv)
-                Text(p.addon.name.substringBefore('|').trim() + " · " + MetaParse.typeLabel(p.catalog.type) +
-                    (if (hideWatched) " · watched hidden" else ""), fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
-                Button("Sort: " + if (sort == app.stremiolite.MetaSort.Mode.RELEVANCE) "the row's order" else sort.label) { p.sort = app.stremiolite.MetaSort.next(sort) }
+                ScreenTop(p.title, tv, back = { Pages.back() },
+                    line = p.addon.name.substringBefore('|').trim() + " · " + MetaParse.typeLabel(p.catalog.type) +
+                        (if (hideWatched) " · watched hidden" else ""),
+                    toolbar = { ToolChip("Sort: " + if (sort == app.stremiolite.MetaSort.Mode.RELEVANCE) "the row's order" else sort.label) { p.sort = app.stremiolite.MetaSort.next(sort) } })
             }
         }
         items(sorted, key = { it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
@@ -319,7 +311,7 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
                 state.ended -> "── end of list: ${shown.size} titles ──"
                 else -> ""
             }
-            if (note.isNotEmpty()) Text(note, fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
+            if (note.isNotEmpty()) Text(note, fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
         }
     }
 }
@@ -343,16 +335,15 @@ fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
         columns = GridCells.Adaptive(if (tv) 150.dp else 110.dp),
         state = grid,
         modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 10.dp),
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
+        horizontalArrangement = Arrangement.spacedBy(Space.beside(tv)),
         verticalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 14.dp),
     ) {
         item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Back") { Pages.back() }
-                Heading(p.title, tv)
+                ScreenTop(p.title, tv, back = { Pages.back() })
                 Text(p.addon.name.substringBefore('|').trim() + " · " + MetaParse.typeLabel(p.catalog.type) +
-                    (if (hideWatched) " · watched hidden" else ""), fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+                    (if (hideWatched) " · watched hidden" else ""), fontFamily = Body, fontSize = T.label, color = Ink.dim)
             }
         }
         items(shown, key = { it.id }) { m -> Poster(m, tv, mark = marks[m.id] ?: "") { onOpen(m) } }
@@ -363,7 +354,7 @@ fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
                 state.ended && state.items.isEmpty() -> "Nothing in this row right now."
                 else -> ""
             }
-            if (note.isNotEmpty()) Text(note, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            if (note.isNotEmpty()) Text(note, fontFamily = Body, fontSize = T.label, color = Ink.dim)
         }
     }
 }
@@ -373,16 +364,15 @@ fun AboutRowScreen(p: Page.AboutRow, tv: Boolean) {
     val r = app.stremiolite.RowSource.about(p.addon.name, p.catalog)
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { Button("Back") { Pages.back() } }
-        item { Heading("About: " + p.catalog.name, tv) }
+        item { ScreenTop("About: " + p.catalog.name, tv, back = { Pages.back() }) }
         listOf("From" to r.addon, "Row ID" to r.id, "Source" to r.source, "Type" to r.type).forEach { (k, v) ->
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(k, fontFamily = Body, fontSize = 14.sp, color = Ink.dim, modifier = Modifier.width(110.dp))
-                    Text(v, fontFamily = Body, fontSize = 14.sp, color = Ink.text)
+                    Text(k, fontFamily = Body, fontSize = T.body, color = Ink.dim, modifier = Modifier.width(110.dp))
+                    Text(v, fontFamily = Body, fontSize = T.body, color = Ink.text)
                 }
             }
         }

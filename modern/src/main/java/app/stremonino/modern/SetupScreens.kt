@@ -105,30 +105,29 @@ sealed class SetupPage : Page() {
 
 // ── Building blocks ─────────────────────────────────────────────────────
 
-private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
+private fun pad(tv: Boolean) = Space.side(tv)
 
 @Composable
 private fun Form(tv: Boolean, title: String, sub: String = "", body: LazyListScope.() -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-        contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // Read here, inside the list: a changed setting redraws its lines (read outside, the list kept the old text).
         @Suppress("UNUSED_VARIABLE") val v = Setup.version
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Back") { Pages.back() }
-                Heading(title, tv)
-                if (sub.isNotEmpty()) Text(sub, fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                ScreenTop(title, tv, back = { Pages.back() })
+                if (sub.isNotEmpty()) Text(sub, fontFamily = Body, fontSize = T.body, color = Ink.dim)
             }
         }
         body()
     }
 }
 
-private fun LazyListScope.section(text: String) = item { Text(text, fontFamily = Display, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.fillMaxWidth()) }
-private fun LazyListScope.note(text: String) = item { Text(text, fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
+private fun LazyListScope.section(text: String) = item { Text(text, fontFamily = Display, fontSize = T.body, color = Ink.dim, modifier = Modifier.fillMaxWidth()) }
+private fun LazyListScope.note(text: String) = item { Text(text, fontFamily = Body, fontSize = T.label, color = Ink.dim) }
 private fun LazyListScope.line(label: String, detail: String, tv: Boolean, click: () -> Unit) = item { ListLine(label, detail, tv, click) }
 
 /** Asks for text: a key (hidden while typed), a password, or a link. */
@@ -144,7 +143,7 @@ fun AskText(title: String, message: String, initial: String = "", secret: Boolea
         title = { Text(title, color = Ink.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (message.isNotEmpty()) Text(message, color = Ink.dim, fontSize = 14.sp)
+                if (message.isNotEmpty()) Text(message, color = Ink.dim, fontSize = T.body)
                 // Get key: the page in the browser on a phone; on a TV (or if no browser opens) a QR code to scan.
                 if (link.isNotEmpty()) {
                     if (!tv) Button("Get key ›") {
@@ -270,7 +269,7 @@ private fun Keys(tv: Boolean) {
     val tmdb = Shared.text("tmdbKey"); val mdb = Shared.text("mdblistKey"); val gem = Shared.text("geminiKey")
     val keys = Setup.debrid()
     Form(tv, "Your keys", "Each key is checked as soon as you enter it. Debrid keys stay on this device; TMDB, MDBList and Gemini go to your other devices.") {
-        if (result.isNotEmpty()) item { Text(result, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
+        if (result.isNotEmpty()) item { Text(result, fontFamily = Mono, fontSize = T.meta, color = Ink.amber) }
         section("TMDB")
         line("TMDB key", if (tmdb.isBlank()) "add ›" else "…" + tmdb.takeLast(4) + " ›", tv) {
             asking = KeyAsk("TMDB key", RowSetup.TMDB_KEY_PAGE, "Free account at themoviedb.org, then Settings › API › API Key.", tmdb) { v ->
@@ -336,7 +335,7 @@ private fun Streams(tv: Boolean) {
     var ask by remember { mutableStateOf<String?>(null) }   // "update" or "create"
     var msg by remember { mutableStateOf("") }
     Form(tv, "Your streams (AIOStreams)", "Makes an AIOStreams install with the stick-tuned settings, on ElfHosted's free server, with your debrid services, and adds it to your Stremio account.") {
-        if (msg.isNotEmpty()) item { Text(msg, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
+        if (msg.isNotEmpty()) item { Text(msg, fontFamily = Mono, fontSize = T.meta, color = Ink.amber) }
         section("Your debrid services")
         note(if (keys.isEmpty()) "None yet: add one in Your keys first." else StreamSetup.names(keys).joinToString(", then "))
         line("Your keys", "›", tv) { Pages.open(SetupPage.Keys) }
@@ -423,7 +422,7 @@ private fun Rows(tv: Boolean) {
     Form(tv, "Your rows (AIOMetadata)", "Pick streaming services and categories from the full catalogue.") {
         // What the free server counts: switched-on rows, on Browse and in the Index together.
         SetupFlow.inUseLine(Setup.addons())?.let { line(it, "copies and combined rows don't count", tv) {} }
-        if (loading.isNotEmpty()) item { Text(loading, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
+        if (loading.isNotEmpty()) item { Text(loading, fontFamily = Mono, fontSize = T.meta, color = Ink.amber) }
         val a = list.firstOrNull { it.stickRows } ?: list.firstOrNull()
         val inst = a?.let { AioRows.install(it) }
         if (inst != null) line("Categories and streaming services", "›", tv) {
@@ -460,7 +459,7 @@ private fun CategoryRows(p: SetupPage.CategoryRows, tv: Boolean) {
     val rows = RowSetup.rowsIn(picks, p.category)
     Form(tv, p.category, "Tick the rows you want. Your choices stay when you save the categories again.") {
         val (sel, over) = selectedLine(picks, p.edit)
-        item { Text(sel, fontFamily = Mono, fontSize = 13.sp, color = if (over) Ink.amber else Ink.text) }
+        item { Text(sel, fontFamily = Mono, fontSize = T.label, color = if (over) Ink.amber else Ink.text) }
         val on = p.category in picks.categories
         line((if (on) "✓ " else "    ") + "The whole category", "${rows.count { it.on }} of ${rows.size} on", tv) {
             RowSetup.setCategory(picks, p.category, !on); PickCounts.version++
@@ -489,8 +488,8 @@ private fun Checklist(p: SetupPage.Checklist, tv: Boolean) {
         @Suppress("UNUSED_VARIABLE") val v = ver + PickCounts.version
         // The running count against the free server's limit, as you tick.
         val (sel, over) = selectedLine(picks, edit)
-        item { Text(sel, fontFamily = Mono, fontSize = 13.sp, color = if (over) Ink.amber else Ink.text) }
-        if (msg.isNotEmpty()) item { Text(msg, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
+        item { Text(sel, fontFamily = Mono, fontSize = T.label, color = if (over) Ink.amber else Ink.text) }
+        if (msg.isNotEmpty()) item { Text(msg, fontFamily = Mono, fontSize = T.meta, color = Ink.amber) }
         if (edit == null) line("Region", picks.region.label + " ›", tv) {
             picks.region = if (picks.region == RowSetup.Region.UK) RowSetup.Region.US else RowSetup.Region.UK
             picks.services.clear(); picks.services += RowSetup.defaultServices(picks.region); bump()
@@ -576,7 +575,7 @@ private fun Collections(tv: Boolean) {
         }
     }
     Form(tv, "TMDB Collections", "Collections rows list film series (Harry Potter, Alien…). Opening one needs the TMDB Collections add-on on your account. It's added for details only: no extra rows.") {
-        if (msg.isNotEmpty()) item { Text(msg, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
+        if (msg.isNotEmpty()) item { Text(msg, fontFamily = Mono, fontSize = T.meta, color = Ink.amber) }
         note("On your account: " + if (on) "yes ✓" else "no")
         if (!on) line("Add it now (standard settings)", "›", tv) { install(RowSetup.collectionsAddon) }
         line("Use my own install link", "paste ›", tv) { ask = true }
@@ -612,14 +611,14 @@ private fun Check(tv: Boolean) {
         }
     }
     Form(tv, "Is everything working?") {
-        results.forEach { l -> item { Text(l, fontFamily = Mono, fontSize = 13.sp, color = if (l.startsWith("✗")) Ink.amber else Ink.text) } }
+        results.forEach { l -> item { Text(l, fontFamily = Mono, fontSize = T.label, color = if (l.startsWith("✗")) Ink.amber else Ink.text) } }
     }
 }
 
 @Composable
 private fun Progress(p: SetupPage.Progress, tv: Boolean) {
     Form(tv, p.title) {
-        p.lines.forEach { l -> item { Text(l, fontFamily = Body, fontSize = 15.sp, color = Ink.text) } }
+        p.lines.forEach { l -> item { Text(l, fontFamily = Body, fontSize = T.body, color = Ink.text) } }
         p.next?.let { n -> item { Button("Try again", Modifier.fillMaxWidth(), primary = true) { n() } } }
     }
 }
@@ -745,7 +744,7 @@ private fun Transfer(tv: Boolean) {
     }
 
     Form(tv, "Export or import your setup", "Your rows (which are on, their names, order and combinations), how Browse and the Index are arranged, and your own lists, as one file. Keys and passwords are never in it.") {
-        if (TransferState.note.isNotEmpty()) item { Text(TransferState.note, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
+        if (TransferState.note.isNotEmpty()) item { Text(TransferState.note, fontFamily = Mono, fontSize = T.meta, color = Ink.amber) }
         section("Export")
         if (!tv) line("Save as a file", "stremonino-setup.json ›", tv) { if (!TransferState.busy) startExport(false) }
         line("Copy it", "to paste into a message or a note ›", tv) { if (!TransferState.busy) startExport(true) }

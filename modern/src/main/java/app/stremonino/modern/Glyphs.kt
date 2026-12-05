@@ -40,8 +40,8 @@ object Glyphs {
         else app.stremiolite.Queue.word(mark).substringAfter(' ').let { if (it == "♡") "favourite" else it }
 }
 
-/** An icon from the set, always the same size and in the text's colour. */
+/** An icon from the set, in one of its three sizes ([IconSize]) and in the text's colour. */
 @Composable
-fun Glyph(icon: ImageVector, color: Color, size: Dp = 18.dp) {
+fun Glyph(icon: ImageVector, color: Color, size: Dp = IconSize.inline) {
     Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(size))
 }

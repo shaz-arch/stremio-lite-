@@ -272,15 +272,14 @@ private fun DlColumn(tv: Boolean, title: String, sub: String = "", body: LazyLis
     @Suppress("UNUSED_VARIABLE") val v = Offline.version
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-        contentPadding = PaddingValues(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Back") { Pages.back() }
-                Heading(title, tv)
-                if (sub.isNotEmpty()) Text(sub, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
-                if (Offline.note.isNotEmpty()) Text(Offline.note, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
+                ScreenTop(title, tv, back = { Pages.back() })
+                if (sub.isNotEmpty()) Text(sub, fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                if (Offline.note.isNotEmpty()) Text(Offline.note, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
             }
         }
         body()
@@ -288,7 +287,7 @@ private fun DlColumn(tv: Boolean, title: String, sub: String = "", body: LazyLis
 }
 
 private fun LazyListScope.heading(text: String) = item {
-    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 8.dp))
+    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 8.dp))
 }
 
 /** Keeps asking the download service while a page is showing. */
@@ -302,7 +301,7 @@ private fun DownloadsList(tv: Boolean) {
     Ticking()
     val list = Offline.all().sortedByDescending { it.added }
     DlColumn(tv, "Downloads", "Saved on this phone, for watching without internet.") {
-        if (list.isEmpty()) item { Text("Nothing yet: open a film or episode and tap Download.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim) }
+        if (list.isEmpty()) item { Text("Nothing yet: open a film or episode and tap Download.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
         val busy = list.filter { !it.done && it.status != Downloads.FAILED }
         val failed = list.filter { it.status == Downloads.FAILED }
         val done = list.filter { it.done }
@@ -311,7 +310,7 @@ private fun DownloadsList(tv: Boolean) {
         if (done.isNotEmpty()) {
             heading("Saved")
             done.forEach { d -> item(key = "d" + d.key) { DownloadLine(d, tv) } }
-            item { Text("Space used: " + LocalFiles.size(done.sumOf { File(it.file).length() }), fontFamily = Mono, fontSize = 12.sp, color = Ink.dim) }
+            item { Text("Space used: " + LocalFiles.size(done.sumOf { File(it.file).length() }), fontFamily = Mono, fontSize = T.meta, color = Ink.dim) }
         }
         item { ListLine("Download settings", "quality, Wi-Fi, delete once watched ›", tv) { Pages.open(DownloadPage.Settings) } }
     }
@@ -362,7 +361,7 @@ private fun DownloadOne(p: DownloadPage.One, tv: Boolean) {
                 Offline.remove(d.key); Offline.say(if (d.done) "Deleted ${d.title}" else "Cancelled ${d.title}"); Pages.back()
             }
         }
-        if (d.done) item { Text("Saved in this app's own folder, so other apps don't see it. Save to phone puts a copy where you choose.", fontFamily = Body, fontSize = 12.sp, color = Ink.dim) }
+        if (d.done) item { Text("Saved in this app's own folder, so other apps don't see it. Save to phone puts a copy where you choose.", fontFamily = Body, fontSize = T.meta, color = Ink.dim) }
     }
     @Suppress("UNUSED_VARIABLE") val unused = ctx
 }
@@ -382,16 +381,16 @@ private fun DownloadChoose(p: DownloadPage.Choose, tv: Boolean) {
     DlColumn(tv, "Download: ${w.title}", "Download quality: ${Downloads.capLabel(Offline.cap)} (change it in Download settings).") {
         val c = p.choice
         when {
-            c == null && !p.failed -> item { Text("Asking your add-ons…", fontFamily = Mono, fontSize = 13.sp, color = Ink.dim) }
-            c == null || c.found.isEmpty() -> item { Text("No stream here can be downloaded.", fontFamily = Body, fontSize = 14.sp, color = Ink.text) }
+            c == null && !p.failed -> item { Text("Asking your add-ons…", fontFamily = Mono, fontSize = T.label, color = Ink.dim) }
+            c == null || c.found.isEmpty() -> item { Text("No stream here can be downloaded.", fontFamily = Body, fontSize = T.body, color = Ink.text) }
             else -> {
                 val best = c.best
                 item {
                     if (best != null) Button("Download the best fit: " + best.quality.trim() + (if (best.size.isNotEmpty()) " · " + best.size else ""), Modifier.fillMaxWidth(), primary = true) {
                         Offline.say(Offline.start(w, best)); Pages.back()
-                    } else Text("No good copy checked out: choose one below.", fontFamily = Body, fontSize = 14.sp, color = Ink.text)
+                    } else Text("No good copy checked out: choose one below.", fontFamily = Body, fontSize = T.body, color = Ink.text)
                 }
-                if (checking.isNotEmpty()) item { Text(checking, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber) }
+                if (checking.isNotEmpty()) item { Text(checking, fontFamily = Mono, fontSize = T.meta, color = Ink.amber) }
                 heading("Or choose a copy (best height, smallest first)")
                 c.found.forEach { st ->
                     item {
@@ -448,7 +447,7 @@ private fun DownloadEpisodes(p: DownloadPage.Episodes, tv: Boolean) {
 private fun DownloadSettings(tv: Boolean) {
     DlColumn(tv, "Download settings") {
         item { ListLine("Download quality", Downloads.capLabel(Offline.cap) + " ›", tv) { Offline.cap = Downloads.nextCap(Offline.cap) } }
-        item { Text("Downloads take the smallest good file at this height or below.", fontFamily = Body, fontSize = 12.sp, color = Ink.dim) }
+        item { Text("Downloads take the smallest good file at this height or below.", fontFamily = Body, fontSize = T.meta, color = Ink.dim) }
         item { ListLine("Download over", (if (Offline.mobileData) "Wi-Fi or mobile data" else "Wi-Fi only") + " ›", tv) { Offline.mobileData = !Offline.mobileData } }
         item { ListLine("Delete once watched", (if (Offline.deleteWatched) "On" else "Off") + " ›", tv) { Offline.deleteWatched = !Offline.deleteWatched } }
         item { ListLine("Your downloads", "›", tv) { Pages.open(DownloadPage.List) } }
@@ -505,22 +504,20 @@ fun DownloadsCard(tv: Boolean) {
         while (busy) { kotlinx.coroutines.delay(3_000); ModernPlatform.async({ Offline.refresh() }) { } }
     }
     if (list.isEmpty()) return
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
     Column(
-        Modifier.fillMaxWidth().then(Modifier.clip(shape)).background(Ink.raised, shape)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.fillMaxWidth().then(Modifier.focusLook(ring, shape, rest = Ink.line).clip(shape)).background(Ink.raised, shape)
             .clickable { Pages.open(DownloadPage.List) }.padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Glyph(androidx.compose.material.icons.Icons.Outlined.Download, Ink.text, 22.dp)
+            Glyph(androidx.compose.material.icons.Icons.Outlined.Download, Ink.text, IconSize.big)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Downloads", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 20.sp else 17.sp, color = Ink.text)
-                Text(Offline.summary(list), fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
+                Text("Downloads", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                Text(Offline.summary(list), fontFamily = Mono, fontSize = T.label, color = Ink.dim)
             }
-            Text("►", fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
+            Text("►", fontFamily = Mono, fontSize = T.label, color = Ink.dim)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             list.sortedByDescending { it.added }.map { Watch.from(it.watch).id }.distinct().take(if (tv) 8 else 5)

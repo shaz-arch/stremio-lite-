@@ -34,15 +34,14 @@ fun ShareScreen(p: SharePage, tv: Boolean) {
         ListLine(label, if (tv) "QR ›" else "share ›", tv) { if (tv) p.qr = if (p.qr == url) "" else url else send(text) }
         if (p.qr == url) LinkQr(url)
     }
-    @Composable fun head(t: String) = Text(t, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 12.dp))
+    @Composable fun head(t: String) = Text(t, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 12.dp))
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = p.list,
-        contentPadding = PaddingValues(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        item { Button("Back") { Pages.back() } }
-        item { Heading("Share Stremonino", tv) }
+        item { ScreenTop("Share Stremonino", tv, back = { Pages.back() }) }
         if (!tv) item { Button("Share all the links", primary = true) { send(AppLinks.message()) } }
         item { head("Modern: posters (phones, Fire TV 4K, Android TV)") }
         item { link("Modern", AppLinks.MODERN, "Stremonino Modern for Android: ${AppLinks.MODERN}\nOn a Fire TV, in the Downloader app type the code ${AppLinks.MODERN_CODE}")() }
@@ -57,6 +56,6 @@ fun ShareScreen(p: SharePage, tv: Boolean) {
         item { ListLine("Run it with", "java -jar stremonino-linux.jar", tv) {} }
         item { head("All builds") }
         item { link("Releases page", AppLinks.PAGE, "Stremonino releases: ${AppLinks.PAGE}")() }
-        item { Text("Everyone signs in with their own Stremio account (or makes a free one in the app).", fontFamily = Body, fontSize = 13.sp, color = Ink.dim) }
+        item { Text("Everyone signs in with their own Stremio account (or makes a free one in the app).", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
     }
 }

@@ -141,18 +141,16 @@ fun SearchGroupScreen(p: Page.SearchGroup, tv: Boolean, onOpen: (Meta) -> Unit) 
     val sort = p.sort
     val marks = MyQueue.lists().marks
     @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
-    val pad = if (tv) 40.dp else 20.dp
+    val pad = Space.side(tv)
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = p.list,
-        contentPadding = PaddingValues(horizontal = pad, vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = pad, vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Back") { Pages.back() }
-                Heading(p.name + ": " + p.query, tv)
-                Button("Sort: ${sort.label}") { p.sort = MetaSort.next(sort) }
+                ScreenTop(p.name + ": " + p.query, tv, back = { Pages.back() }, toolbar = { ToolChip("Sort: ${sort.label}") { p.sort = MetaSort.next(sort) } })
             }
         }
         items(MetaSort.apply(Kids.visible(p.items), sort) { it }, key = { it.type + it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
@@ -167,7 +165,7 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
     val focus = remember { FocusRequester() }
     val marks = MyQueue.lists().marks
     @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
-    val pad = if (tv) 40.dp else 20.dp
+    val pad = Space.side(tv)
     val hasAi = Shared.text("geminiKey").isNotBlank()
     LaunchedEffect(SearchModel.resets) {
         if (SearchModel.query.isEmpty()) { runCatching { Page.Search.list.scrollToItem(0) }; runCatching { focus.requestFocus() } }
@@ -175,13 +173,12 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = Page.Search.list,
-        contentPadding = PaddingValues(horizontal = pad, vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = pad, vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!asTab) Button("Back") { Pages.back() }
-                Heading("Search", tv)
+                ScreenTop("Search", tv, back = if (asTab) null else ({ Pages.back() }))
                 OutlinedTextField(
                     value = text, onValueChange = { text = it }, singleLine = true,
                     label = { Text(if (hasAi) "Film or show (or describe one, then Ask AI)" else "Film or show name") },
@@ -202,7 +199,7 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
         val q = SearchModel.query
         if (q.isEmpty()) {
             if (SearchModel.recent.isNotEmpty()) {
-                item { Text("Recent searches", fontFamily = Display, fontSize = 15.sp, color = Ink.dim) }
+                item { Text("Recent searches", fontFamily = Display, fontSize = T.body, color = Ink.dim) }
                 items(SearchModel.recent, key = { "r:$it" }) { r -> ListLine(r, "›", tv) { text = r; SearchModel.search(r) } }
                 item { Button("Clear recent searches") { SearchModel.clearRecent() } }
             }
@@ -219,13 +216,13 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
                 SearchModel.found.isEmpty() -> "Nothing found for \"$q\"."
                 else -> "Results for \"$q\""
             }
-            Text(line, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
+            Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
         }
         // Your Index folders and rows whose names match ("nature" → Documentaries › Nature): instant, no add-ons asked.
         if (!SearchModel.ai) {
             val places = IndexSearch.find(q)
             if (places.isNotEmpty()) {
-                item(key = "h:places") { Text("Folders & rows", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
+                item(key = "h:places") { Text("Folders & rows", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
                 items(places, key = { "place:" + it.key }) { pl -> ListLine(pl.name, pl.where + " ›", tv, pl.open) }
             }
         }
@@ -238,7 +235,7 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
         val allowed = Kids.visible(SearchModel.found.map { it.second }).mapTo(HashSet()) { it.id }
         val g = SearchRank.group(SearchModel.found.filter { it.second.id in allowed }, q, { it.second }) { it.second.id in SearchModel.collections }
         if (g.best.isNotEmpty()) {
-            item(key = "h:best") { Text("Best matches", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
+            item(key = "h:best") { Text("Best matches", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
             items(g.best, key = { "best:" + it.second.type + it.second.id }) { (_, m) -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
         }
         listOf("Collections" to g.collections, "Films" to g.films, "Shows" to g.shows, "Other" to g.other).forEach { (name, list) ->
@@ -247,7 +244,7 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
             }
         }
         if (SearchModel.errors.isNotEmpty()) item {
-            Text(SearchModel.errors.joinToString("\n"), fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
+            Text(SearchModel.errors.joinToString("\n"), fontFamily = Mono, fontSize = T.small, color = Ink.dim)
         }
     }
 }

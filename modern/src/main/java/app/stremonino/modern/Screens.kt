@@ -60,21 +60,21 @@ import coil.compose.AsyncImage
 @Composable
 fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     LaunchedEffect(Unit) { HomeModel.loadOnce() }
-    val pad = if (tv) 40.dp else 20.dp
+    val pad = Space.side(tv)
     val version = Library.version
     val going = remember(version) { Library.continuing().take(20) }
     val marks = remember(version) { MyQueue.lists().marks }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = HomeModel.scroll,
-        contentPadding = PaddingValues(top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(if (tv) 28.dp else 22.dp),
+        contentPadding = PaddingValues(top = Space.top(tv), bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.part(tv)),
     ) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Heading("Browse", tv)
                 StreamBanner(tv)
-                if (HomeModel.status.isNotEmpty()) Text(HomeModel.status, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+                if (HomeModel.status.isNotEmpty()) Text(HomeModel.status, fontFamily = Body, fontSize = T.label, color = Ink.dim)
             }
         }
         items(HomeModel.rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
@@ -107,10 +107,10 @@ private fun NextUp(i: LibraryItems.Info, tv: Boolean, pad: Dp, onOpen: (Meta) ->
             if (poster.isNotEmpty()) AsyncImage(model = poster, contentDescription = i.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (i.upNext) "NEXT UP" else "CONTINUE", fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
-            Text(i.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 26.sp else 19.sp, color = Ink.text,
+            Text(if (i.upNext) "NEXT UP" else "CONTINUE", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+            Text(i.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(continueLine(i), fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            Text(continueLine(i), fontFamily = Body, fontSize = T.label, color = Ink.dim)
             Spacer(Modifier.height(4.dp))
             Button(if (i.upNext) "► Next episode" else "► Carry on", Modifier.fillMaxWidth(), primary = true) { onOpen(metaOf(i)) }
         }
@@ -120,9 +120,9 @@ private fun NextUp(i: LibraryItems.Info, tv: Boolean, pad: Dp, onOpen: (Meta) ->
 @Composable
 private fun ContinueRow(list: List<LibraryItems.Info>, tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Continue", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 17.sp, color = Ink.text,
+        Text("Continue", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
             modifier = Modifier.padding(horizontal = pad))
-        LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 10.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(Space.beside(tv))) {
             items(list, key = { it.id }) { i ->
                 val frac = if (i.duration > 0 && i.offset > 1) (i.offset.toFloat() / i.duration).coerceIn(0f, 1f) else 0f
                 Poster(metaOf(i), tv, caption = continueLine(i), progress = frac) { onOpen(metaOf(i)) }
@@ -137,10 +137,10 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.padding(horizontal = pad).clickable { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) },
             verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(row.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 17.sp, color = Ink.text,
+            Text(row.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Text(row.tag, fontFamily = Body, fontSize = 12.sp, color = Ink.dim, maxLines = 1)
-            Text("All ›", fontFamily = Body, fontSize = 12.sp, color = Ink.amber, maxLines = 1)
+            Text(row.tag, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1)
+            Text("All ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber, maxLines = 1)
         }
         @Suppress("UNUSED_VARIABLE") val kv = Kids.version
         val metas = row.items?.let { Kids.visible(it) }
@@ -150,12 +150,12 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
                 metas == null -> "Loading…"
                 else -> "Nothing in this row right now."
             }
-            Text(note, fontFamily = Body, fontSize = 12.sp, color = Ink.dim, modifier = Modifier.padding(horizontal = pad))
+            Text(note, fontFamily = Body, fontSize = T.meta, color = Ink.dim, modifier = Modifier.padding(horizontal = pad))
         } else {
             LazyRow(
                 state = row.scroll,
                 contentPadding = PaddingValues(horizontal = pad),
-                horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.beside(tv)),
             ) {
                 items(metas, key = { it.id }) { m -> Poster(m, tv, mark = marks[m.id] ?: "") { onOpen(m) } }
             }
@@ -163,22 +163,20 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
     }
 }
 
-/** A poster tile; on a TV the highlighted one gets a cream outline. */
+/** A poster tile; the highlighted one gets the focus look (and grows a little on a TV). */
 @Composable
 fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mark: String = "", click: () -> Unit) {
     val w = if (tv) 150.dp else 110.dp
     val shape = RoundedCornerShape(if (tv) 10.dp else 8.dp)
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     Column(Modifier.width(w), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
-            Modifier.size(w, w * 1.5f).clip(shape).background(Ink.raised)
-                .then(if (focused) Modifier.border(3.dp, Ink.text, shape) else Modifier)
-                .onFocusChanged { focused = it.isFocused }
+            Modifier.size(w, w * 1.5f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised)
                 .clickable(onClick = click),
             contentAlignment = Alignment.BottomStart,
         ) {
             // The name shows until (or instead of) the picture.
-            Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Ink.dim,
+            Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.meta, color = Ink.dim,
                 maxLines = 3, modifier = Modifier.padding(8.dp))
             PosterImage(m.id, m.type, m.poster, Modifier.fillMaxSize(), m.background)
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
@@ -188,13 +186,13 @@ fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mar
                     .padding(horizontal = 5.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Glyphs.forMark(mark)?.let { Glyph(it, Ink.text, 12.dp) }
-                Text(Glyphs.word(mark), fontFamily = Mono, fontSize = 10.sp, color = Ink.text)
+                Glyphs.forMark(mark)?.let { Glyph(it, Ink.text, IconSize.tiny) }
+                Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.small, color = Ink.text)
             }
         }
-        Text(m.name, fontFamily = Body, fontSize = if (tv) 13.sp else 12.sp, color = if (focused) Ink.text else Ink.dim,
+        Text(m.name, fontFamily = Body, fontSize = T.meta, color = if (ring.on) Ink.text else Ink.dim,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (caption.isNotEmpty()) Text(caption, fontFamily = Mono, fontSize = 10.sp, color = Ink.amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (caption.isNotEmpty()) Text(caption, fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -204,45 +202,24 @@ fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mar
 fun Later(tv: Boolean, title: String, text: String) {
     Column(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding())
-            .padding(horizontal = if (tv) 40.dp else 20.dp, vertical = if (tv) 36.dp else 16.dp)
+            .padding(horizontal = Space.side(tv), vertical = Space.top(tv))
             .focusable(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Heading(title, tv)
-        Text(text, fontFamily = Body, fontSize = if (tv) 17.sp else 15.sp, color = Ink.dim)
+        Text(text, fontFamily = Body, fontSize = T.body, color = Ink.dim)
     }
 }
 
 @Composable
 fun Heading(text: String, tv: Boolean) =
-    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 34.sp else 26.sp, color = Ink.text)
+    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text)
 
 @Composable
 private fun Info(label: String, value: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, fontFamily = Body, fontSize = 14.sp, color = Ink.dim, modifier = Modifier.width(90.dp))
-        Text(value, fontFamily = Body, fontSize = 14.sp, color = Ink.text)
+        Text(label, fontFamily = Body, fontSize = T.body, color = Ink.dim, modifier = Modifier.width(90.dp))
+        Text(value, fontFamily = Body, fontSize = T.body, color = Ink.text)
     }
 }
 
-/** An outlined button that shows the remote's highlight, with an optional icon from the one set. */
-@Composable
-fun Button(label: String, modifier: Modifier = Modifier, primary: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, click: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
-    val color = if (primary) Ink.onAmber else Ink.text
-    Row(
-        modifier.heightIn(min = if (primary) 56.dp else 46.dp).clip(shape)
-            .background(if (primary) Ink.amber else if (focused) Ink.raised else Color.Transparent)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else Ink.line, shape)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = click)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-    ) {
-        if (icon != null) Glyph(icon, color, if (primary) 22.dp else 18.dp)
-        Text(label, fontFamily = Body, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium, fontSize = if (primary) 17.sp else 15.sp,
-            color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}

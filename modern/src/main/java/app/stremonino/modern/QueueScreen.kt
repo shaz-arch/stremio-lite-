@@ -648,7 +648,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     // What changed since last time goes to Alerts (moves, checks, dates).
     val open = QueueNav.folder
     BackHandler(enabled = open != null) { QueueNav.folder = null; QueueNav.note = "" }
-    val pad = if (tv) 40.dp else 20.dp
+    val pad = Space.side(tv)
     // Your own lists: those in their hours go to the top; the rest sit with Calendar and Favourites.
     @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
     val myLists = MyListsModel.ordered()
@@ -664,7 +664,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             LazyColumn(
                 Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
                 state = QueueNav.overview,
-                contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(start = pad, end = pad, top = Space.top(tv), bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "head") { Heading("Basket", tv) }
@@ -683,7 +683,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 item(key = "apart") {
                     Column(Modifier.padding(top = 14.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
-                        Text("Also yours", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim)
+                        Text("Also yours", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim)
                     }
                 }
                 items(shownFolders.drop(split), key = { it.name }) { f ->
@@ -695,7 +695,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 item(key = "lists") {
                     Column(Modifier.padding(top = 14.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
-                        Text("Lists", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim)
+                        Text("Lists", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim)
                     }
                 }
                 items(myLists.filter { e -> nowLists.none { it.key == e.key } }, key = { "list-" + it.key }) { e ->
@@ -714,7 +714,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
 
 @Composable
 private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(12.dp)
     // Lit only for what you haven't looked at yet: opening the folder turns it off.
     @Suppress("UNUSED_VARIABLE") val sv = AlertsModel.seenAt + ReadySeen.version
@@ -722,20 +722,18 @@ private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: 
     val lit = (f == WFolder.READY && items.any { ReadySeen.isNew(it.titleId) }) ||
         (f == WFolder.CONTINUE && items.any { it.line.contains(NOT_PLAYING) && ContinueSeen.isNew(it.titleId) })
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(if (lit) Color(0xFF2A1F0C) else Ink.raised)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (lit) Ink.amber else Ink.line, shape)
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (lit) Ink.amber else Ink.line).clip(shape).background(if (lit) Color(0xFF2A1F0C) else Ink.raised)
             .clickable(onClick = click).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Glyph(f.icon, if (lit) Ink.amber else Ink.text, 22.dp)
+            Glyph(f.icon, if (lit) Ink.amber else Ink.text, IconSize.big)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(f.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 20.sp else 17.sp, color = if (lit) Ink.amber else Ink.text)
+                Text(f.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = if (lit) Ink.amber else Ink.text)
                 val st = BasketModel.lines[f] ?: status(f, items)
-                if (st.isNotEmpty()) Text(st, fontFamily = Mono, fontSize = 13.sp, color = if (lit) Ink.amber else Ink.dim)
+                if (st.isNotEmpty()) Text(st, fontFamily = Mono, fontSize = T.label, color = if (lit) Ink.amber else Ink.dim)
             }
-            Text("►", fontFamily = Mono, fontSize = 13.sp, color = Ink.dim)
+            Text("►", fontFamily = Mono, fontSize = T.label, color = Ink.dim)
         }
         if (items.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -809,40 +807,39 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
     LazyColumn(
         state = QueueNav.list(f),
         modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-        contentPadding = PaddingValues(start = pad, end = pad, top = if (tv) 36.dp else 16.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = pad, end = pad, top = Space.top(tv), bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "head") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button("Basket", icon = Icons.AutoMirrored.Outlined.ArrowBack) { QueueNav.folder = null; QueueNav.note = "" }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Heading(f.title, tv)
-                    Spacer(Modifier.weight(1f))
-                    if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
-                }
-                if (f == WFolder.CONTINUE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val k = QueueNav.continueKind
-                    Button("Both", primary = k == null) { QueueNav.pickKind(null) }
-                    Button("Films · ${items.count { it.type == "movie" }}", primary = k == "movie", icon = Icons.Outlined.CameraRoll) { QueueNav.pickKind("movie") }
-                    Button("Shows · ${items.count { it.type != "movie" }}", primary = k == "series", icon = Icons.Outlined.LiveTv) { QueueNav.pickKind("series") }
-                }
-                if (f == WFolder.CHECKOUT) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
-                    Button(if (WatchlistSync.running) "Checking…" else "Check watchlist") { WatchlistSync.check(force = true) }
-                } else if (f != WFolder.CALENDAR && f != WFolder.ALERTS) Button("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
+                val sorts = f != WFolder.CALENDAR && f != WFolder.ALERTS
+                ScreenTop(f.title, tv, back = { QueueNav.folder = null; QueueNav.note = "" },
+                    actions = {
+                        if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now", kind = Kind.Quiet) { MyQueue.checkNow() }
+                        if (f == WFolder.CHECKOUT) Button(if (WatchlistSync.running) "Checking…" else "Check watchlist", kind = Kind.Quiet) { WatchlistSync.check(force = true) }
+                    },
+                    toolbar = if (f != WFolder.CONTINUE && !sorts) null else ({
+                        if (f == WFolder.CONTINUE) {
+                            val k = QueueNav.continueKind
+                            ToolChip("Both", on = k == null) { QueueNav.pickKind(null) }
+                            ToolChip("Films · ${items.count { it.type == "movie" }}", on = k == "movie", icon = Icons.Outlined.CameraRoll) { QueueNav.pickKind("movie") }
+                            ToolChip("Shows · ${items.count { it.type != "movie" }}", on = k == "series", icon = Icons.Outlined.LiveTv) { QueueNav.pickKind("series") }
+                        }
+                        if (sorts) ToolChip("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
+                    }))
                 if (f == WFolder.WAITING) {
                     val ready = MyQueue.lists().folders[Queue.Folder.READY].orEmpty().size
                     ListLine("Moved to Ready", (if (ready == 0) "none yet" else "$ready") + " ›", tv) { QueueNav.folder = WFolder.READY }
-                    if (WaitingModel.showsLoading) Text("Checking the shows you follow…", fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
+                    if (WaitingModel.showsLoading) Text("Checking the shows you follow…", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
                 }
-                if (f == WFolder.WAITING && MyQueue.checkNote.isNotEmpty()) Text(MyQueue.checkNote, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
-                if (f == WFolder.CHECKOUT) WatchlistSync.line().takeIf { it.isNotEmpty() }?.let { Text(it, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim) }
-                if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = 11.sp, color = Ink.amber)
+                if (f == WFolder.WAITING && MyQueue.checkNote.isNotEmpty()) Text(MyQueue.checkNote, fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+                if (f == WFolder.CHECKOUT) WatchlistSync.line().takeIf { it.isNotEmpty() }?.let { Text(it, fontFamily = Mono, fontSize = T.small, color = Ink.dim) }
+                if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = T.small, color = Ink.amber)
                 when {
-                    f.later.isNotEmpty() -> Text(f.later, fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
-                    f == WFolder.CALENDAR -> Text(CalendarModel.status(), fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
-                    f == WFolder.WAITING -> if (waitGroups!!.count == 0) Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
-                    items.isEmpty() -> Text("Empty.", fontFamily = Body, fontSize = 14.sp, color = Ink.dim)
+                    f.later.isNotEmpty() -> Text(f.later, fontFamily = Body, fontSize = T.body, color = Ink.dim)
+                    f == WFolder.CALENDAR -> Text(CalendarModel.status(), fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+                    f == WFolder.WAITING -> if (waitGroups!!.count == 0) Text("Empty.", fontFamily = Body, fontSize = T.body, color = Ink.dim)
+                    items.isEmpty() -> Text("Empty.", fontFamily = Body, fontSize = T.body, color = Ink.dim)
                 }
                 if (f == WFolder.WATCHED) {
                     // Classic's "Search my history" and "Your stats", at the top of Watched.
@@ -858,8 +855,8 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     if (stats) {
                         val st = remember(Library.version) { WatchStats.compute(AccountLibrary.infos().filter { it.type != "other" }) }
                         st.lines.forEach { (k, v) -> StatLine(k, v) }
-                        if (st.shows.isNotEmpty()) { Text("Most-watched shows", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.text); st.shows.forEach { StatLine(it.name, it.detail) } }
-                        if (st.films.isNotEmpty()) { Text("Films watched again", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.text); st.films.forEach { StatLine(it.name, it.detail) } }
+                        if (st.shows.isNotEmpty()) { Text("Most-watched shows", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text); st.shows.forEach { StatLine(it.name, it.detail) } }
+                        if (st.films.isNotEmpty()) { Text("Films watched again", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text); st.films.forEach { StatLine(it.name, it.detail) } }
                     }
                 }
             }
@@ -868,7 +865,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             if (heading.isNotEmpty()) item(key = "g$heading") {
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
-                    Text(heading, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim)
+                    Text(heading, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim)
                 }
             }
             items(list, key = { heading + "/" + it.id }) { i ->
@@ -907,7 +904,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                     if (!confirmShows) { confirmShows = true; return@Button }
                     WaitingModel.stopShows(waitGroups); confirmShows = false; QueueNav.note = "Stopped following all shows"
                 }
-                if (confirmShows) Text("Stops all $n shows, on every device. Follow one again from its page.", fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+                if (confirmShows) Text("Stops all $n shows, on every device. Follow one again from its page.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
             }
         }
         if (clear != null && clearCount > 0) item(key = "clear") {
@@ -941,7 +938,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                         WFolder.ALERTS -> "Clears all ${items.size} alerts, on every device."
                         WFolder.WAITING -> "Stops waiting for all $clearCount films, on every device."
                         else -> "Takes all ${items.size} out, on every device. Whatever you chose for them (Next watch, Waiting) stays."
-                    }, fontFamily = Body, fontSize = 12.sp, color = Ink.dim,
+                    }, fontFamily = Body, fontSize = T.meta, color = Ink.dim,
                 )
             }
         }
@@ -963,12 +960,10 @@ internal fun byKind(groups: List<Pair<String, List<Queue.Item>>>): List<Pair<Str
 
 @Composable
 internal fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = null, hot: Boolean = false, click: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(if (focused) Ink.raised else if (hot) Ink.amber.copy(alpha = 0.10f) else Color.Transparent)
-            .border(if (focused) 3.dp else if (hot) 2.dp else 1.dp, if (focused) Ink.text else if (hot) Ink.amber else Ink.line, shape)
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (hot) Ink.amber else Ink.line, restWidth = if (hot) 2.dp else 1.dp).clip(shape).background(if (ring.on) Ink.raised else if (hot) Ink.amber.copy(alpha = 0.10f) else Color.Transparent)
             .clickable(onClick = click).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -976,19 +971,19 @@ internal fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = nu
         SmallPoster(i.titleId, if (tv) 44.dp else 38.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Glyphs.forMark(mark)?.let { Glyph(it, Ink.amber, 16.dp) }
+                Glyphs.forMark(mark)?.let { Glyph(it, Ink.amber, IconSize.inline) }
                 Text(i.name + if (i.year.isNotEmpty()) " (${i.year})" else "", fontFamily = Body, fontWeight = FontWeight.SemiBold,
-                    fontSize = if (tv) 17.sp else 15.sp, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (i.line.isNotEmpty()) Text(i.line, fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (i.line.isNotEmpty()) Text(i.line, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         // Film or show, on the right (out of the way of the status).
         when (i.type) {
-            "movie" -> Glyph(Icons.Outlined.CameraRoll, Ink.dim, 18.dp)
-            "series" -> Glyph(Icons.Outlined.LiveTv, Ink.dim, 18.dp)
+            "movie" -> Glyph(Icons.Outlined.CameraRoll, Ink.dim, IconSize.inline)
+            "series" -> Glyph(Icons.Outlined.LiveTv, Ink.dim, IconSize.inline)
         }
         if (pin != null) PinButton(pin, i)
-        else Text("►", fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
+        else Text("►", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
     }
 }
 
@@ -997,25 +992,23 @@ internal fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = nu
 private fun PinButton(id: String, i: Queue.Item) {
     @Suppress("UNUSED_VARIABLE") val v = Library.version
     val on = MyQueue.isPinned(id)
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     Box(
-        Modifier.size(34.dp).clip(RoundedCornerShape(8.dp))
-            .border(if (focused) 2.dp else 0.dp, if (focused) Ink.text else Color.Transparent, RoundedCornerShape(8.dp))
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.size(if (LocalTv.current) 44.dp else 34.dp).focusLook(ring, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp))
             .clickable {
                 val now = MyQueue.togglePin(id, i.type, i.name, i.year)
                 QueueNav.note = if (now) "${i.name}: pinned" else "${i.name}: unpinned"
             },
         contentAlignment = Alignment.Center,
-    ) { Glyph(Icons.Outlined.PushPin, if (on) Ink.amber else Ink.line, 18.dp) }
+    ) { Glyph(Icons.Outlined.PushPin, if (on) Ink.amber else Ink.line, IconSize.inline) }
 }
 
 
 @Composable
 private fun StatLine(label: String, value: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(value, fontFamily = Body, fontSize = 13.sp, color = Ink.text)
+        Text(label, fontFamily = Body, fontSize = T.label, color = Ink.dim, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, fontFamily = Body, fontSize = T.label, color = Ink.text)
     }
 }
 

@@ -270,17 +270,17 @@ private fun Heads(
     onPlay: () -> Unit, onFromStart: () -> Unit, onStreams: () -> Unit, onCheck: () -> Unit, close: () -> Unit,
     onPart: (Meta) -> Unit = {},
 ) {
-    Button("Back", icon = Icons.AutoMirrored.Outlined.ArrowBack, click = close)
+    BackLine(tv, close)
     if (!tv) Spacer(Modifier.height(110.dp))
     target?.let { t -> Badge(if (picked) "PICKED" + (t.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, t)) }
-    Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 50.sp else 32.sp,
-        lineHeight = if (tv) 54.sp else 36.sp, color = Ink.text)
-    if (error.isNotEmpty()) Text(error, fontFamily = Body, fontSize = 14.sp, color = Ink.amber)
+    Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.display,
+        lineHeight = if (tv) 50.sp else 36.sp, color = Ink.text)
+    if (error.isNotEmpty()) Text(error, fontFamily = Body, fontSize = T.body, color = Ink.amber)
 
     // A film collection: each part is a film of its own, in release order, with its watched mark (as Classic).
     val collection = f != null && f.videos.isNotEmpty() && f.videos.none { it.season > 0 || it.episode > 0 }
     if (collection && f != null) {
-        Text("Films in this collection: ${f.videos.size}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Ink.text)
+        Text("Films in this collection: ${f.videos.size}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
         SearchRank.parts(f.videos).forEach { v ->
             val name = v.title.ifEmpty { v.id }
             val seen = Library.info(v.id)?.filmWatched == true
@@ -314,12 +314,12 @@ private fun Heads(
         val known = if (mine) null else (w?.let { NextStatus.of(it.videoId) } ?: NextStatus.of(m.id))
         val line = if (mine) Playback.status + (if (playing) Playback.picked?.let { "  ·  " + it.summary } ?: "" else "")
             else known?.let { s -> "Last check: " + if (s.group == NextStatus.Group.READY) "plays" + s.found.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty() else s.detail }.orEmpty()
-        if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = 12.sp, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
     // Your lists, then waiting, then taking it off what it's on (Classic's next lines).
     QueueButtons(m, f, item, w, tv)
     if (f != null && f.type != "movie" && WatchState.episodes(f).isNotEmpty()) {
-        Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) 22.sp else 18.sp, color = Ink.text,
+        Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
             modifier = Modifier.padding(top = 6.dp))
     }
 }
@@ -346,29 +346,27 @@ private fun playLabel(f: Full, t: WatchState.Target, item: LibraryItems.Info?): 
 
 @Composable
 private fun Badge(text: String) {
-    Text(text, fontFamily = Mono, fontSize = 11.sp, color = Ink.onAmber,
+    Text(text, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 7.dp, vertical = 3.dp))
 }
 
 @Composable
 private fun Chip(label: String, on: Boolean, click: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(20.dp)
     Box(
-        Modifier.heightIn(min = 40.dp).clip(shape)
+        Modifier.heightIn(min = 40.dp).focusLook(ring, shape, rest = Ink.line).clip(shape)
             .background(if (on) Ink.text else Color.Transparent)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.amber else Ink.line, shape)
-            .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = click).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = if (on) Ink.onAmber else Ink.dim)
+        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = if (on) Ink.onAmber else Ink.dim)
     }
 }
 
 @Composable
 private fun EpisodeRow(v: Video, tv: Boolean, today: String, watched: Set<String>, item: LibraryItems.Info?, isTarget: Boolean, click: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     val aired = WatchState.aired(v, today)
     val progress = WatchState.progress(item, v.id)
@@ -384,10 +382,8 @@ private fun EpisodeRow(v: Video, tv: Boolean, today: String, watched: Set<String
     val mark = when { isTarget -> "►"; seen -> "✓"; !aired -> "○"; else -> "" }
     val score = Ratings.episodeShort(v.id, Ratings.Config(Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null }), Shared.flag("ratingsVotes"), Shared.flag("ratingsPercent")))
     Row(
-        Modifier.fillMaxWidth().clip(shape)
-            .background(if (isTarget) Color(0xFF2A1F0C) else if (focused) Ink.raised else Color.Transparent)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (isTarget) Ink.amber else Color.Transparent, shape)
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (isTarget) Ink.amber else Color.Transparent).clip(shape)
+            .background(if (isTarget) Color(0xFF2A1F0C) else if (ring.on) Ink.raised else Color.Transparent)
             .clickable(enabled = aired, onClick = click)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -395,16 +391,16 @@ private fun EpisodeRow(v: Video, tv: Boolean, today: String, watched: Set<String
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("E${v.episode}  ${v.title.ifBlank { "Episode ${v.episode}" }}", fontFamily = Body, fontWeight = FontWeight.SemiBold,
-                fontSize = if (tv) 17.sp else 14.sp, color = if (aired) Ink.text else Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                fontSize = T.body, color = if (aired) Ink.text else Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val line = listOf(info, score).filter { it.isNotEmpty() }.joinToString("   ")
-            if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = if (tv) 12.sp else 11.sp, color = Ink.dim)
+            if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.small, color = Ink.dim)
             if (progress != null) {
                 Box(Modifier.fillMaxWidth().height(3.dp).background(Ink.line)) {
                     Box(Modifier.fillMaxWidth(progress).height(3.dp).background(Ink.amber))
                 }
             }
         }
-        Text(mark, fontFamily = Mono, fontSize = if (tv) 16.sp else 13.sp, color = Ink.amber, modifier = Modifier.width(22.dp))
+        Text(mark, fontFamily = Mono, fontSize = T.label, color = Ink.amber, modifier = Modifier.width(22.dp))
     }
 }
 
@@ -428,19 +424,19 @@ private fun StreamPanel(w: Watch, startAt: Long, tv: Boolean, close: () -> Unit)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Streams · ${w.label.ifEmpty { w.name }}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Ink.text)
+            Text("Streams · ${w.label.ifEmpty { w.name }}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text)
             val head = when {
                 f == null -> "Not looked yet."
                 !f.done -> "Finding… ${f.found.size} so far"
                 else -> "${f.found.size} found from ${f.addons.size} add-on${if (f.addons.size == 1) "" else "s"} in ${Playback.seconds()} s"
             }
-            Text(head, fontFamily = Mono, fontSize = 12.sp, color = Ink.dim)
-            Playback.subtitleLine().takeIf { it.isNotEmpty() }?.let { Text(it.replaceFirstChar { c -> c.uppercase() }, fontFamily = Mono, fontSize = 12.sp, color = Ink.dim) }
-            f?.failsafeLine()?.let { Text(it, fontFamily = Body, fontSize = 13.sp, color = Ink.amber) }
-            f?.notes?.toList()?.forEach { Text("Problem: $it", fontFamily = Body, fontSize = 12.sp, color = Ink.dim) }
+            Text(head, fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+            Playback.subtitleLine().takeIf { it.isNotEmpty() }?.let { Text(it.replaceFirstChar { c -> c.uppercase() }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim) }
+            f?.failsafeLine()?.let { Text(it, fontFamily = Body, fontSize = T.label, color = Ink.amber) }
+            f?.notes?.toList()?.forEach { Text("Problem: $it", fontFamily = Body, fontSize = T.meta, color = Ink.dim) }
             prefer?.let { p ->
                 val last = listOf(p.group.ifEmpty { "group not shown" }, p.quality.trim(), p.source).filter { it.isNotBlank() }.joinToString(" · ")
-                Text("Binge: last episode was $last", fontFamily = Body, fontSize = 13.sp, color = Ink.text)
+                Text("Binge: last episode was $last", fontFamily = Body, fontSize = T.label, color = Ink.text)
             }
             LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val good = ranked.filter { it.second != null }
@@ -451,31 +447,29 @@ private fun StreamPanel(w: Watch, startAt: Long, tv: Boolean, close: () -> Unit)
                         .filter { it.isNotEmpty() }.joinToString(" · ")
                     StreamRow("${score!!.toInt()}  ${s.summary}", listOf(detail, Playback.warning(s)).filter { it.isNotEmpty() }.joinToString("  "), Playback.picked?.url == s.url) { close(); Playback.play(w, s, startAt) }
                 }
-                if (out.isNotEmpty()) item(key = "out") { Text("Left out", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 6.dp)) }
+                if (out.isNotEmpty()) item(key = "out") { Text("Left out", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 6.dp)) }
                 items(out, key = { "o" + it.first.order }) { (s, _) ->
                     StreamRow(s.summary, Best.whyOut(s), false) { close(); Playback.play(w, s, startAt) }
                 }
             }
-            Button("Close", Modifier.fillMaxWidth(), icon = Icons.Outlined.Close, click = close)
+            if (!tv) Button("Close", Modifier.fillMaxWidth(), icon = Icons.Outlined.Close, click = close)
         }
     }
 }
 
 @Composable
 private fun StreamRow(text: String, detail: String, picked: Boolean, click: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape)
-            .background(if (picked) Color(0xFF2A1F0C) else if (focused) Ink.raised else Color.Transparent)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (picked) Ink.amber else Ink.line, shape)
-            .onFocusChanged { focused = it.isFocused }
+        Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (picked) Ink.amber else Ink.line).clip(shape)
+            .background(if (picked) Color(0xFF2A1F0C) else if (ring.on) Ink.raised else Color.Transparent)
             .clickable(onClick = click)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Text(text, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = Ink.text)
-        if (detail.isNotEmpty()) Text(detail, fontFamily = Mono, fontSize = 11.sp, color = Ink.dim)
+        Text(text, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.text)
+        if (detail.isNotEmpty()) Text(detail, fontFamily = Mono, fontSize = T.small, color = Ink.dim)
     }
 }
 
@@ -584,7 +578,7 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?, downloadWa
                 else { note = "Checking what's there now…"; (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }; MyQueue.waitForBetter(id, type, name, year) { note = if (it.startsWith("Waiting")) "Added to Waiting: it moves to Ready when a better stream turns up" else it } }
             }
         }
-        wait?.let { Text(Queue.waitingLine(it).substringAfter(' '), fontFamily = Mono, fontSize = 12.sp, color = Ink.dim) }
+        wait?.let { Text(Queue.waitingLine(it).substringAfter(' '), fontFamily = Mono, fontSize = T.meta, color = Ink.dim) }
     }
     val watchedFilm = type == "movie" && item?.filmWatched == true && !unwatched
     val going = item?.continuing == true && item.offset > 1
@@ -601,7 +595,7 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?, downloadWa
             else { confirmOff = false; MyQueue.removeFromContinue(id); note = "Removed from Continue watching" }
         }
     }
-    if (note.isNotEmpty()) Text(note, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
+    if (note.isNotEmpty()) Text(note, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
 }
 
 // ── Details: your history with it, then everything about it (Classic's lines below the lists) ──
@@ -685,30 +679,30 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
             }.onFailure { trailerNote = "No calendar app to add it to" }
         }
     }
-    if (trailerNote.isNotEmpty()) Text(trailerNote, fontFamily = Mono, fontSize = 12.sp, color = Ink.amber)
+    if (trailerNote.isNotEmpty()) Text(trailerNote, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
 
     if (f.type == "movie" || f.type == "series") {
         Section("Where to watch (${WhereToWatch.regionName(region)})")
         val w = where
         when {
-            tmdb.isBlank() -> Text("Add a TMDB key to see this (Classic: Settings › Where to watch).", fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
-            w == null -> Text(whereNote, fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            tmdb.isBlank() -> Text("Add a TMDB key to see this (Classic: Settings › Where to watch).", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+            w == null -> Text(whereNote, fontFamily = Body, fontSize = T.label, color = Ink.dim)
             else -> {
                 w.released.forEach { (k, v) -> InfoLine(k, v) }
                 listOf("Included with" to w.included, "Free" to w.free, "Rent" to w.rent, "Buy" to w.buy).forEach { (label, names) ->
                     if (names.isNotEmpty()) InfoLine(label, names.joinToString(", "))
                 }
                 if (w.included.isEmpty() && w.free.isEmpty() && w.rent.isEmpty() && w.buy.isEmpty())
-                    Text("Not on any ${WhereToWatch.regionName(region)} service just now.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+                    Text("Not on any ${WhereToWatch.regionName(region)} service just now.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
                 if (w.link.isNotBlank()) Button("All the options", Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Outlined.OpenInNew) { browse(w.link) }
-                Text("Where-to-watch data from JustWatch, via TMDB.", fontFamily = Body, fontSize = 11.sp, color = Ink.dim)
+                Text("Where-to-watch data from JustWatch, via TMDB.", fontFamily = Body, fontSize = T.small, color = Ink.dim)
             }
         }
     }
 
     if (f.description.isNotBlank()) {
         Section("About")
-        Text(f.description, fontFamily = Body, fontSize = if (tv) 16.sp else 15.sp, lineHeight = if (tv) 24.sp else 22.sp, color = Ink.text)
+        Text(f.description, fontFamily = Body, fontSize = T.body, lineHeight = if (tv) 24.sp else 22.sp, color = Ink.text)
     }
     InfoLine("Details from", f.source)
 
@@ -716,8 +710,8 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
     if (tmdb.isNotBlank() && (f.type == "movie" || f.type == "series")) {
         Section("More like this")
         when {
-            more == null -> Text("Finding similar titles…", fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
-            more.isEmpty() -> Text("Nothing similar found.", fontFamily = Body, fontSize = 13.sp, color = Ink.dim)
+            more == null -> Text("Finding similar titles…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+            more.isEmpty() -> Text("Nothing similar found.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
             else -> LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(more.distinctBy { it.id }, key = { it.id }) { p ->
                     val mm = Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id))
@@ -730,41 +724,39 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
 
 @Composable
 private fun Section(title: String) {
-    Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Ink.text, modifier = Modifier.padding(top = 14.dp))
+    Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, modifier = Modifier.padding(top = 14.dp))
 }
 
 /** "Runtime    1h48min": a label and its value, lined up like Classic's. */
 @Composable
 private fun InfoLine(label: String, value: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, fontFamily = Body, fontSize = 13.sp, color = Ink.dim, modifier = Modifier.width(110.dp))
-        Text(value, fontFamily = Body, fontSize = 13.sp, color = Ink.text, modifier = Modifier.weight(1f))
+        Text(label, fontFamily = Body, fontSize = T.label, color = Ink.dim, modifier = Modifier.width(110.dp))
+        Text(value, fontFamily = Body, fontSize = T.label, color = Ink.text, modifier = Modifier.weight(1f))
     }
 }
 
 /** An icon above a short word; filled amber with a tick once it's on (on a list, waiting). */
 @Composable
 internal fun Tile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, modifier: Modifier, click: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    val ring = rememberFocus()
     val shape = RoundedCornerShape(12.dp)
     val color = if (on) Ink.onAmber else Ink.text
     Column(
-        modifier.heightIn(min = 64.dp).clip(shape)
-            .background(if (on) Ink.amber else if (focused) Ink.raised else Color.Transparent)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Ink.text else if (on) Ink.amber else Ink.line, shape)
-            .onFocusChanged { focused = it.isFocused }
+        modifier.heightIn(min = 64.dp).focusLook(ring, shape, rest = if (on) Ink.amber else Ink.line).clip(shape)
+            .background(if (on) Ink.amber else if (ring.on) Ink.raised else Color.Transparent)
             .clickable(onClick = click)
             .padding(horizontal = 6.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
     ) {
         Box {
-            Glyph(icon, color, 22.dp)
+            Glyph(icon, color, IconSize.big)
             if (on) Box(Modifier.align(Alignment.TopEnd).padding(start = 18.dp).clip(RoundedCornerShape(8.dp)).background(Ink.onAmber)) {
-                Glyph(Icons.Outlined.Check, Ink.amber, 11.dp)
+                Glyph(Icons.Outlined.Check, Ink.amber, IconSize.tiny)
             }
         }
-        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -794,11 +786,11 @@ private fun EpisodeDetails(f: Full, v: Video, episodes: List<Video>, tv: Boolean
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(WatchState.label(v) + "  " + v.title.ifBlank { "Episode ${v.episode}" }, fontFamily = Display, fontWeight = FontWeight.Bold,
-            fontSize = if (tv) 20.sp else 17.sp, color = Ink.text)
+            fontSize = T.title, color = Ink.text)
         InfoLine("Episode", "Season ${v.season}, episode ${v.episode}")
         if (v.released.length >= 10) InfoLine("Released", MetaParse.niceDate(v.released))
         score?.let { InfoLine("Rating", Ratings.episodeLine(it, cfg)) }
-        if (v.overview.isNotBlank()) Text(v.overview, fontFamily = Body, fontSize = 14.sp, color = Ink.text)
+        if (v.overview.isNotBlank()) Text(v.overview, fontFamily = Body, fontSize = T.body, color = Ink.text)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (next != null) Button("Next: " + WatchState.label(next) + "  " + next.title.ifBlank { "Episode ${next.episode}" }, Modifier.weight(1f)) { pickNext(next) }
             Button("Back to the show") { pickNext(null) }

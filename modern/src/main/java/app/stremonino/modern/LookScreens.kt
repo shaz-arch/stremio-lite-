@@ -93,29 +93,28 @@ fun ClockText(tv: Boolean) {
     LaunchedEffect(pattern) {
         while (true) { now = fmt.format(java.util.Date()); delay(if ("ss" in pattern) 1_000 else 10_000) }
     }
-    Text(now, fontFamily = Mono, fontSize = if (tv) 14.sp else 13.sp, color = Ink.dim)
+    Text(now, fontFamily = Mono, fontSize = T.label, color = Ink.dim)
 }
 
-private fun pad(tv: Boolean) = if (tv) 40.dp else 20.dp
+private fun pad(tv: Boolean) = Space.side(tv)
 
 @Composable
 private fun PageList(tv: Boolean, page: Page, title: String, content: LazyListScope.() -> Unit) = LazyColumn(
     Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
     state = page.list,
-    contentPadding = PaddingValues(horizontal = pad(tv), vertical = if (tv) 36.dp else 16.dp),
+    contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
     verticalArrangement = Arrangement.spacedBy(6.dp),
 ) {
-    item { Button("Back") { Pages.back() } }
-    item { Heading(title, tv) }
+    item { ScreenTop(title, tv, back = { Pages.back() }) }
     content()
 }
 
 private fun LazyListScope.say(text: String, amber: Boolean = false) = item {
-    Text(text, fontFamily = Body, fontSize = 13.sp, color = if (amber) Ink.amber else Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
+    Text(text, fontFamily = Body, fontSize = T.label, color = if (amber) Ink.amber else Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
 }
 
 private fun LazyListScope.part(text: String) = item {
-    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ink.dim, modifier = Modifier.padding(top = 12.dp))
+    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 12.dp))
 }
 
 // ── Ratings ───────────────────────────────────────────────────────────
@@ -137,7 +136,7 @@ fun RatingsScreen(tv: Boolean) {
         part("Shown, in this order")
         itemsIndexed(order, key = { _, k -> "o:$k" }) { i, k ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${i + 1}. ${name(k)}", fontFamily = Body, fontSize = 15.sp, color = Ink.text)
+                Text("${i + 1}. ${name(k)}", fontFamily = Body, fontSize = T.body, color = Ink.text)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (i > 0) Button("Up") { setOrder(order.toMutableList().also { java.util.Collections.swap(it, i, i - 1) }) }
                     if (i < order.size - 1) Button("Down") { setOrder(order.toMutableList().also { java.util.Collections.swap(it, i, i + 1) }) }
@@ -379,7 +378,7 @@ fun LinkQr(url: String) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         bmp?.let { Image(it.asImageBitmap(), "QR code for $url", Modifier.size(180.dp)) }
-        Text(url, fontFamily = Mono, fontSize = 14.sp, color = Ink.amber)
-        Text("Scan it with your phone, or type the address on your phone or computer.", fontFamily = Body, fontSize = 12.sp, color = Ink.dim)
+        Text(url, fontFamily = Mono, fontSize = T.body, color = Ink.amber)
+        Text("Scan it with your phone, or type the address on your phone or computer.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
     }
 }

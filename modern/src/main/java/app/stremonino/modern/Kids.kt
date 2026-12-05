@@ -208,7 +208,7 @@ fun PinDialog() {
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
                 if (a.newPin) OutlinedTextField(again, { again = it.filter(Char::isDigit).take(8) }, label = { Text("Same PIN again") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                if (note.isNotEmpty()) Text(note, color = Ink.amber, fontSize = 13.sp)
+                if (note.isNotEmpty()) Text(note, color = Ink.amber, fontSize = T.label)
             }
         },
         confirmButton = {
@@ -239,7 +239,7 @@ private fun ForgotDialog() {
         title = { Text("Clear the kids lock") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(note, fontSize = 13.sp)
+                Text(note, fontSize = T.label)
                 OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
                 OutlinedTextField(pass, { pass = it }, label = { Text("Stremio password") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
@@ -260,18 +260,17 @@ fun KidsScreen(p: KidsPage, tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val v = Kids.version
     val saved = Kids.state()
     val s = p.draft ?: saved
-    val pad = if (tv) 40.dp else 20.dp
-    fun line(t: String) = @Composable { Text(t, fontFamily = Body, fontSize = 14.sp, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp)) }
+    val pad = Space.side(tv)
+    fun line(t: String) = @Composable { Text(t, fontFamily = Body, fontSize = T.body, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp)) }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = p.list,
-        contentPadding = PaddingValues(horizontal = pad, vertical = if (tv) 36.dp else 16.dp),
+        contentPadding = PaddingValues(horizontal = pad, vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Back") { if (p.draft != null) Playback.note("Kids lock changes not saved"); Pages.back() }
-                Heading("Kids lock: " + p.profileName, tv)
+                ScreenTop("Kids lock: " + p.profileName, tv, back = { if (p.draft != null) Playback.note("Kids lock changes not saved"); Pages.back() })
                 if (!saved.hasPin) {
                     line("A locked profile can't leave itself, change settings or switch profile without the parent PIN, and can have an age limit, bedtime and a daily limit. The same lock and PIN apply in Classic and on your other devices.")()
                     Button("Choose a PIN and lock ${p.profileName}", Modifier.fillMaxWidth(), primary = true) {
