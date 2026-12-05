@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
@@ -33,6 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -134,19 +138,16 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 else -> {}
             }
         }
-        if (tv) Row(Modifier.fillMaxSize().background(Ink.ground)) {
-            Rail(tab) { if (it == Tab.Search) SearchModel.fresh(); Pages.stack.clear(); tab = it }
-            Box(Modifier.weight(1f).fillMaxHeight()) { body() }
-        } else Column(Modifier.fillMaxSize().background(Ink.ground)) {
+        if (tv) TvFrame(tab, atRoot = false, pick = { if (it == Tab.Search) SearchModel.fresh(); Pages.stack.clear(); tab = it }) { body() }
+        else Column(Modifier.fillMaxSize().background(Ink.ground)) {
             Box(Modifier.weight(1f).fillMaxWidth()) { body() }
             BottomTabs(tab) { if (it == Tab.Search) SearchModel.fresh(); Pages.stack.clear(); tab = it }
         }
         return
     }
     if (tv) {
-        Row(Modifier.fillMaxSize().background(Ink.ground)) {
-            Rail(tab) { if (it == Tab.Search) SearchModel.fresh(); tab = it }
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+        TvFrame(tab, atRoot = true, pick = { if (it == Tab.Search) SearchModel.fresh(); tab = it }) {
+            Column(Modifier.fillMaxSize()) {
                 UpdateBar(tv)
                 Box(Modifier.weight(1f).fillMaxWidth()) { Content(tab, tv, { open = it }, onSignOut) }
             }
@@ -208,42 +209,100 @@ private fun BottomTabs(current: Tab, pick: (Tab) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    TabIcon(t, color)
-                    Text(t.label + badge(t), fontFamily = Body, fontSize = T.small, color = if (badge(t).isNotEmpty() && t != current) Ink.amber else color)
+                    val n = needsYou(t)
+                    Box {
+                        TabIcon(t, color)
+                        if (n > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp)) { CountBadge(n) }
+                    }
+                    Text(t.label, fontFamily = Body, fontWeight = if (t == current) FontWeight.SemiBold else FontWeight.Normal, fontSize = T.small, color = color)
                 }
             }
         }
     }
 }
 
+/** The TV menu's width: icons only, and opened (when the remote is on it). */
+private val RAIL_SHUT = 80.dp
+private val RAIL_OPEN = 240.dp
+
+/**
+ * On a TV: the menu down the left, icons only until the remote moves onto it; then it opens over the
+ * screen (the screen doesn't move, so nothing re-lays out). Moving onto it always lands on the tab
+ * you're on. On a tab's own screen, Back opens the menu; Back from the menu goes to Basket, then leaves,
+ * so Back never leaves the app by surprise.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun Rail(current: Tab, pick: (Tab) -> Unit) {
-    Column(
-        Modifier.width(200.dp).fillMaxHeight().background(Ink.bar).padding(horizontal = 16.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text("Stremonino", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text,
-            modifier = Modifier.padding(start = 12.dp, bottom = 20.dp))
-        shownTabs().forEach { t -> RailItem(t.label + badge(t), t == current) { pick(t) } }
-        // The clock (You › Look), under the menu.
-        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-        Box(Modifier.padding(start = 12.dp)) { ClockText(tv = true) }
+private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content: @Composable () -> Unit) {
+    var opened by remember { mutableStateOf(false) }
+    val here = remember { androidx.compose.ui.focus.FocusRequester() }
+    val tabs = shownTabs()
+    val width by androidx.compose.animation.core.animateDpAsState(
+        if (opened) RAIL_OPEN else RAIL_SHUT, androidx.compose.animation.core.tween(140), label = "rail")
+    BackHandler(enabled = atRoot && !opened) { runCatching { here.requestFocus() } }
+    Box(Modifier.fillMaxSize().background(Ink.ground)) {
+        Row(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.layout.Spacer(Modifier.width(RAIL_SHUT))
+            Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+        }
+        if (opened) Box(Modifier.fillMaxSize().background(Ink.groundAt(0.6f)))
+        Column(
+            Modifier.width(width).fillMaxHeight().background(Ink.bar)
+                .onFocusChanged { opened = it.hasFocus }
+                .focusProperties { enter = { if (current in tabs) here else androidx.compose.ui.focus.FocusRequester.Default } }
+                .focusGroup()
+                .padding(horizontal = 12.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(if (opened) "Stremonino" else "S", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading,
+                color = if (opened) Ink.text else Ink.amber, maxLines = 1,
+                modifier = Modifier.padding(start = 16.dp, bottom = 20.dp))
+            tabs.forEach { t ->
+                RailItem(t, t == current, opened, needsYou(t), if (t == current) Modifier.focusRequester(here) else Modifier) { pick(t) }
+            }
+            // The clock (You › Look), under the menu.
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            Box(Modifier.fillMaxWidth(), contentAlignment = if (opened) Alignment.CenterStart else Alignment.Center) {
+                Box(Modifier.padding(start = if (opened) 16.dp else 0.dp)) { ClockText(tv = true) }
+            }
+        }
     }
 }
 
+/** One tab in the TV menu: its icon (with the Basket's count), and its name once the menu is open. */
 @Composable
-private fun RailItem(label: String, on: Boolean, click: () -> Unit) {
+private fun RailItem(t: Tab, on: Boolean, opened: Boolean, count: Int, modifier: Modifier, click: () -> Unit) {
     val ring = rememberFocus()
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).focusLook(ring, shape).clip(shape)
+    val shape = RoundedCornerShape(12.dp)
+    val color = if (on) Ink.onAmber else if (ring.on) Ink.text else Ink.dim
+    Row(
+        modifier.fillMaxWidth().heightIn(min = buttonHeight(true)).focusLook(ring, shape).clip(shape)
             .background(if (on) Ink.amber else if (ring.on) Ink.raised else Color.Transparent)
             .clickable { click() }
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.CenterStart,
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(label, fontFamily = Body, fontSize = T.title, color = if (on) Ink.onAmber else if (ring.on) Ink.text else Ink.dim)
+        Box {
+            TabIcon(t, color)
+            if (count > 0 && !opened) Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp)) { CountBadge(count) }
+        }
+        if (opened) {
+            Text(t.label, fontFamily = Body, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, fontSize = T.title,
+                color = color, maxLines = 1, modifier = Modifier.weight(1f))
+            if (count > 0) CountBadge(count)
+        }
     }
+}
+
+/** A small amber count (what needs you in the Basket). */
+@Composable
+private fun CountBadge(n: Int) {
+    Box(
+        Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp).clip(RoundedCornerShape(50)).background(Ink.amber)
+            .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(if (n > 99) "99+" else n.toString(), fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = T.small, color = Ink.onAmber) }
 }
 
 /** The tab's icon, from the one outline set. */
@@ -269,13 +328,12 @@ private fun shownTabs(): List<Tab> {
 }
 
 
-/** " · 3" on the Basket tab: what needs you (new in Ready, Continue titles that don't play now). */
+/** The count on the Basket tab: what needs you (new in Ready, Continue titles that don't play now). */
 @Composable
-private fun badge(t: Tab): String {
-    if (t != Tab.Basket) return ""
+private fun needsYou(t: Tab): Int {
+    if (t != Tab.Basket) return 0
     @Suppress("UNUSED_VARIABLE") val r = ReadySeen.version + ContinueSeen.version
-    val n = BasketModel.needsYou()
-    return if (n > 0) " · $n" else ""
+    return BasketModel.needsYou()
 }
 
 /** Says newly Ready titles as the library changes; on its own so only this part redraws then. */
