@@ -66,7 +66,7 @@ fun FindAddonsScreen(p: FindAddonsPage, tv: Boolean) {
     ) {
         item { ScreenTop("Find add-ons", tv, back = { Pages.back() }) }
         if (sources.isEmpty()) {
-            item { Text("None of your add-ons offer an add-on list. Add the stremio-addons.net list to browse one.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
+            item { Notice("None of your add-ons offer an add-on list. Add the stremio-addons.net list to browse one.") }
         } else {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -82,7 +82,7 @@ fun FindAddonsScreen(p: FindAddonsPage, tv: Boolean) {
             }
             val all = p.all
             when {
-                all == null -> item { Text("Loading the lists…", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
+                all == null -> item { Notice("Loading the lists…", Mood.Loading) }
                 all.isEmpty() -> item { Text(if (p.failed) "Couldn't load the lists." else "The lists are empty.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
                 else -> AddonFinder.sorted(all.filter { AddonFinder.matches(it, p.shown) }, p.sortBy).forEach { (heading, list) ->
                     heading?.let { h -> item(key = "h:$h") {

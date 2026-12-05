@@ -346,7 +346,25 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
      * The shared feed of what changed (moves, checks, dates). Not shown in Modern's Basket any more;
      * Modern still records it (in the background) for Classic's Log.
      */
-    ALERTS("Alerts", Icons.Outlined.NotificationsActive),
+    ALERTS("Alerts", Icons.Outlined.NotificationsActive);
+
+    companion object {
+        /** What an empty folder says: how titles get into it. */
+        fun emptyNote(f: WFolder) = when (f) {
+            PINNED -> "Nothing pinned: pin a title from any folder to keep it at the top."
+            CONTINUE -> "Nothing part-watched. Titles you stop part-way come here."
+            NEXT -> "Nothing to play next. Titles ready to play now come here from Check out."
+            READY -> "Nothing ready. Titles move here once a good stream is found."
+            WAITING -> "Nothing waiting. Titles out without a good stream yet wait here."
+            CHECKOUT -> "Your basket is empty: add titles from their page."
+            ALL -> "Nothing on its way yet: add titles to the basket from their page."
+            CALENDAR -> "Nothing coming up: follow shows to see their new episodes here."
+            WATCHED -> "Nothing watched yet."
+            FAVOURITES -> "No favourites yet: tap the heart on a title's page."
+            SHARED -> "No shared lists yet."
+            ALERTS -> "Nothing new."
+        }
+    }
 }
 
 /** The Basket's folders, as shown (the Alerts feed isn't one). */
@@ -667,13 +685,8 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 contentPadding = PaddingValues(start = pad, end = pad, top = Space.top(tv), bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item(key = "head") { Heading("Basket", tv) }
-                item(key = "streamwarn") {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.weight(1f)) { StreamBanner(tv) }
-                        RefreshAllLine(tv)
-                    }
-                }
+                item(key = "head") { ScreenTop("Basket", tv, actions = { RefreshAllLine(tv) }) }
+                item(key = "streamwarn") { StreamBanner(tv) }
                 items(nowLists, key = { "list-" + it.key }) { e -> MyListCard(e.l, tv) { MyListsModel.open = e.l.id } }
                 // The journey (All to Check out), then a little apart: Calendar, Watched, Favourites.
                 val split = shownFolders.indexOf(WFolder.CALENDAR)
@@ -722,7 +735,7 @@ private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: 
     val lit = (f == WFolder.READY && items.any { ReadySeen.isNew(it.titleId) }) ||
         (f == WFolder.CONTINUE && items.any { it.line.contains(NOT_PLAYING) && ContinueSeen.isNew(it.titleId) })
     Column(
-        Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (lit) Ink.amber else Ink.line).clip(shape).background(if (lit) Color(0xFF2A1F0C) else Ink.raised)
+        Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (lit) Ink.amber else Ink.line).clip(shape).background(if (lit) Ink.amberTint else Ink.raised)
             .clickable(onClick = click).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -838,8 +851,8 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
                 when {
                     f.later.isNotEmpty() -> Text(f.later, fontFamily = Body, fontSize = T.body, color = Ink.dim)
                     f == WFolder.CALENDAR -> Text(CalendarModel.status(), fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
-                    f == WFolder.WAITING -> if (waitGroups!!.count == 0) Text("Empty.", fontFamily = Body, fontSize = T.body, color = Ink.dim)
-                    items.isEmpty() -> Text("Empty.", fontFamily = Body, fontSize = T.body, color = Ink.dim)
+                    f == WFolder.WAITING -> if (waitGroups!!.count == 0) Notice(WFolder.emptyNote(f))
+                    items.isEmpty() -> Notice(WFolder.emptyNote(f))
                 }
                 if (f == WFolder.WATCHED) {
                     // Classic's "Search my history" and "Your stats", at the top of Watched.

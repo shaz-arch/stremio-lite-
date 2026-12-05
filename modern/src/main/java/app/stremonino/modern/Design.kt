@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -266,4 +269,43 @@ fun BackArrow(click: () -> Unit) {
 fun BackLine(tv: Boolean, back: () -> Unit) {
     BackHandler(onBack = back)
     if (!tv) BackArrow(back)
+}
+
+// ── F8: empty, loading and problem notes ──────────────────────────────
+
+/** What a [Notice] is saying. */
+enum class Mood {
+    /** Nothing here (yet): says how something gets here. */
+    Empty,
+    /** Still on its way. */
+    Loading,
+    /** Something went wrong: says what, and usually offers Try again. */
+    Problem,
+}
+
+/**
+ * The one way a screen (or a part of one) says "nothing here", "loading" or "something went wrong":
+ * a quiet box with a mark, the words, and a next step when there is one ([action]).
+ */
+@Composable
+fun Notice(text: String, mood: Mood = Mood.Empty, action: String? = null, onAction: (() -> Unit)? = null) {
+    val tv = LocalTv.current
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth()
+            .border(1.dp, if (mood == Mood.Problem) Ink.amber else Ink.line, shape)
+            .padding(horizontal = if (tv) 20.dp else 16.dp, vertical = if (tv) 16.dp else 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when (mood) {
+            Mood.Loading -> androidx.compose.material3.CircularProgressIndicator(
+                Modifier.size(IconSize.inline), color = Ink.amber, strokeWidth = 2.dp)
+            Mood.Empty -> Glyph(Icons.Outlined.Inbox, Ink.dim, IconSize.inline)
+            Mood.Problem -> Glyph(Icons.Outlined.ErrorOutline, Ink.amber, IconSize.inline)
+        }
+        Text(text, fontFamily = Body, fontSize = T.body, color = if (mood == Mood.Problem) Ink.text else Ink.dim,
+            modifier = Modifier.weight(1f))
+        if (action != null && onAction != null) Button(action, kind = Kind.Second, click = onAction)
+    }
 }

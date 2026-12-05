@@ -81,10 +81,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         @Suppress("UNUSED_VARIABLE") val wv = StreamWatch.version
         @Suppress("UNUSED_VARIABLE") val v = ver
         @Suppress("UNUSED_VARIABLE") val lv = Look.mode
-        item(key = "head") { Heading("You", tv) }
-        item(key = "who") {
-            Text((Profiles.current()?.name ?: "You") + "  ·  " + Account.email.ifEmpty { "signed in" }, fontFamily = Body, fontSize = T.body, color = Ink.text)
-        }
+        item(key = "head") { ScreenTop("You", tv, line = (Profiles.current()?.name ?: "You") + "  ·  " + Account.email.ifEmpty { "signed in" }) }
         // A locked (kids) profile: settings, profiles and signing out are behind the parent PIN.
         if (Kids.locked() && !unlocked) {
             note("This profile is locked." + (Kids.timeSummary()?.let { " $it." } ?: ""))

@@ -72,9 +72,12 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     ) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Heading("Browse", tv)
+                ScreenTop("Browse", tv, line = if (HomeModel.rows.isEmpty()) "" else "${HomeModel.rows.size} rows · for browsing")
                 StreamBanner(tv)
-                if (HomeModel.status.isNotEmpty()) Text(HomeModel.status, fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                if (HomeModel.status.isNotEmpty()) {
+                    val failed = HomeModel.status.startsWith("Couldn't")
+                    Notice(HomeModel.status, if (failed) Mood.Problem else Mood.Loading, if (failed) "Try again" else null) { HomeModel.reload() }
+                }
             }
         }
         items(HomeModel.rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
@@ -182,12 +185,12 @@ fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mar
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
             // Where it is in your queue (watched, ready, waiting…), as a plain mark.
             if (mark.isNotEmpty()) Row(
-                Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xE60E0B07))
+                Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
                     .padding(horizontal = 5.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Glyphs.forMark(mark)?.let { Glyph(it, Ink.text, IconSize.tiny) }
-                Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.small, color = Ink.text)
+                Glyphs.forMark(mark)?.let { Glyph(it, Ink.onScrim, IconSize.tiny) }
+                Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.small, color = Ink.onScrim)
             }
         }
         Text(m.name, fontFamily = Body, fontSize = T.meta, color = if (ring.on) Ink.text else Ink.dim,
@@ -206,8 +209,8 @@ fun Later(tv: Boolean, title: String, text: String) {
             .focusable(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Heading(title, tv)
-        Text(text, fontFamily = Body, fontSize = T.body, color = Ink.dim)
+        ScreenTop(title, tv)
+        Notice(text)
     }
 }
 

@@ -90,10 +90,14 @@ fun IndexScreen(tv: Boolean) {
         contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { Heading("Index", tv) }
+        item { ScreenTop("Index", tv, line = if (tree == null || tree.folders.isEmpty()) "" else "${tree.folders.size} folders · for finding a row") }
         when {
-            tree == null -> item { Text(HomeModel.status.ifEmpty { "Loading your folders…" }, fontFamily = Body, fontSize = T.label, color = Ink.dim) }
-            tree.folders.isEmpty() -> item { Text("No folders: every row is on Browse.", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+            tree == null -> item {
+                val failed = HomeModel.status.startsWith("Couldn't")
+                Notice(HomeModel.status.ifEmpty { "Loading your folders…" }, if (failed) Mood.Problem else Mood.Loading,
+                    if (failed) "Try again" else null) { HomeModel.reload() }
+            }
+            tree.folders.isEmpty() -> item { Notice("No folders: every row is on Browse. Add folders in You › Your rows.") }
             else -> items(tree.folders, key = { it.path }) { n -> FolderLine(n, tv) { Pages.open(Page.Folder(n)) } }
         }
 

@@ -293,7 +293,7 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
                     fontFamily = Mono, fontSize = T.meta, color = if (l.on(MyListsModel.hour)) Ink.amber else Ink.dim)
                 if (editing) ListSettings(l, name, { name = it }, confirmDelete, { confirmDelete = it })
                 if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = T.small, color = Ink.amber)
-                if (items.isEmpty()) Text("Empty. Add titles from their page: My lists › ${l.name}.", fontFamily = Body, fontSize = T.body, color = Ink.dim)
+                if (items.isEmpty()) Notice("Empty. Add titles from their page: My lists › ${l.name}.")
             }
         }
         groups.forEach { (heading, list) ->

@@ -33,6 +33,13 @@ object Ink {
     val green get() = if (light) Color(0xFF2E7D32) else Color(0xFF7BC67E)
     val amber get() = if (light) Color(0xFF9A6410) else Color(0xFFF2B53F)
     val onAmber get() = if (light) Color(0xFFFFFFFF) else Color(0xFF1A1206)
+    /** A soft amber wash behind a lit card, the picked stream or the episode you're on. */
+    val amberTint get() = if (light) Color(0xFFF6E6C4) else Color(0xFF2A1F0C)
+    /** The page colour, see-through by [alpha]: for fading a backdrop picture into the page. */
+    fun groundAt(alpha: Float) = ground.copy(alpha = alpha)
+    /** Marks laid over a picture (a poster's badge) stay dark with light text in both looks. */
+    val scrim = Color(0xE60E0B07)
+    val onScrim = Color(0xFFF4EBDD)
 }
 
 /** One weight of a bundled variable font. */

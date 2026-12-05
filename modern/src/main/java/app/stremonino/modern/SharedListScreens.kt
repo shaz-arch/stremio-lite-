@@ -225,7 +225,7 @@ fun SharedListScreen(p: SharedListPage, tv: Boolean, onOpen: (Meta) -> Unit) {
     ) {
         item { ScreenTop(view?.name ?: m?.name ?: "Shared list", tv, back = { Pages.back() }) }
         if (m == null) { item { Small("You're no longer in this list.") }; return@LazyColumn }
-        if (view == null) { item { Small(note.ifEmpty { "Opening…" }) }; return@LazyColumn }
+        if (view == null) { item { Notice(note.ifEmpty { "Opening…" }, if (note.isEmpty()) Mood.Loading else Mood.Problem) }; return@LazyColumn }
         item { Small("Code ${view.code} · ${view.members.size} " + (if (view.members.size == 1) "person" else "people") + " · you're ${m.me}" + if (view.isOwner) " (you made it)" else "") }
         if (note.isNotEmpty()) item { Small(note, Ink.amber) }
         item {

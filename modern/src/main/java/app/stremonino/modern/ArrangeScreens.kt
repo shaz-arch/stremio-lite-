@@ -231,7 +231,7 @@ private fun FolderArrange(path: String, tv: Boolean) {
                     else Pages.open(ArrangePage.RowOptions(item.removePrefix("r:"), path))
                 })
         }
-        if (items.isEmpty()) item { Text("Empty.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
+        if (items.isEmpty()) item { Notice("Nothing in here yet.") }
         // Rows hidden from here: at the bottom, to show again.
         hiddenSection(tv, hiddenIn(front) { f -> if (front) f == null else f == path }, front)
         if (front) item {
@@ -341,7 +341,7 @@ private fun HiddenRows(tv: Boolean) {
                 ArrangeModel.change("Shown again") { Shared.setHidden(ArrangeModel.keyOf(e), false) }
             }
         }
-        if (all.isEmpty()) item { Text("None.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
+        if (all.isEmpty()) item { Notice("None yet.") }
     }
 }
 
@@ -432,7 +432,7 @@ private fun HideIn(browse: Boolean, tv: Boolean) {
                     if (hidden) showIn(ArrangeModel.keyOf(e), true) else hideIn(ArrangeModel.keyOf(e), true)
                 }
             }
-            if (rows.isEmpty()) item { Text("No rows on Browse.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
+            if (rows.isEmpty()) item { Notice("No rows on Browse: tick one below to add it.") }
         } else {
             fun walk(n: Layout.Node, out: MutableList<Pair<String, List<Folders.Entry>>>) {
                 n.folders.forEach { f -> if (f.rows.isNotEmpty()) out += f.path to f.rows; walk(f, out) }
@@ -518,7 +518,7 @@ private fun CombosList(tv: Boolean) {
                 Pages.open(ArrangePage.ComboEdit(c.id))
             }
         }
-        if (list.isEmpty()) item { Text("None yet.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
+        if (list.isEmpty()) item { Notice("None yet.") }
     }
 }
 
@@ -600,7 +600,7 @@ private fun ListsArrange(tv: Boolean) {
                 down = { MyListsModel.shift(e.key, 1); ArrangeModel.note = "Moved down" },
                 open = { Pages.open(ArrangePage.ListOptions(e.key)) })
         }
-        if (all.isEmpty()) item { Text("No lists yet: Basket › New list.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
+        if (all.isEmpty()) item { Notice("No lists yet: make one from Basket › New list.") }
     }
 }
 

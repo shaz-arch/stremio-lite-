@@ -231,7 +231,7 @@ fun ForYouScreen(p: ForYouPage, tv: Boolean, state: androidx.compose.foundation.
                 if (ForYouModel.note.isNotEmpty()) Text(ForYouModel.note, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
             }
         }
-        if (r != null && groups.isEmpty()) item { Text("Nothing here yet: it fills as you watch and add favourites.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
+        if (r != null && groups.isEmpty()) item { Notice("Nothing here yet: it fills as you watch and add favourites.") }
         groups.forEach { (name, list) ->
             if (name.isNotEmpty()) item(key = "h$name") {
                 Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))

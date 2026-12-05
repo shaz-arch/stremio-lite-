@@ -255,8 +255,8 @@ private fun Backdrop(url: String?, tv: Boolean) {
         AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(
             Modifier.fillMaxSize().background(
-                if (tv) Brush.horizontalGradient(0f to Color(0xF20E0B07), 0.55f to Color(0xCC0E0B07), 1f to Color(0x660E0B07))
-                else Brush.verticalGradient(0f to Color(0x660E0B07), 0.6f to Color(0xB30E0B07), 1f to Ink.ground),
+                if (tv) Brush.horizontalGradient(0f to Ink.groundAt(0.95f), 0.55f to Ink.groundAt(0.8f), 1f to Ink.groundAt(0.4f))
+                else Brush.verticalGradient(0f to Ink.groundAt(0.4f), 0.6f to Ink.groundAt(0.7f), 1f to Ink.ground),
             ),
         )
         if (tv) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Ink.ground)))
@@ -369,7 +369,7 @@ private fun EpisodeRow(v: Video, tv: Boolean, today: String, watched: Set<String
     val score = Ratings.episodeShort(v.id, Ratings.Config(Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null }), Shared.flag("ratingsVotes"), Shared.flag("ratingsPercent")))
     Row(
         Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (isTarget) Ink.amber else Color.Transparent).clip(shape)
-            .background(if (isTarget) Color(0xFF2A1F0C) else if (ring.on) Ink.raised else Color.Transparent)
+            .background(if (isTarget) Ink.amberTint else if (ring.on) Ink.raised else Color.Transparent)
             .clickable(enabled = aired, onClick = click)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -405,7 +405,7 @@ private fun StreamPanel(w: Watch, startAt: Long, tv: Boolean, close: () -> Unit)
             Modifier.align(if (tv) Alignment.CenterEnd else Alignment.BottomCenter)
                 .then(if (tv) Modifier.width(620.dp).fillMaxHeight() else Modifier.fillMaxWidth().heightIn(max = 640.dp))
                 .clip(if (tv) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .background(Color(0xFF15110B))
+                .background(Ink.raised)
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -449,7 +449,7 @@ private fun StreamRow(text: String, detail: String, picked: Boolean, click: () -
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (picked) Ink.amber else Ink.line).clip(shape)
-            .background(if (picked) Color(0xFF2A1F0C) else if (ring.on) Ink.raised else Color.Transparent)
+            .background(if (picked) Ink.amberTint else if (ring.on) Ink.raised else Color.Transparent)
             .clickable(onClick = click)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -696,8 +696,8 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
     if (tmdb.isNotBlank() && (f.type == "movie" || f.type == "series")) {
         Section("More like this")
         when {
-            more == null -> Text("Finding similar titles…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
-            more.isEmpty() -> Text("Nothing similar found.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+            more == null -> Notice("Finding similar titles…", Mood.Loading)
+            more.isEmpty() -> Notice("Nothing similar found.")
             else -> LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(more.distinctBy { it.id }, key = { it.id }) { p ->
                     val mm = Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id))

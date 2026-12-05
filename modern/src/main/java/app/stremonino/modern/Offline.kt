@@ -301,7 +301,7 @@ private fun DownloadsList(tv: Boolean) {
     Ticking()
     val list = Offline.all().sortedByDescending { it.added }
     DlColumn(tv, "Downloads", "Saved on this phone, for watching without internet.") {
-        if (list.isEmpty()) item { Text("Nothing yet: open a film or episode and tap Download.", fontFamily = Body, fontSize = T.body, color = Ink.dim) }
+        if (list.isEmpty()) item { Notice("Nothing downloaded yet: open a film or episode and choose Download.") }
         val busy = list.filter { !it.done && it.status != Downloads.FAILED }
         val failed = list.filter { it.status == Downloads.FAILED }
         val done = list.filter { it.done }
@@ -382,7 +382,7 @@ private fun DownloadChoose(p: DownloadPage.Choose, tv: Boolean) {
         val c = p.choice
         when {
             c == null && !p.failed -> item { Text("Asking your add-ons…", fontFamily = Mono, fontSize = T.label, color = Ink.dim) }
-            c == null || c.found.isEmpty() -> item { Text("No stream here can be downloaded.", fontFamily = Body, fontSize = T.body, color = Ink.text) }
+            c == null || c.found.isEmpty() -> item { Notice("No stream here can be downloaded.", Mood.Problem) }
             else -> {
                 val best = c.best
                 item {

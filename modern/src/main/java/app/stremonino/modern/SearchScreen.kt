@@ -207,16 +207,15 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
         }
         // Where it stands
         item {
-            val line = when {
-                SearchModel.ai && SearchModel.aiError != null -> "Couldn't ask: ${SearchModel.aiError}"
-                SearchModel.ai && !SearchModel.done -> "Asking AI about \"$q\"… (a few seconds)"
-                SearchModel.ai -> "AI's picks for \"$q\""
-                SearchModel.sources.isEmpty() -> "None of your add-ons supports search."
-                !SearchModel.done -> "Searching ${SearchModel.sources.size} catalogues… ${SearchModel.answered} done"
-                SearchModel.found.isEmpty() -> "Nothing found for \"$q\"."
-                else -> "Results for \"$q\""
+            when {
+                SearchModel.ai && SearchModel.aiError != null -> Notice("Couldn't ask: ${SearchModel.aiError}", Mood.Problem, "Try again") { SearchModel.askAi(q) }
+                SearchModel.ai && !SearchModel.done -> Notice("Asking AI about \"$q\"… (a few seconds)", Mood.Loading)
+                SearchModel.ai -> Text("AI's picks for \"$q\"", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+                SearchModel.sources.isEmpty() -> Notice("None of your add-ons supports search. Add one in You › Add-ons.")
+                !SearchModel.done -> Notice("Searching ${SearchModel.sources.size} catalogues… ${SearchModel.answered} done", Mood.Loading)
+                SearchModel.found.isEmpty() -> Notice("Nothing found for \"$q\". Try fewer words, or the original title.")
+                else -> Text("Results for \"$q\"", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
             }
-            Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
         }
         // Your Index folders and rows whose names match ("nature" → Documentaries › Nature): instant, no add-ons asked.
         if (!SearchModel.ai) {
