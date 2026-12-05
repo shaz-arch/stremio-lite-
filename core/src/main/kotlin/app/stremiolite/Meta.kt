@@ -16,6 +16,8 @@ class Meta(
     /** Picture links as the add-on gives them ("" if none): the poster, and a wide backdrop. */
     val poster: String = "",
     val background: String = "",
+    /** The day it came (or comes) out, "2026-12-04", when the row sends it (a show: its first episode); else "". */
+    val released: String = "",
 )
 
 class Video(val id: String, val title: String, val season: Int, val episode: Int, val released: String, val overview: String)
@@ -78,9 +80,19 @@ object MetaParse {
                 description = m.optString("description"),
                 poster = picture(m, "poster"),
                 background = picture(m, "background"),
+                released = day(m.optString("released")),
             )
         }
     }
+
+    /** "2026-12-04" from a release time ("2026-12-04T00:00:00.000Z"), or "" (none, or a placeholder 1970). */
+    fun day(s: String): String = s.take(10).takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) && !it.startsWith("1970") } ?: ""
+
+    /** "4 Dec 2026" for [day], or "". */
+    fun niceDay(day: String): String = runCatching {
+        val p = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.UK)
+        java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK).format(p.parse(day)!!)
+    }.getOrDefault("")
 
     /** A picture link from a title's JSON, or "" (some add-ons send "null" or a relative path). */
     fun picture(m: JSONObject, key: String): String =

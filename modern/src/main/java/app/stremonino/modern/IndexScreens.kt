@@ -226,7 +226,11 @@ object AgeFill {
 /** "2026   ★ 7.4   12A   Movie", as Classic's lists. */
 fun detailLine(m: Meta): String {
     val kind = when (m.type) { "movie" -> "Film"; "series" -> "Series"; else -> m.type }
-    return listOf(m.year.take(9), if (m.rating.isNotBlank()) "★ ${m.rating}" else "", app.stremiolite.AgeRatings.label(m.id), kind)
+    // The full release day when the row sends it ("4 Dec 2026"; a running show "12 Mar 2022–"), else the year.
+    val nice = app.stremiolite.MetaParse.niceDay(m.released)
+    val running = m.type != "movie" && (m.year.trim().endsWith("-") || m.year.trim().endsWith("–"))
+    val out = if (nice.isEmpty()) m.year.take(9) else nice + if (running) "–" else ""
+    return listOf(out, if (m.rating.isNotBlank()) "★ ${m.rating}" else "", app.stremiolite.AgeRatings.label(m.id), kind)
         .filter { it.isNotBlank() }.joinToString("   ")
 }
 
