@@ -38,6 +38,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -308,4 +315,105 @@ fun Notice(text: String, mood: Mood = Mood.Empty, action: String? = null, onActi
             modifier = Modifier.weight(1f))
         if (action != null && onAction != null) Button(action, kind = Kind.Second, click = onAction)
     }
+}
+
+// ── TV routes: coming back to where you were ─────────────────────────
+
+/**
+ * Which item of a group (a row of posters, a list, the Basket's folders) the remote was last on, so
+ * moving back into the group, or coming back from a title page, lands there and not at the top.
+ * With nothing remembered yet, the group's first item (or the one marked first) is the spot.
+ */
+@Stable
+class Spot {
+    var id by mutableStateOf<String?>(null)
+    internal var attachedId: String? = null
+    val req = androidx.compose.ui.focus.FocusRequester()
+    val attached get() = attachedId != null
+    /** Moves the remote here, if the spot is on screen. */
+    fun focus(): Boolean = attached && runCatching { req.requestFocus() }.isSuccess
+}
+
+object Spots {
+    private val map = HashMap<String, Spot>()
+    fun of(key: String): Spot = map.getOrPut(key) { Spot() }
+    /** The group the remote was last in, per screen ("browse", "basket"). */
+    private val last = HashMap<String, String>()
+    fun noteLast(screen: String, key: String) { last[screen] = key }
+    fun lastOf(screen: String): Spot? = last[screen]?.let { map[it] }
+}
+
+/** A group whose way in lands on its [Spot]. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+fun Modifier.spotGroup(s: Spot): Modifier = this
+    .focusProperties { enter = { if (s.attached) s.req else androidx.compose.ui.focus.FocusRequester.Default } }
+    .focusGroup()
+
+/**
+ * One item of a [spotGroup]: remembered when the remote lands on it. [first] marks the item that's
+ * the spot until one is remembered. [screen] and [key] note the group as the screen's last.
+ */
+fun Modifier.spotItem(s: Spot, id: String, first: Boolean = false, screen: String = "", key: String = ""): Modifier = composed {
+    val mine = s.id == id || (s.id == null && first)
+    if (mine) androidx.compose.runtime.DisposableEffect(id) {
+        s.attachedId = id
+        onDispose { if (s.attachedId == id) s.attachedId = null }
+    }
+    (if (mine) Modifier.focusRequester(s.req) else Modifier)
+        .onFocusChanged { if (it.isFocused) { s.id = id; if (screen.isNotEmpty()) Spots.noteLast(screen, key) } }
+}
+
+/**
+ * On a TV, when a screen opens (a tab picked, or back from a title page): the remote goes to where it
+ * was on this screen, else to [start]. Tried for a few frames while the lists lay out.
+ */
+@Composable
+fun ComeBack(screen: String, start: () -> Spot?) {
+    if (!LocalTv.current) return
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        repeat(6) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (Spots.lastOf(screen)?.focus() == true) return@LaunchedEffect
+            if (start()?.focus() == true) return@LaunchedEffect
+        }
+    }
+}
+
+// ── Action panels (the remote's Menu key, Check out's choices) ────────
+
+/** One choice in an [ActionPanel]; [main] is focused first and filled amber. */
+class Action(val label: String, val main: Boolean = false, val run: () -> Unit)
+
+/**
+ * A small panel of choices over the screen: the main one has the remote, Back closes it.
+ * Used for a title's actions (Menu key) and Check out's choices.
+ */
+@Composable
+fun ActionPanel(title: String, line: String = "", actions: List<Action>, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        val first = remember { androidx.compose.ui.focus.FocusRequester() }
+        val pick = actions.indexOfFirst { it.main }.coerceAtLeast(0)
+        val shape = RoundedCornerShape(16.dp)
+        Column(
+            Modifier.widthIn(min = 300.dp, max = 440.dp).clip(shape).background(Ink.raised).border(1.dp, Ink.line, shape)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            actions.forEachIndexed { k, a ->
+                Button(a.label, Modifier.fillMaxWidth().then(if (k == pick) Modifier.focusRequester(first) else Modifier),
+                    kind = if (a.main) Kind.Main else Kind.Second) { onClose(); a.run() }
+            }
+        }
+        androidx.compose.runtime.LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { first.requestFocus() } }
+    }
+}
+
+/** The remote's Menu key (≡) on whatever has focus. */
+fun Modifier.onMenuKey(run: () -> Unit): Modifier = this.onPreviewKeyEvent {
+    if (it.key == androidx.compose.ui.input.key.Key.Menu) {
+        if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) run()
+        true
+    } else false
 }

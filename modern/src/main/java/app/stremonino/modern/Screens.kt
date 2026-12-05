@@ -64,15 +64,19 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val version = Library.version
     val going = remember(version) { Library.continuing().take(20) }
     val marks = remember(version) { MyQueue.lists().marks }
+    // A TV starts on the first poster of the first row, or comes back to where it was.
+    ComeBack("browse") { HomeModel.rows.firstOrNull()?.let { Spots.of("browse:" + it.key) } }
+    Column(Modifier.fillMaxSize()) {
+    if (tv) InfoBand(marks)
     LazyColumn(
-        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        Modifier.weight(1f).fillMaxWidth().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = HomeModel.scroll,
-        contentPadding = PaddingValues(top = Space.top(tv), bottom = 28.dp),
+        contentPadding = PaddingValues(top = if (tv) 12.dp else Space.top(tv), bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(Space.part(tv)),
     ) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ScreenTop("Browse", tv, line = if (HomeModel.rows.isEmpty()) "" else "${HomeModel.rows.size} rows · for browsing")
+                if (!tv) ScreenTop("Browse", tv, line = if (HomeModel.rows.isEmpty()) "" else "${HomeModel.rows.size} rows · for browsing")
                 StreamBanner(tv)
                 if (HomeModel.status.isNotEmpty()) {
                     val failed = HomeModel.status.startsWith("Couldn't")
@@ -81,6 +85,46 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             }
         }
         items(HomeModel.rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
+    }
+    }
+}
+
+/** The poster the remote is on, on Browse (a TV shows its details in [InfoBand]). */
+object BrowseFocus {
+    var meta by mutableStateOf<Meta?>(null)
+}
+
+/**
+ * On a TV, above Browse's rows: the highlighted poster's name and details (year, film or show,
+ * runtime, rating, genres, where it is in your Basket, a line of its story), so the posters need
+ * no names under them. "Browse" until the remote is on a poster.
+ */
+@Composable
+private fun InfoBand(marks: Map<String, String>) {
+    val m = BrowseFocus.meta
+    Column(
+        Modifier.fillMaxWidth().height(112.dp).padding(start = Space.side(true), end = Space.side(true), top = Space.top(true)),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (m == null) {
+            Text("Browse", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text)
+            return@Column
+        }
+        Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val mark = marks[m.id].orEmpty()
+        val bits = listOfNotNull(
+            m.year.ifEmpty { null }, if (m.type == "movie") "Film" else if (m.type == "series") "Show" else null,
+            m.runtime.ifEmpty { null }, m.rating.ifEmpty { null }?.let { "★ $it" },
+            m.genres.take(3).joinToString(", ").ifEmpty { null },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(bits.joinToString("  ·  "), fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            if (mark.isNotEmpty()) Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
+        }
+        if (m.description.isNotEmpty()) Text(m.description, fontFamily = Body, fontSize = T.label, color = Ink.dim,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -138,12 +182,13 @@ private fun ContinueRow(list: List<LibraryItems.Info>, tv: Boolean, pad: Dp, onO
 fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String>, onOpen: (Meta) -> Unit) {
     LaunchedEffect(row) { HomeModel.loadRow(row) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.padding(horizontal = pad).clickable { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) },
+        val all = { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) }
+        Row(Modifier.padding(horizontal = pad).then(if (tv) Modifier else Modifier.clickable { all() }),
             verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(row.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(row.tag, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1)
-            Text("All ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber, maxLines = 1)
+            if (!tv) Text("All ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber, maxLines = 1)
         }
         @Suppress("UNUSED_VARIABLE") val kv = Kids.version
         val metas = row.items?.let { Kids.visible(it) }
@@ -155,26 +200,56 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
             }
             Text(note, fontFamily = Body, fontSize = T.meta, color = Ink.dim, modifier = Modifier.padding(horizontal = pad))
         } else {
+            val spot = Spots.of("browse:" + row.key)
+            val first = metas.first().id
             LazyRow(
+                Modifier.then(if (tv) Modifier.spotGroup(spot) else Modifier),
                 state = row.scroll,
                 contentPadding = PaddingValues(horizontal = pad),
                 horizontalArrangement = Arrangement.spacedBy(Space.beside(tv)),
             ) {
-                items(metas, key = { it.id }) { m -> Poster(m, tv, mark = marks[m.id] ?: "") { onOpen(m) } }
+                items(metas, key = { it.id }) { m ->
+                    Poster(m, tv, mark = marks[m.id] ?: "", showName = !tv,
+                        modifier = if (tv) Modifier.spotItem(spot, m.id, first = m.id == first, screen = "browse", key = "browse:" + row.key) else Modifier,
+                        onFocus = if (tv) ({ BrowseFocus.meta = m }) else null) { onOpen(m) }
+                }
+                if (tv) item(key = "all") { AllTile(row.title) { all() } }
             }
+        }
+    }
+}
+
+/** On a TV, the last tile of a Browse row: opens the whole row as a list. */
+@Composable
+private fun AllTile(title: String, click: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier.size(150.dp, 225.dp).focusLook(ring, shape, rest = Ink.line, grow = true).clip(shape)
+            .background(if (ring.on) Ink.raised else Color.Transparent).clickable(onClick = click).padding(14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("All", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.amber)
+            Text(title, fontFamily = Body, fontSize = T.label, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
 
 /** A poster tile; the highlighted one gets the focus look (and grows a little on a TV). */
 @Composable
-fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mark: String = "", click: () -> Unit) {
+fun Poster(
+    m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mark: String = "",
+    showName: Boolean = true, modifier: Modifier = Modifier, onFocus: (() -> Unit)? = null, click: () -> Unit,
+) {
     val w = if (tv) 150.dp else 110.dp
     val shape = RoundedCornerShape(if (tv) 10.dp else 8.dp)
     val ring = rememberFocus()
+    if (onFocus != null) LaunchedEffect(ring.on) { if (ring.on) onFocus() }
     Column(Modifier.width(w), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
-            Modifier.size(w, w * 1.5f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised)
+            modifier.size(w, w * 1.5f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised)
                 .clickable(onClick = click),
             contentAlignment = Alignment.BottomStart,
         ) {
@@ -193,7 +268,7 @@ fun Poster(m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mar
                 Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.small, color = Ink.onScrim)
             }
         }
-        Text(m.name, fontFamily = Body, fontSize = T.meta, color = if (ring.on) Ink.text else Ink.dim,
+        if (showName) Text(m.name, fontFamily = Body, fontSize = T.meta, color = if (ring.on) Ink.text else Ink.dim,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (caption.isNotEmpty()) Text(caption, fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

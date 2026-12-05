@@ -42,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.lazy.LazyListScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -665,7 +667,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; Perf.openedOnce("Basket") }
     // What changed since last time goes to Alerts (moves, checks, dates).
     val open = QueueNav.folder
-    BackHandler(enabled = open != null) { QueueNav.folder = null; QueueNav.note = "" }
+    BackHandler(enabled = open != null && !tv) { QueueNav.folder = null; QueueNav.note = "" }
     val pad = Space.side(tv)
     // Your own lists: those in their hours go to the top; the rest sit with Calendar and Favourites.
     @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
@@ -675,6 +677,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     }
     val nowLists = myLists.filterIsInstance<MyListsModel.Entry.Mine>().filter { it.l.on(MyListsModel.hour) }
     val openList = MyListsModel.open
+    if (tv) { BasketPanes(all, q.marks, myLists, onOpen); return }
     Box(Modifier.fillMaxSize()) {
         if (openList != null) {
             MyListScreen(openList, tv, pad, onOpen)
@@ -765,7 +768,13 @@ internal fun SmallPoster(titleId: String, w: androidx.compose.ui.unit.Dp) {
 
 /** A folder as Classic's list: each title with its mark and details, and a small poster beside it. */
 @Composable
-private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, String>, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
+private fun FolderList(
+    f: WFolder, items: List<Queue.Item>, marks: Map<String, String>, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit,
+    spot: Spot? = null,
+) {
+    var acting by remember(f) { mutableStateOf<Queue.Item?>(null) }
+    var choosing by remember(f) { mutableStateOf<Queue.Item?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var confirm by remember(f) { mutableStateOf(false) }
     var query by remember(f) { mutableStateOf("") }
     var stats by remember(f) { mutableStateOf(false) }
@@ -826,7 +835,7 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
         item(key = "head") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val sorts = f != WFolder.CALENDAR && f != WFolder.ALERTS
-                ScreenTop(f.title, tv, back = { QueueNav.folder = null; QueueNav.note = "" },
+                ScreenTop(f.title, tv, back = if (spot != null) null else ({ QueueNav.folder = null; QueueNav.note = "" }),
                     actions = {
                         if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now", kind = Kind.Quiet) { MyQueue.checkNow() }
                         if (f == WFolder.CHECKOUT) Button(if (WatchlistSync.running) "Checking…" else "Check watchlist", kind = Kind.Quiet) { WatchlistSync.check(force = true) }
@@ -885,11 +894,16 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             // Straight to its page: everything you can do with it is there.
             val hot = (f == WFolder.ALERTS && heading == "To act on" && i.line.startsWith("● ")) ||
                 (f == WFolder.READY && i.titleId !in readyBefore)
-            ListRow(markFor(f, marks, i), i, tv, pin = if (f == WFolder.ALERTS) null else i.titleId.ifEmpty { i.id }, hot = hot) {
-                onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)))
+            val firstId = groups.firstOrNull { it.second.isNotEmpty() }?.second?.first()?.id
+            ListRow(markFor(f, marks, i), i, tv, pin = if (f == WFolder.ALERTS || tv) null else i.titleId.ifEmpty { i.id }, hot = hot,
+                modifier = spot?.let { Modifier.spotItem(it, i.id, first = i.id == firstId, screen = "basket", key = "basket:rows:" + f.name) } ?: Modifier,
+                onMenu = if (tv) ({ acting = i }) else null) {
+                // On a TV, Check out's OK is the choice (the title page is one of them).
+                if (tv && f == WFolder.CHECKOUT) choosing = i
+                else onOpen(metaOfItem(i))
             }
-            // Check Out: what it can be, from what was found.
-            if (f == WFolder.CHECKOUT && NextStatus.of(i.id) != null) Row(Modifier.padding(start = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Check Out: what it can be, from what was found (a TV asks in a panel instead).
+            if (!tv && f == WFolder.CHECKOUT && NextStatus.of(i.id) != null) Row(Modifier.padding(start = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CheckOut.choices(i.type, i.id).forEach { c ->
                     Button(c.label, primary = c == CheckOut.Choice.NEXT) { MyQueue.choose(i, c) { QueueNav.note = it } }
                 }
@@ -956,6 +970,50 @@ private fun FolderList(f: WFolder, items: List<Queue.Item>, marks: Map<String, S
             }
         }
     }
+    acting?.let { i -> ActionPanel(i.name, i.line, rowActions(f, i, onOpen)) { acting = null } }
+    choosing?.let { i ->
+        // The title after this one, so the remote goes straight on to it once you've chosen.
+        val order = groups.flatMap { it.second }.map { it.id }
+        val next = order.getOrNull(order.indexOf(i.id) + 1) ?: order.getOrNull(order.indexOf(i.id) - 1)
+        val goOn: () -> Unit = {
+            spot?.let { s ->
+                if (next != null) s.id = next
+                scope.launch { repeat(40) { androidx.compose.runtime.withFrameNanos { }; if (s.focus()) return@launch } }
+            }
+        }
+        val checked = NextStatus.of(i.id) != null
+        val choices = if (!checked) emptyList() else CheckOut.choices(i.type, i.id)
+        val main = if (CheckOut.Choice.NEXT in choices) CheckOut.Choice.NEXT else choices.firstOrNull()
+        ActionPanel(i.name, if (checked) i.line else "Still checking for streams…",
+            choices.map { c -> Action(c.label, main = c == main) { MyQueue.choose(i, c) { QueueNav.note = it }; goOn() } } +
+                Action("Open title page", main = main == null) { onOpen(metaOfItem(i)) },
+        ) { choosing = null }
+    }
+}
+
+/** A Basket title as the screens' title type. */
+internal fun metaOfItem(i: Queue.Item) = Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId))
+
+/** What the Menu key offers on a Basket title: open it, pin it, and take it out of this folder. */
+internal fun rowActions(f: WFolder, i: Queue.Item, onOpen: (Meta) -> Unit): List<Action> {
+    val id = i.titleId.ifEmpty { i.id }
+    val pinned = MyQueue.isPinned(id)
+    val remove: (() -> Unit)? = when (f) {
+        WFolder.CONTINUE -> ({ MyQueue.removeFromContinue(i.id) })
+        WFolder.FAVOURITES -> ({ MyQueue.clearFavourites(listOf(i)) })
+        WFolder.READY -> ({ MyQueue.removeWaiting(i.id) })
+        WFolder.CHECKOUT -> ({ MyQueue.takeOut(listOf(i.id)) })
+        WFolder.NEXT -> ({ if (MyQueue.inNext(i.id)) MyQueue.toggleNext(i.id, i.type, i.name, i.year) })
+        else -> null
+    }
+    return listOfNotNull(
+        Action("Open", main = true) { onOpen(metaOfItem(i)) },
+        Action(if (pinned) "Unpin" else "Pin to the top") {
+            val now = MyQueue.togglePin(id, i.type, i.name, i.year)
+            QueueNav.note = if (now) "${i.name}: pinned" else "${i.name}: unpinned"
+        },
+        remove?.let { r -> Action("Remove from ${f.title}") { r(); QueueNav.note = "${i.name}: removed from ${f.title}" } },
+    )
 }
 
 /** Each section split into Films and Shows ("Ready · Films"); a section of one kind keeps its name. */
@@ -972,11 +1030,14 @@ internal fun byKind(groups: List<Pair<String, List<Queue.Item>>>): List<Pair<Str
 }
 
 @Composable
-internal fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = null, hot: Boolean = false, click: () -> Unit) {
+internal fun ListRow(
+    mark: String, i: Queue.Item, tv: Boolean, pin: String? = null, hot: Boolean = false,
+    modifier: Modifier = Modifier, onMenu: (() -> Unit)? = null, click: () -> Unit,
+) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Row(
-        Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (hot) Ink.amber else Ink.line, restWidth = if (hot) 2.dp else 1.dp).clip(shape).background(if (ring.on) Ink.raised else if (hot) Ink.amber.copy(alpha = 0.10f) else Color.Transparent)
+        modifier.fillMaxWidth().then(if (onMenu != null) Modifier.onMenuKey(onMenu) else Modifier).focusLook(ring, shape, rest = if (hot) Ink.amber else Ink.line, restWidth = if (hot) 2.dp else 1.dp).clip(shape).background(if (ring.on) Ink.raised else if (hot) Ink.amber.copy(alpha = 0.10f) else Color.Transparent)
             .clickable(onClick = click).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -996,6 +1057,7 @@ internal fun ListRow(mark: String, i: Queue.Item, tv: Boolean, pin: String? = nu
             "series" -> Glyph(Icons.Outlined.LiveTv, Ink.dim, IconSize.inline)
         }
         if (pin != null) PinButton(pin, i)
+        else if (MyQueue.isPinned(i.titleId.ifEmpty { i.id })) Glyph(Icons.Outlined.PushPin, Ink.amber, IconSize.inline)
         else Text("►", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
     }
 }
@@ -1190,6 +1252,146 @@ object ReleaseInfo {
         }) { r ->
             r.getOrNull()?.let { f -> days[id] = ComingSoon.day(f.releasedDay).takeIf { it > 0 } ?: 0L }
             next()
+        }
+    }
+}
+
+
+// ── Basket on a TV: two panes ─────────────────────────────────────────
+
+/** What the right pane shows when it's a shared list (opened as its own page with OK). */
+object TvBasket {
+    var shared by mutableStateOf<String?>(null)
+}
+
+/** Whether a folder is lit: something in it you haven't seen yet (new in Ready, Continue titles that stopped playing). */
+@Composable
+private fun isLit(f: WFolder, items: List<Queue.Item>): Boolean {
+    @Suppress("UNUSED_VARIABLE") val sv = ReadySeen.version + ContinueSeen.version
+    return (f == WFolder.READY && items.any { ReadySeen.isNew(it.titleId) }) ||
+        (f == WFolder.CONTINUE && items.any { it.line.contains(NOT_PLAYING) && ContinueSeen.isNew(it.titleId) })
+}
+
+/**
+ * Basket on a TV, like a file manager: the folders (then Calendar, Watched, Favourites, then your
+ * lists) down the left, and the titles of the one the remote is on down the right. Right goes in to
+ * the titles, Left or Back comes back to the folders, Left again (or Back) opens the menu. It starts
+ * on the lit folder (else Next watch), and comes back to where you were after a title page.
+ */
+@Composable
+private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, String>, myLists: List<MyListsModel.Entry>, onOpen: (Meta) -> Unit) {
+    val tv = true
+    val lit = shownFolders.firstOrNull { isLit(it, all[it].orEmpty()) } ?: WFolder.NEXT
+    val listId = MyListsModel.open
+    val shared = TvBasket.shared
+    val folder = QueueNav.folder ?: if (listId == null && shared == null) lit else null
+    val folders = Spots.of("basket:folders")
+    val rightKey = when {
+        folder != null -> "basket:rows:" + folder.name
+        listId != null -> "basket:list:" + listId
+        else -> "basket:shared"
+    }
+    val rows = Spots.of(rightKey)
+    var rightHas by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    ComeBack("basket") { folders }
+    BackHandler(enabled = rightHas) { folders.focus() }
+    fun show(f: WFolder?, l: String?, sh: String?) {
+        if (QueueNav.folder != f) QueueNav.folder = f
+        if (MyListsModel.open != l) MyListsModel.open = l
+        if (TvBasket.shared != sh) TvBasket.shared = sh
+        QueueNav.note = ""
+    }
+    fun into(key: String) = scope.launch { repeat(20) { androidx.compose.runtime.withFrameNanos { }; if (Spots.of(key).focus()) return@launch } }
+    fun line(key: String) = Modifier.spotItem(folders, key, first = key == "f:" + lit.name, screen = "basket", key = "basket:folders")
+
+    Row(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.width(320.dp).fillMaxHeight().spotGroup(folders),
+            state = QueueNav.overview,
+            contentPadding = PaddingValues(start = 32.dp, end = 12.dp, top = Space.top(tv), bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            item(key = "head") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Basket", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text, modifier = Modifier.weight(1f))
+                    RefreshAllLine(tv)
+                }
+            }
+            item(key = "streamwarn") { StreamBanner(tv) }
+            val split = shownFolders.indexOf(WFolder.CALENDAR)
+            fun LazyListScope.folderLines(list: List<WFolder>) = items(list, key = { "f:" + it.name }) { f ->
+                val its = all[f].orEmpty()
+                PaneLine(f.icon, f.title, BasketModel.lines[f] ?: status(f, its), its.map { it.titleId }, isLit(f, its), f == folder,
+                    line("f:" + f.name), onSelect = { show(f, null, null) }) { show(f, null, null); into("basket:rows:" + f.name) }
+            }
+            folderLines(shownFolders.take(split))
+            item(key = "apart") { PaneHeading("Also yours") }
+            folderLines(shownFolders.drop(split))
+            item(key = "lists") { PaneHeading("Lists") }
+            items(myLists, key = { "l:" + it.key }) { e ->
+                when (e) {
+                    is MyListsModel.Entry.Mine -> {
+                        val its = MyListsModel.titles(e.l)
+                        PaneLine(Icons.AutoMirrored.Outlined.PlaylistPlay, e.l.name, if (its.isEmpty()) "empty" else "${its.size}", its.map { it.id }, false,
+                            listId == e.l.id, line("l:" + e.l.id), onSelect = { show(null, e.l.id, null) }) { show(null, e.l.id, null); into("basket:list:" + e.l.id) }
+                    }
+                    is MyListsModel.Entry.Shared -> {
+                        val view = SharedModel.views[e.m.list]
+                        PaneLine(Icons.Outlined.Groups, view?.name ?: e.m.name, view?.let { "${it.toWatch.size} to watch" } ?: "shared", emptyList(), false,
+                            shared == e.m.list, line("s:" + e.m.list), onSelect = { show(null, null, e.m.list) }) { Pages.open(SharedListPage(e.m.list)) }
+                    }
+                }
+            }
+            item(key = "newlist") { NewListLine(tv) }
+        }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.line))
+        Box(Modifier.weight(1f).fillMaxHeight().onFocusChanged { rightHas = it.hasFocus }.spotGroup(rows)) {
+            when {
+                folder != null -> FolderList(folder, all[folder].orEmpty(), marks, tv, 32.dp, onOpen, spot = rows)
+                listId != null -> MyListScreen(listId, tv, 32.dp, onOpen, spot = rows)
+                else -> Box(Modifier.padding(32.dp)) { Notice("A shared list opens on its own page: press OK on it.") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaneHeading(text: String) {
+    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.label, color = Ink.dim,
+        modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 2.dp))
+}
+
+/**
+ * A folder (or list) in the TV Basket's left pane: icon, name, its line, a few small posters.
+ * The remote resting on it for a moment shows it on the right ([onSelect]); OK goes in ([onOk]).
+ */
+@Composable
+private fun PaneLine(
+    icon: ImageVector, title: String, status: String, posters: List<String>, lit: Boolean, shown: Boolean,
+    modifier: Modifier, onSelect: () -> Unit, onOk: () -> Unit,
+) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(12.dp)
+    LaunchedEffect(ring.on) { if (ring.on) { kotlinx.coroutines.delay(150); onSelect() } }
+    val tint = if (lit) Ink.amber else Ink.text
+    Column(
+        modifier.fillMaxWidth().focusLook(ring, shape, rest = if (lit) Ink.amber else Color.Transparent).clip(shape)
+            .background(if (ring.on || shown) Ink.raised else if (lit) Ink.amberTint else Color.Transparent)
+            .clickable(onClick = onOk).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Glyph(icon, tint, IconSize.big)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (status.isNotEmpty()) Text(status, fontFamily = Mono, fontSize = T.small, color = if (lit) Ink.amber else Ink.dim,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (shown) Text("›", fontFamily = Mono, fontSize = T.title, color = Ink.amber)
+        }
+        if (posters.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            posters.take(5).forEach { SmallPoster(it, 34.dp) }
         }
     }
 }

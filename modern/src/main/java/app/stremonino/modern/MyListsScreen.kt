@@ -257,11 +257,12 @@ private fun NameField(value: String, label: String, change: (String) -> Unit) {
 
 /** One of your lists, open: its titles with whether they play now, and its settings (name, hours, order). */
 @Composable
-fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
+fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit, spot: Spot? = null) {
     @Suppress("UNUSED_VARIABLE") val v = Library.version
     @Suppress("UNUSED_VARIABLE") val c = QueueNav.checked
     val l = MyListsModel.byId(id)
-    BackHandler { MyListsModel.open = null; QueueNav.note = "" }
+    BackHandler(enabled = spot == null) { MyListsModel.open = null; QueueNav.note = "" }
+    var acting by remember(id) { mutableStateOf<Queue.Item?>(null) }
     if (l == null) { LaunchedEffect(Unit) { MyListsModel.open = null }; return }
     LaunchedEffect(id) { MyListsModel.check(l) }
     var editing by remember(id) { mutableStateOf(false) }
@@ -281,7 +282,7 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
     ) {
         item(key = "head") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScreenTop(l.name, tv, back = { MyListsModel.open = null; QueueNav.note = "" },
+                ScreenTop(l.name, tv, back = if (spot != null) null else ({ MyListsModel.open = null; QueueNav.note = "" }),
                     actions = { Button(if (editing) "Done" else "Edit list", primary = editing, kind = if (editing) Kind.Main else Kind.Quiet) { editing = !editing; name = l.name; confirmDelete = false } },
                     toolbar = if (items.isEmpty()) null else ({
                         ToolChip("Both", on = kind == null) { MyListsModel.kinds[id] = null }
@@ -305,7 +306,10 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
             }
             items(list, key = { heading + "/" + it.id }) { i ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ListRow("", i, tv, pin = i.titleId) {
+                    val firstId = groups.firstOrNull { it.second.isNotEmpty() }?.second?.first()?.id
+                    ListRow("", i, tv, pin = if (tv) null else i.titleId,
+                        modifier = spot?.let { Modifier.spotItem(it, i.id, first = i.id == firstId, screen = "basket", key = "basket:list:" + id) } ?: Modifier,
+                        onMenu = if (tv) ({ acting = i }) else null) {
                         onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)))
                     }
                     if (editing) Button("Take ${i.name} off ${l.name}") { MyListsModel.remove(l, i.id); QueueNav.note = "${i.name}: off ${l.name}" }
@@ -322,6 +326,14 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
                     fontFamily = Body, fontSize = T.meta, color = Ink.dim)
             }
         }
+    }
+    acting?.let { i ->
+        val pinned = MyQueue.isPinned(i.titleId)
+        ActionPanel(i.name, i.line, listOf(
+            Action("Open", main = true) { onOpen(metaOfItem(i)) },
+            Action(if (pinned) "Unpin" else "Pin to the top") { MyQueue.togglePin(i.titleId, i.type, i.name, i.year) },
+            Action("Take off ${l.name}") { MyListsModel.remove(l, i.id); QueueNav.note = "${i.name}: off ${l.name}" },
+        )) { acting = null }
     }
 }
 
