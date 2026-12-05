@@ -202,7 +202,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 item(key = "seasons") {
                     val seasons = episodes.map { it.season }.distinct()
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(seasons) { s -> Chip("Season $s", s == shown) { season = s } }
+                        items(seasons) { s -> ToolChip("Season $s", on = s == shown) { season = s } }
                     }
                 }
                 items(episodes.filter { it.season == shown }, key = { it.id }) { v ->
@@ -348,20 +348,6 @@ private fun playLabel(f: Full, t: WatchState.Target, item: LibraryItems.Info?): 
 private fun Badge(text: String) {
     Text(text, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 7.dp, vertical = 3.dp))
-}
-
-@Composable
-private fun Chip(label: String, on: Boolean, click: () -> Unit) {
-    val ring = rememberFocus()
-    val shape = RoundedCornerShape(20.dp)
-    Box(
-        Modifier.heightIn(min = 40.dp).focusLook(ring, shape, rest = Ink.line).clip(shape)
-            .background(if (on) Ink.text else Color.Transparent)
-            .clickable(onClick = click).padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = if (on) Ink.onAmber else Ink.dim)
-    }
 }
 
 @Composable
