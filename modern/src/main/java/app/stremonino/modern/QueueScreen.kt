@@ -1367,7 +1367,8 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
         HintLine(if (rightHas) "OK Open  ·  Menu Actions  ·  Back Folders" else "OK Open  ·  Back Menu", Modifier.padding(start = 44.dp, bottom = 14.dp))
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.line))
-        Box(Modifier.weight(1f).fillMaxHeight().onFocusChanged { rightHas = it.hasFocus }.spotGroup(rows)) {
+        // Clear of the screen's right edge (TVs cut a little off each side).
+        Box(Modifier.weight(1f).fillMaxHeight().padding(end = 24.dp).onFocusChanged { rightHas = it.hasFocus }.spotGroup(rows)) {
             when {
                 folder != null -> FolderList(folder, all[folder].orEmpty(), marks, tv, 32.dp, onOpen, spot = rows)
                 listId != null -> MyListScreen(listId, tv, 32.dp, onOpen, spot = rows)

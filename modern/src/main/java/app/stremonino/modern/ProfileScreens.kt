@@ -131,7 +131,8 @@ fun ProfilesSection(tv: Boolean) {
     var failed by remember { mutableStateOf("") }
     val s = Kids.state()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Profiles", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, modifier = Modifier.padding(top = 8.dp))
+        // A TV's panel is already headed Profiles.
+        if (!tv) Text("Profiles", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, modifier = Modifier.padding(top = 8.dp))
         Profiles.all().forEach { p ->
             val here = p.id == Profiles.currentId
             val tag = listOfNotNull(if (here) "in use" else null, if (p.isStremioProfile) "Stremio profile of ${Profiles.mainOf(p)?.name ?: "a login"}" else null,

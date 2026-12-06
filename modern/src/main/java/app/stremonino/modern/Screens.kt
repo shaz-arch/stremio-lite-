@@ -187,10 +187,14 @@ private fun InfoBand(marks: Map<String, String>) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(bits.joinToString("  ·  "), fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
-                if (mark.isNotEmpty() && BrowseFocus.flash.isEmpty()) Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
             }
             if (BrowseFocus.flash.isNotEmpty()) Text(BrowseFocus.flash, fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
-            else HintLine(if (mark.isEmpty()) "OK Open  ·  ▶‖ Checkout" else "OK Open  ·  ▶‖ Checkout (again: take it off)", Modifier.padding(bottom = 0.dp))
+            else Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Where it is in your Basket, then the remote's keys (out of the details line, so the genres keep their room).
+                val said = when (val w = Glyphs.word(mark)) { "next" -> "In Next watch"; "checkout" -> "In Checkout"; else -> w.replaceFirstChar { it.uppercase() } }
+                if (mark.isNotEmpty()) Text(said, fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1)
+                HintLine("OK Open  ·  ▶‖ Checkout", Modifier.padding(top = 0.dp))
+            }
             if (m.description.isNotEmpty()) Text(m.description, fontFamily = Body, fontSize = T.label, lineHeight = 21.sp, color = Ink.text,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }

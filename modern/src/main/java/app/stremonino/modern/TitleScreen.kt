@@ -47,6 +47,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -193,17 +196,30 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     var inEpisodes by remember(m.id) { mutableStateOf(false) }
     var episodeMenu by remember(m.id) { mutableStateOf<Video?>(null) }
     var storyCut by remember(m.id) { mutableStateOf(false) }
+    val page = rememberScrollState()
+    // Back up to the full top, the remote on Play best (it's hidden while you're in the episodes).
+    val toPlay: () -> Unit = {
+        scope.launch {
+            inEpisodes = false
+            androidx.compose.runtime.withFrameNanos { }; androidx.compose.runtime.withFrameNanos { }
+            runCatching { play.requestFocus() }
+            page.animateScrollTo(0)
+        }
+    }
     val pickEpisode: (Video) -> Unit = { v ->
         // Picks it: Play best (at the top) now says this episode. Press it to play.
         chosen = v.id
-        if (tv) runCatching { play.requestFocus() } else scope.launch { listState.animateScrollToItem(0) }
+        if (tv) toPlay() else scope.launch { listState.animateScrollToItem(0) }
     }
+    // In the episodes, the top shrinks to the show and the lit episode: back to the top of the page,
+    // so the band and the row are on screen together (Stremio's way).
+    LaunchedEffect(inEpisodes) { if (tv && inEpisodes) page.animateScrollTo(0) }
 
     Box(Modifier.fillMaxSize().background(Ink.ground)) {
         Backdrop(f?.background?.ifEmpty { null } ?: m.background.ifEmpty { f?.poster ?: m.poster }, tv)
 
         val head: @Composable () -> Unit = {
-            Heads(m, f, item, target, pick != null, error, tv, play, targetWatch, if (tv && inEpisodes) lit else null,
+            Heads(m, f, item, target, pick != null, error, tv, play, targetWatch, if (tv && inEpisodes) lit else null, compact = tv && inEpisodes,
                 onPlay = { targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) } },
                 onFromStart = { targetWatch?.let { Playback.playBest(it, 0) } },
                 onStreams = { targetWatch?.let { Playback.look(it); panel = true } },
@@ -218,17 +234,21 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
             Column(
                 // The remote's Play button plays best from anywhere on the page.
                 Modifier.fillMaxSize().onPlayKey { targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) } }
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(page)
                     .padding(start = Space.side(true), end = Space.side(true), top = 36.dp, bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { head() }
-                HintLine(if (episodes.isNotEmpty() && !collection) "▶‖ Play best  ·  OK on an episode: pick it  ·  Menu: more  ·  Back Leave" else "▶‖ Play best  ·  OK Choose  ·  Back Leave")
+                HintLine(when {
+                    inEpisodes -> "OK Pick it  ·  Menu: play it  ·  Up: back to Play best"
+                    episodes.isNotEmpty() && !collection -> "▶‖ Play best  ·  OK on an episode: pick it  ·  Menu: more  ·  Back Leave"
+                    else -> "▶‖ Play best  ·  OK Choose  ·  Back Leave"
+                })
                 if (f != null && episodes.isNotEmpty() && !collection) {
                     @Suppress("UNUSED_VARIABLE") val sc = seasonScores
                     EpisodeStrip(episodes, shown, target?.video, today, watched, item,
-                        pickSeason = { season = it }, onLit = { lit = it }, onInside = { inEpisodes = it },
-                        click = pickEpisode, menu = { episodeMenu = it })
+                        pickSeason = { season = it }, onLit = { lit = it }, onInside = { if (it) inEpisodes = true },
+                        onUp = toPlay, click = pickEpisode, menu = { episodeMenu = it })
                 }
                 if (targetWatch != null && !collection) StreamStrip(targetWatch, target?.resumeAt ?: 0)
                 if (f != null) Column(Modifier.widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { details() }
@@ -295,7 +315,7 @@ private fun Backdrop(url: String?, tv: Boolean) {
 @Composable
 private fun Heads(
     m: Meta, f: Full?, item: LibraryItems.Info?, target: WatchState.Target?, picked: Boolean, error: String, tv: Boolean,
-    play: FocusRequester, w: Watch?, lit: Video?,
+    play: FocusRequester, w: Watch?, lit: Video?, compact: Boolean = false,
     onPlay: () -> Unit, onFromStart: () -> Unit, onStreams: () -> Unit, onCheck: () -> Unit, close: () -> Unit,
     onPart: (Meta) -> Unit = {}, onStoryCut: (Boolean) -> Unit = {},
 ) {
@@ -345,6 +365,8 @@ private fun Heads(
                 color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+    // In the episodes (TV): only the show and the lit episode at the top; Up brings the rest back.
+    if (compact) return
     // Play best: what it will play, and under it how the look for streams is going.
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Not highlighted once this page has found nothing that opens (waiting for a stream is the step then).
@@ -512,8 +534,12 @@ private fun StreamRow(text: String, detail: String, picked: Boolean, click: () -
 @Composable
 private fun EpisodeStrip(
     episodes: List<Video>, shown: Int?, target: Video?, today: String, watched: Set<String>, item: LibraryItems.Info?,
-    pickSeason: (Int) -> Unit, onLit: (Video?) -> Unit, onInside: (Boolean) -> Unit, click: (Video) -> Unit, menu: (Video) -> Unit,
+    pickSeason: (Int) -> Unit, onLit: (Video?) -> Unit, onInside: (Boolean) -> Unit, onUp: () -> Unit, click: (Video) -> Unit, menu: (Video) -> Unit,
 ) {
+    // Up from the strip's top row goes back to Play best (it's out of view while you're down here).
+    val up = Modifier.onPreviewKeyEvent { e ->
+        if (e.key == androidx.compose.ui.input.key.Key.DirectionUp && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) { onUp(); true } else false
+    }
     val seasons = episodes.map { it.season }.distinct()
     val these = episodes.filter { it.season == shown }
     // A week back: episodes out since then (and not watched) say NEW.
@@ -525,14 +551,17 @@ private fun EpisodeStrip(
         Modifier.padding(top = 8.dp).onFocusChanged { onInside(it.hasFocus); if (!it.hasFocus) onLit(null) },
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (seasons.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (seasons.size > 1) LazyRow(up, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(seasons) { s -> ToolChip("Season $s", on = s == shown) { pickSeason(s) } }
         }
         else Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-        LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+        // The lit episode stays at the left edge (as Browse's rows).
+        PinOnTv(true, 0.dp) {
+        LazyRow(if (seasons.size > 1) Modifier else up, state = row, horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
             items(these, key = { it.id }) { v ->
                 EpisodeCard(v, today, weekAgo, watched, item, v.id == target?.id, onLit = { onLit(v) }, menu = { menu(v) }) { click(v) }
             }
+        }
         }
     }
 }
@@ -614,6 +643,7 @@ private fun StreamStrip(w: Watch, startAt: Long) {
             items(addons, key = { "a:$it" }) { a -> ToolChip(a, on = addon == a) { addon = a } }
         }
         val list = ranked.filter { addon == null || it.first.addon == addon }
+        PinOnTv(true, 0.dp) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
             if (!mine) item(key = "look") { StreamCard("Look for streams", "Finds what plays, as Play best does", "", false, false) { Playback.look(w) } }
             items(list, key = { "s" + it.first.order }) { (s, score) ->
@@ -623,8 +653,9 @@ private fun StreamStrip(w: Watch, startAt: Long) {
                 StreamCard(s.summary, detail, if (picked) "PLAY BEST'S PICK" else "", picked, score == null) { Playback.play(w, s, startAt) }
             }
             if (mine && f!!.done && ranked.isEmpty()) item(key = "none") {
-                StreamCard("Nothing found", "More › Check streams again, or wait for a stream from the Basket", "", false, true) { Playback.look(w, fresh = true) }
+                StreamCard("Nothing found", "More › Check streams again, or Follow a stream", "", false, true) { Playback.look(w, fresh = true) }
             }
+        }
         }
     }
 }
@@ -1018,7 +1049,7 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
         Section("Where to watch (${WhereToWatch.regionName(region)})")
         val w = where
         when {
-            tmdb.isBlank() -> Text("Add a TMDB key to see this (Classic: Settings › Where to watch).", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+            tmdb.isBlank() -> Text("Add a TMDB key to see this (You › App › Your keys).", fontFamily = Body, fontSize = T.label, color = Ink.dim)
             w == null -> Text(whereNote, fontFamily = Body, fontSize = T.label, color = Ink.dim)
             else -> {
                 w.released.forEach { (k, v) -> InfoLine(k, v) }

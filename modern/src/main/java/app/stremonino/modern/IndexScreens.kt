@@ -229,8 +229,9 @@ fun ListLine(label: String, detail: String, tv: Boolean, click: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(label, fontFamily = Body, fontSize = T.body, color = Ink.text,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (detail.isNotEmpty()) Text(detail, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1)
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (detail.isNotEmpty()) Text(detail, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.widthIn(max = 360.dp))
     }
 }
 

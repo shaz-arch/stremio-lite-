@@ -424,10 +424,11 @@ fun StreamBanner(tv: Boolean) {
     val line = StreamWatch.line()
     if (!line.startsWith("working")) return
     val ring = rememberFocus()
+    // On a TV it's only a line to read (not a stop for the remote) while all is well.
     androidx.compose.foundation.layout.Row(
-        androidx.compose.ui.Modifier.focusLook(ring, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+        (if (tv) androidx.compose.ui.Modifier else androidx.compose.ui.Modifier.focusLook(ring, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .clickable { Pages.open(HealthPage()) }.padding(horizontal = 6.dp, vertical = 4.dp),
+            .clickable { Pages.open(HealthPage()) }).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
