@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -1483,10 +1484,13 @@ internal fun BasketHome(
         shelf("better", "Better versions", Icons.Outlined.HighQuality, g.better, WFolder.WAITING, badge = { "have: " + it.line.removePrefix("have: ").take(12) }) { QueueNav.folder = WFolder.WAITING }
 
         // Following: what you're keen on but will wait for (films not out to stream, new seasons), nearest first.
-        val later = (g.stream + g.seasons).sortedBy { dateKey(it.line) }
+        val streams = g.stream.sortedBy { dateKey(it.line) }
+        val seasons = g.seasons.sortedBy { dateKey(it.line) }
+        val later = streams + seasons
         if (later.isNotEmpty()) {
             item(key = "s-follow") { SectionLabel("Following", pad) }
-            shelf("following", "Waiting to stream or a new season", WFolder.WAITING.icon, later, WFolder.WAITING) { QueueNav.folder = WFolder.WAITING }
+            shelf("streams", "New streams", Icons.Outlined.Movie, streams, WFolder.WAITING) { QueueNav.folder = WFolder.WAITING }
+            shelf("seasons", "Next seasons", Icons.Outlined.LiveTv, seasons, WFolder.WAITING) { QueueNav.folder = WFolder.WAITING }
         }
 
         // Lists, each a row of posters (the ones with something in them).
@@ -1674,11 +1678,14 @@ private fun ShelfRow(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Glyph(icon, Ink.amber, IconSize.inline)
-            Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false))
-            Text("${items.size}", fontFamily = Mono, fontSize = T.meta, color = Ink.dim, modifier = Modifier.weight(1f))
-            Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber)
+            // Name and count take what they need; See all keeps to the right.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Glyph(icon, Ink.amber, IconSize.inline)
+                Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                Text("${items.size}", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+            }
+            Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber, maxLines = 1)
         }
         androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(items.take(20), key = { it.id }) { i -> BasketPoster(i, badge(i), { tap(i) }, { hold(i) }) }
