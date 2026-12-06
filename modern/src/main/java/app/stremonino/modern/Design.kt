@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -425,4 +430,84 @@ fun Modifier.onPlayKey(run: () -> Unit): Modifier = this.onPreviewKeyEvent {
         if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) run()
         true
     } else false
+}
+
+// ── TV: a list of sections on the left, the lit one's contents on the right (origin's settings) ──
+
+/** Which section each [TvPanes] screen was last on, so coming back opens there. */
+object PanesMemory { val lit = HashMap<String, String>() }
+
+/**
+ * A TV screen in two panes, the Basket's route: the sections down the left (the remote resting on one
+ * shows it on the right), Right or OK goes into it, Left or Back comes out again. A hint line says so.
+ */
+@Composable
+fun TvPanes(key: String, title: String, line: String, sections: List<Pair<String, androidx.compose.foundation.lazy.LazyListScope.() -> Unit>>) {
+    if (sections.isEmpty()) return
+    var lit by remember { mutableStateOf(PanesMemory.lit[key]?.takeIf { k -> sections.any { it.first == k } } ?: sections.first().first) }
+    val tabs = remember { HashMap<String, androidx.compose.ui.focus.FocusRequester>() }
+    var inPanel by remember { mutableStateOf(false) }
+    val moves = androidx.compose.ui.platform.LocalFocusManager.current
+    BackHandler(enabled = inPanel) { runCatching { tabs[lit]?.requestFocus() } }
+    Row(
+        Modifier.fillMaxSize().padding(start = Space.side(true), end = Space.side(true), top = Space.top(true), bottom = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(28.dp),
+    ) {
+        Column(Modifier.width(290.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ScreenTop(title, true, line = line)
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                sections.forEach { (name, _) ->
+                    PaneTab(name, on = name == lit, Modifier.focusRequester(tabs.getOrPut(name) { androidx.compose.ui.focus.FocusRequester() }),
+                        onLit = { lit = name; PanesMemory.lit[key] = name }) {
+                        lit = name; PanesMemory.lit[key] = name
+                        moves.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
+                    }
+                }
+            }
+            HintLine(if (inPanel) "OK Choose  ·  Back Sections" else "OK Open  ·  Back Leave")
+        }
+        val shape = RoundedCornerShape(16.dp)
+        Box(Modifier.weight(1f).fillMaxHeight().clip(shape).background(Ink.raised).onFocusChanged { inPanel = it.hasFocus }) {
+            val body = sections.firstOrNull { it.first == lit }?.second
+            if (body != null) androidx.compose.runtime.key(lit) {
+                androidx.compose.foundation.lazy.LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    item(key = "pane:title") {
+                        Text(lit, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text,
+                            modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
+                    }
+                    body()
+                }
+            }
+        }
+    }
+}
+
+/** A section in [TvPanes]' left pane: amber while it's the one shown on the right. */
+@Composable
+private fun PaneTab(name: String, on: Boolean, modifier: Modifier, onLit: () -> Unit, click: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(10.dp)
+    androidx.compose.runtime.LaunchedEffect(ring.on) { if (ring.on) { kotlinx.coroutines.delay(120); onLit() } }
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 46.dp).focusLook(ring, shape).clip(shape)
+            .background(if (ring.on) Ink.raised else if (on) Ink.amberTint else Color.Transparent)
+            .clickable(onClick = click).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = if (on) Ink.amber else Ink.text,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (on) Text("›", fontFamily = Mono, fontSize = T.title, color = Ink.amber)
+    }
+}
+
+/** On a TV, the remote's keys for this screen, along the bottom: "OK Open · Menu More · Back Leave". */
+@Composable
+fun HintLine(text: String, modifier: Modifier = Modifier) {
+    if (!LocalTv.current) return
+    Text(text, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1, modifier = modifier.padding(top = 6.dp))
 }

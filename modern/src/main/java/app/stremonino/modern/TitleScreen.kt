@@ -216,11 +216,14 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         if (tv) {
             // One column, one press between rows: the top, the episodes, the streams, then the details.
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                // The remote's Play button plays best from anywhere on the page.
+                Modifier.fillMaxSize().onPlayKey { targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) } }
+                    .verticalScroll(rememberScrollState())
                     .padding(start = Space.side(true), end = Space.side(true), top = 36.dp, bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { head() }
+                HintLine(if (episodes.isNotEmpty() && !collection) "▶‖ Play best  ·  OK on an episode: pick it  ·  Menu: more  ·  Back Leave" else "▶‖ Play best  ·  OK Choose  ·  Back Leave")
                 if (f != null && episodes.isNotEmpty() && !collection) {
                     @Suppress("UNUSED_VARIABLE") val sc = seasonScores
                     EpisodeStrip(episodes, shown, target?.video, today, watched, item,

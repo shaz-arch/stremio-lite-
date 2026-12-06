@@ -2,6 +2,11 @@ package app.stremonino.modern
 
 import app.stremiolite.StremioProfiles
 import androidx.compose.foundation.background
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,35 +32,90 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** "Who's watching?" at start (two or more profiles): pick one, or carry on with the last. */
+/**
+ * "Who's watching?" at start (two or more profiles), Stremio's way: round tiles in the middle, each
+ * login followed by its Stremio profiles, with PIN and kids marks; a dotted Add. Menu on a tile (TV)
+ * or a long press (phone) has its choices: switch, kids lock, its Stremio profiles.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun WhoScreen(tv: Boolean, done: () -> Unit) {
     val act = LocalContext.current as? android.app.Activity
     @Suppress("UNUSED_VARIABLE") val v = Kids.version
     val s = Kids.state()
-    Box(Modifier.fillMaxSize().background(Ink.ground), contentAlignment = Alignment.TopCenter) {
+    var note by remember { mutableStateOf("") }
+    var menu by remember { mutableStateOf<Profiles.Profile?>(null) }
+    // Each login, then its Stremio profiles beside it.
+    val all = Profiles.all()
+    val ordered = all.filter { !it.isStremioProfile }.flatMap { m -> listOf(m) + all.filter { it.isStremioProfile && it.parent == m.id } } +
+        all.filter { p -> p.isStremioProfile && all.none { it.id == p.parent } }
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    fun pick(p: Profiles.Profile) { if (p.id == Profiles.currentId) done() else act?.let { a -> Profiles.use(a, p) { note = it } } }
+    Box(Modifier.fillMaxSize().background(Ink.ground), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().statusBarsPadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = if (tv) 48.dp else 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = if (tv) 40.dp else 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             Text("Who's watching?", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text)
-            var note by remember { mutableStateOf("") }
-            Profiles.all().forEach { p ->
-                val here = p.id == Profiles.currentId
-                val tags = listOfNotNull(if (p.pinned) "PIN" else null, if (s.isLocked(p.id)) "kids" else null)
-                Button(p.name + tags.joinToString("") { "  ·  $it" }, Modifier.fillMaxWidth(), primary = here) {
-                    if (here) done() else act?.let { a -> Profiles.use(a, p) { note = it } }
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.widthIn(max = if (tv) 900.dp else 560.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (tv) 28.dp else 18.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                ordered.forEachIndexed { k, p ->
+                    val here = p.id == Profiles.currentId
+                    val tags = listOfNotNull(if (p.pinned) "PIN" else null, if (s.isLocked(p.id)) "kids" else null,
+                        if (p.isStremioProfile) "on " + (Profiles.mainOf(p)?.name ?: "a login") else null).joinToString(" · ")
+                    ProfileTile(p.name, tags, here, tv, if (here || (k == 0 && ordered.none { it.id == Profiles.currentId })) Modifier.focusRequester(first) else Modifier,
+                        onMenu = { menu = p }) { pick(p) }
                 }
+                ProfileTile("Add", "a login or a profile", false, tv, Modifier, add = true, onMenu = {}) { act?.let { Profiles.addNew(it) } }
             }
             if (note.isNotEmpty()) Notice(note, Mood.Problem)
-            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Ink.line).padding(top = 1.dp))
-            // As Classic: a new profile (create a free Stremio account, sign in with a code or with
-            // email and password), and managing them (You › Profiles: rename, kids lock, remove).
-            Button("Add a profile", Modifier.fillMaxWidth()) { act?.let { Profiles.addNew(it) } }
-            Button("Manage profiles", Modifier.fillMaxWidth()) { TabNav.request = Tab.You; done() }
-            Button("Don't ask at start", Modifier.fillMaxWidth()) { Profiles.askAtStart = false; done() }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button("Manage profiles", kind = Kind.Quiet) { PanesMemory.lit["you"] = "Profiles"; TabNav.request = Tab.You; done() }
+                Button("Don't ask at start", kind = Kind.Quiet) { Profiles.askAtStart = false; done() }
+            }
+            HintLine("OK Watch  ·  Menu Edit")
+            if (!tv) Text("Press and hold a profile to edit it.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
         }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { first.requestFocus() } }
+    menu?.let { p ->
+        ActionPanel(p.name, actions = buildList {
+            add(Action(if (p.id == Profiles.currentId) "Carry on as ${p.name}" else "Watch as ${p.name}", main = true) { pick(p) })
+            // Renaming, the kids lock and Stremio profiles live in You › Profiles (a TV opens You on that section).
+            add(Action("Edit: rename, kids lock, Stremio profiles") { PanesMemory.lit["you"] = "Profiles"; TabNav.request = Tab.You; done() })
+        }) { menu = null }
+    }
+}
+
+/** A round tile on Who's watching: the first letter on a circle, the name under it, its marks under that. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ProfileTile(name: String, tags: String, here: Boolean, tv: Boolean, modifier: Modifier, add: Boolean = false,
+                        onMenu: () -> Unit, click: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+    val d = if (tv) 104.dp else 84.dp
+    Column(Modifier.width(d + 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            modifier.size(d).focusLook(ring, shape, rest = if (add) Ink.dim else if (here) Ink.amber else Ink.line, restWidth = if (here) 2.dp else 1.dp, grow = true)
+                .clip(shape)
+                .background(if (here) Ink.amberTint else if (ring.on) Ink.raised else Ink.ground)
+                .onMenuKey(onMenu)
+                .combinedClickable(onClick = click, onLongClick = onMenu),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (add) "+" else name.trim().take(1).uppercase(), fontFamily = Display, fontWeight = FontWeight.Bold,
+                fontSize = if (tv) 44.sp else 36.sp, color = if (here) Ink.amber else if (add) Ink.dim else Ink.text)
+        }
+        Text(name, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = if (ring.on || here) Ink.text else Ink.dim,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (tags.isNotEmpty()) Text(tags, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

@@ -3,6 +3,8 @@
 package app.stremonino.modern
 
 import androidx.compose.foundation.background
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -84,6 +86,17 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!tv) ScreenTop("Browse", tv, line = if (HomeModel.rows.isEmpty()) "" else "${HomeModel.rows.size} rows · for browsing")
+                // A phone: what's lined up (Ready, then Next watch) as a hero that turns over by itself,
+                // and chips for films, shows or the Index (the stick has the band and the rail instead).
+                if (!tv) {
+                    Hero(onOpen)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ToolChip("All", on = BrowseFocus.kind == "") { BrowseFocus.kind = "" }
+                        ToolChip("Films", on = BrowseFocus.kind == "movie") { BrowseFocus.kind = "movie" }
+                        ToolChip("Shows", on = BrowseFocus.kind == "series") { BrowseFocus.kind = "series" }
+                        ToolChip("Index ›") { TabNav.request = Tab.Index }
+                    }
+                }
                 StreamBanner(tv)
                 if (HomeModel.status.isNotEmpty()) {
                     val failed = HomeModel.status.startsWith("Couldn't")
@@ -92,7 +105,8 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             }
         }
         if (going.isNotEmpty()) item(key = "continue") { ContinueRow(going, tv, pad, onOpen) }
-        items(HomeModel.rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
+        val kind = if (tv) "" else BrowseFocus.kind
+        items(HomeModel.rows.filter { kind.isEmpty() || it.catalog.type == kind }, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
     }
     }
     }
@@ -119,6 +133,9 @@ fun PinOnTv(tv: Boolean, lead: Dp, content: @Composable () -> Unit) {
 /** The poster the remote is on, on Browse (a TV shows its details in [InfoBand]). */
 object BrowseFocus {
     var meta by mutableStateOf<Meta?>(null)
+    /** Phone: the chip picked above the rows ("" all, "movie" films, "series" shows). */
+    var kind by mutableStateOf("")
+
     /** What the remote's Play button just did ("✓ In Checkout"), shown in the band for the lit title. */
     var flash by mutableStateOf("")
 
@@ -173,9 +190,47 @@ private fun InfoBand(marks: Map<String, String>) {
                 if (mark.isNotEmpty() && BrowseFocus.flash.isEmpty()) Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
             }
             if (BrowseFocus.flash.isNotEmpty()) Text(BrowseFocus.flash, fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
-            else if (mark.isEmpty()) Text("▶‖ Play button: put it in Checkout", fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
+            else HintLine(if (mark.isEmpty()) "OK Open  ·  ▶‖ Checkout" else "OK Open  ·  ▶‖ Checkout (again: take it off)", Modifier.padding(bottom = 0.dp))
             if (m.description.isNotEmpty()) Text(m.description, fontFamily = Body, fontSize = T.label, lineHeight = 21.sp, color = Ink.text,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * The phone's hero: what's lined up to watch (Ready first, then Next watch), one at a time on a wide
+ * picture, turning over every few seconds. Tap opens it, where Play best is waiting.
+ */
+@Composable
+private fun Hero(onOpen: (Meta) -> Unit) {
+    val version = Library.version
+    val picks = remember(version) {
+        val q = MyQueue.lists()
+        (q.ready.map { Triple(it.id, it.type, it.name) to "READY" } + q.next.filter { !it.isEpisode }.map { Triple(it.id, it.type, it.name) to "NEXT WATCH" })
+            .distinctBy { it.first.first }.take(6)
+    }
+    if (picks.isEmpty()) return
+    var at by remember { mutableIntStateOf(0) }
+    LaunchedEffect(picks.size) { while (true) { kotlinx.coroutines.delay(6_000); at = (at + 1) % picks.size } }
+    val (t, label) = picks[at % picks.size]
+    val (id, type, name) = t
+    val shape = RoundedCornerShape(14.dp)
+    val wide = if (id.startsWith("tt")) "https://images.metahub.space/background/medium/$id/img" else ""
+    val meta = Meta(id, type, name, "", "", "", emptyList(), "", poster = Library.poster(id))
+    Box(Modifier.fillMaxWidth().height(190.dp).clip(shape).background(Ink.raised).clickable { onOpen(meta) }) {
+        if (wide.isNotEmpty()) AsyncImage(model = wide, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else PosterImage(id, type, meta.poster, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.35f to Color.Transparent, 1f to Ink.scrim)))
+        Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber,
+                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 6.dp, vertical = 2.dp))
+            Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (picks.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                picks.indices.forEach { k ->
+                    Box(Modifier.size(if (k == at % picks.size) 14.dp else 6.dp, 6.dp).clip(RoundedCornerShape(3.dp))
+                        .background(if (k == at % picks.size) Ink.amber else Ink.onScrim.copy(alpha = 0.5f)))
+                }
+            }
         }
     }
 }

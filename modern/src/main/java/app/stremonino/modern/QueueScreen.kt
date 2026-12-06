@@ -1306,8 +1306,9 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
     fun line(key: String) = Modifier.spotItem(folders, key, first = key == "f:" + lit.name, screen = "basket", key = "basket:folders")
 
     Row(Modifier.fillMaxSize()) {
+        Column(Modifier.width(320.dp).fillMaxHeight()) {
         LazyColumn(
-            Modifier.width(320.dp).fillMaxHeight().spotGroup(folders),
+            Modifier.fillMaxWidth().weight(1f).spotGroup(folders),
             state = QueueNav.overview,
             contentPadding = PaddingValues(start = 32.dp, end = 12.dp, top = Space.top(tv), bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1344,6 +1345,8 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
                 }
             }
             item(key = "newlist") { NewListLine(tv) }
+        }
+        HintLine(if (rightHas) "OK Open  ·  Menu Actions  ·  Back Folders" else "OK Open  ·  Back Menu", Modifier.padding(start = 44.dp, bottom = 14.dp))
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.line))
         Box(Modifier.weight(1f).fillMaxHeight().onFocusChanged { rightHas = it.hasFocus }.spotGroup(rows)) {

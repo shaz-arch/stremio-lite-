@@ -74,106 +74,120 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
     var reloadNote by remember { mutableStateOf("") }
     val c = LocalContext.current
     var bg by remember { mutableStateOf("") }
-    YouList(tv, youScroll) {
-        // Read inside the list, so each line redraws when its value changes.
-        @Suppress("UNUSED_VARIABLE") val kv = Kids.version
-        @Suppress("UNUSED_VARIABLE") val sv = SleepArm.version
-        @Suppress("UNUSED_VARIABLE") val wv = StreamWatch.version
-        @Suppress("UNUSED_VARIABLE") val v = ver
-        @Suppress("UNUSED_VARIABLE") val lv = Look.mode
-        item(key = "head") { ScreenTop("You", tv, line = (Profiles.current()?.name ?: "You") + "  ·  " + Account.email.ifEmpty { "signed in" }) }
-        // A locked (kids) profile: settings, profiles and signing out are behind the parent PIN.
-        if (Kids.locked() && !unlocked) {
+    // Read here, so each line redraws when its value changes.
+    @Suppress("UNUSED_VARIABLE") val kv = Kids.version
+    @Suppress("UNUSED_VARIABLE") val sv = SleepArm.version
+    @Suppress("UNUSED_VARIABLE") val wv = StreamWatch.version
+    @Suppress("UNUSED_VARIABLE") val v = ver
+    @Suppress("UNUSED_VARIABLE") val lv = Look.mode
+    @Suppress("UNUSED_VARIABLE") val cv = Look.clockVersion
+    @Suppress("UNUSED_VARIABLE") val spv = Speed.version
+    val who = (Profiles.current()?.name ?: "You") + "  ·  " + Account.email.ifEmpty { "signed in" }
+    // A locked (kids) profile: settings, profiles and signing out are behind the parent PIN.
+    if (Kids.locked() && !unlocked) {
+        YouList(tv, youScroll) {
+            item(key = "head") { ScreenTop("You", tv, line = who) }
             note("This profile is locked." + (Kids.timeSummary()?.let { " $it." } ?: ""))
             item { Button("Parent: unlock settings", primary = true) { Pin.ask("Parent PIN") { unlocked = true } } }
             line("Version", BuildConfig.VERSION_NAME, tv) {}
-            return@YouList
         }
-
-        head("Profiles")
-        line("Profiles", (Profiles.all().size.takeIf { it > 1 }?.let { "$it · " } ?: "") + "switch, add, kids lock ›", tv) { Pages.open(ProfilesPage) }
-
-        head("Playing")
-        line("Player", Playback.playerName() + " ›", tv) { Pages.open(PlayerPage) }
-        val langs = Languages.all
-        val li = Shared.int("subLang", 1).coerceIn(0, langs.size - 1)
-        line("Subtitle language", langs[li].name + " ›", tv) {
-            Shared.putInt("subLang", (li + 1) % langs.size); Shared.send(); ver++
-        }
-        line("Autoplay next episode", if (PlaySettings.autoplay) "on" else "off", tv) { PlaySettings.toggleAutoplay() }
-        line("Skip intros and recaps", if (PlaySettings.skipIntros) "on" else "off", tv) { PlaySettings.toggleSkipIntros() }
-        line("Look for streams when a title opens", PlaySettings.titleLookNames[PlaySettings.titleLook], tv) { PlaySettings.nextTitleLook() }
-        line("Sleep timer", (if (Sleep.on) Sleep.summary() else "off") + " ›", tv) { Pages.open(SleepPage) }
-        if (!tv) line("Downloads", "quality, Wi-Fi, delete once watched ›", tv) { Pages.open(DownloadPage.Settings) }
-
-        head("Look")
-        line("Theme", Look.modeLabel(), tv) { Look.nextMode() }
-        line("Theme and clock", if (Shared.flag("lookLocal")) "this device only" else "the same on all your devices", tv) {
-            Shared.putFlag("lookLocal", !Shared.flag("lookLocal")); if (!Shared.flag("lookLocal")) Shared.send(); ver++
-        }
-        @Suppress("UNUSED_VARIABLE") val cv = Look.clockVersion
-        line("Clock", Look.clock().first, tv) { Look.nextClock() }
-        line("Ratings", "which scores, in what order ›", tv) { Pages.open(RatingsPage) }
-
-        head("Lists")
-        line("Watched films in lists", if (Shared.flag("hideWatched")) "hidden" else "shown", tv) {
-            Shared.putFlag("hideWatched", !Shared.flag("hideWatched")); Shared.send(); ver++
-        }
-        line("Follow shows I start watching", if (Shared.flag("autoFollow")) "on" else "off", tv) {
-            Shared.putFlag("autoFollow", !Shared.flag("autoFollow")); Shared.send(); ver++
-        }
-        line("Arrange your rows", "move, hide, file into folders ›", tv) { HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangePage.Top) }
-
-        head("Your setup")
-        line("Set up Stremonino", "step by step ›", tv) { HomeModel.loadOnce(); SetupFlow.begin(); Pages.open(SetupPage.Overview) }
-        line("Your keys", "TMDB, debrid, MDBList, Gemini, country ›", tv) { Pages.open(SetupPage.Keys) }
-        line("Your streams", "AIOStreams ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Streams) }
-        line("Your rows", "AIOMetadata ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Rows) }
-        line("Your add-ons", "${HomeModel.addons.size} · versions, connecting ›", tv) { HomeModel.loadOnce(); Pages.open(AddonsPage()) }
-        line("Reload my rows and add-ons", "${HomeModel.rows.size} on Browse" + (HomeModel.tree?.count?.let { " · $it in the Index" } ?: "") + " ›", tv) {
-            reloadNote = "Reloading your rows and add-ons…"
-            HomeModel.reload { reloadNote = if (HomeModel.status.startsWith("Couldn't")) HomeModel.status
-                else "Reloaded: ${HomeModel.rows.size} rows from ${HomeModel.addons.size} add-ons ✓" }
-            StreamWatch.check(force = true)
-        }
-        if (reloadNote.isNotEmpty()) note(reloadNote)
-
-        head("Checks")
-        line("Streams", StreamWatch.line() + " ›", tv) { Pages.open(HealthPage()) }
-        line("Is everything working?", "check it all ›", tv) { Pages.open(HealthPage()) }
-        @Suppress("UNUSED_VARIABLE") val spv = Speed.version
-        line("Stream speed", Speed.summary() + " ›", tv) { HomeModel.loadOnce(); Pages.open(SpeedPage) }
-        if (WaitingCheck.isPhone(c)) {
-            val last = WaitingCheck.lastRun()
-            line("Notifications", (if (last == 0L) "background check hasn't run yet" else "background check ran " + StreamWatchAgo(System.currentTimeMillis() - last)) + " · test ›", tv) {
-                WaitingCheck.test(c)
-                (c as? android.app.Activity)?.let { WaitingCheck.ask(it) }
+        return
+    }
+    val sections = listOf(
+        sec("Profiles") {
+            // On a TV the profiles sit right in the panel; a phone opens their page.
+            if (tv) item(key = "profiles") { ProfilesSection(tv) }
+            else line("Profiles", (Profiles.all().size.takeIf { it > 1 }?.let { "$it · " } ?: "") + "switch, add, kids lock ›", tv) { Pages.open(ProfilesPage) }
+        },
+        sec("Playing") {
+            line("Player", Playback.playerName() + " ›", tv) { Pages.open(PlayerPage) }
+            val langs = Languages.all
+            val li = Shared.int("subLang", 1).coerceIn(0, langs.size - 1)
+            line("Subtitle language", langs[li].name + " ›", tv) {
+                Shared.putInt("subLang", (li + 1) % langs.size); Shared.send(); ver++
             }
-            line("Run the background check now", bg.ifEmpty { "Waiting, new episodes, alerts ›" }, tv) {
-                bg = "checking…"
-                ModernPlatform.async({ WaitingCheck.runAll(c.applicationContext) }) { r -> bg = r.getOrNull() ?: ("couldn't: " + r.exceptionOrNull()?.let { app.stremiolite.Http.describe(it) }) }
+            line("Autoplay next episode", if (PlaySettings.autoplay) "on" else "off", tv) { PlaySettings.toggleAutoplay() }
+            line("Skip intros and recaps", if (PlaySettings.skipIntros) "on" else "off", tv) { PlaySettings.toggleSkipIntros() }
+            line("Look for streams when a title opens", PlaySettings.titleLookNames[PlaySettings.titleLook], tv) { PlaySettings.nextTitleLook() }
+            line("Sleep timer", (if (Sleep.on) Sleep.summary() else "off") + " ›", tv) { Pages.open(SleepPage) }
+            if (!tv) line("Downloads", "quality, Wi-Fi, delete once watched ›", tv) { Pages.open(DownloadPage.Settings) }
+        },
+        sec("Look") {
+            line("Theme", Look.modeLabel(), tv) { Look.nextMode() }
+            line("Theme and clock", if (Shared.flag("lookLocal")) "this device only" else "the same on all your devices", tv) {
+                Shared.putFlag("lookLocal", !Shared.flag("lookLocal")); if (!Shared.flag("lookLocal")) Shared.send(); ver++
             }
-        }
-        line("Refresh all", RefreshAll.line(), tv) { RefreshAll.go() }
-        line("Setup check", "rows, streams, keys ›", tv) { Pages.open(SetupPage.Check) }
-        line("Timings", "speed and smoothness on this device ›", tv) { Pages.open(TimingsPage) }
-        line("Debug log", "what each stream check did ›", tv) { Pages.open(DebugLogPage) }
-
-        head("About")
-        val up = Updates.available
-        line(if (up != null) "Install build $up" else "Check for updates", if (up != null) "new build ready ›" else "build " + BuildConfig.VERSION_NAME, tv) {
-            if (up != null) Updates.install(c) else Updates.check(force = true)
-        }
-        // What the check found, on a line of its own (as Classic: "You're on the latest build").
-        if (Updates.status.isNotEmpty()) note(Updates.status)
-        line("What's new", "›", tv) { Pages.open(WhatsNewPage) }
-        line("Share Stremonino", "links, Downloader codes ${app.stremiolite.AppLinks.MODERN_CODE} · ${app.stremiolite.AppLinks.DOWNLOADER_CODE} ›", tv) { Pages.open(SharePage()) }
-        line(if (confirmOut) "Yes, sign out" else "Sign out of this profile", if (confirmOut) "press again" else "", tv) {
-            if (confirmOut) onSignOut() else confirmOut = true
-        }
+            line("Clock", Look.clock().first, tv) { Look.nextClock() }
+            line("Ratings", "which scores, in what order ›", tv) { Pages.open(RatingsPage) }
+        },
+        sec("Lists") {
+            line("Watched films in lists", if (Shared.flag("hideWatched")) "hidden" else "shown", tv) {
+                Shared.putFlag("hideWatched", !Shared.flag("hideWatched")); Shared.send(); ver++
+            }
+            line("Follow shows I start watching", if (Shared.flag("autoFollow")) "on" else "off", tv) {
+                Shared.putFlag("autoFollow", !Shared.flag("autoFollow")); Shared.send(); ver++
+            }
+            line("Arrange your rows", "move, hide, file into folders ›", tv) { HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangePage.Top) }
+        },
+        sec("Your setup") {
+            line("Set up Stremonino", "step by step ›", tv) { HomeModel.loadOnce(); SetupFlow.begin(); Pages.open(SetupPage.Overview) }
+            line("Your keys", "TMDB, debrid, MDBList, Gemini, country ›", tv) { Pages.open(SetupPage.Keys) }
+            line("Your streams", "AIOStreams ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Streams) }
+            line("Your rows", "AIOMetadata ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Rows) }
+            line("Your add-ons", "${HomeModel.addons.size} · versions, connecting ›", tv) { HomeModel.loadOnce(); Pages.open(AddonsPage()) }
+            line("Reload my rows and add-ons", "${HomeModel.rows.size} on Browse" + (HomeModel.tree?.count?.let { " · $it in the Index" } ?: "") + " ›", tv) {
+                reloadNote = "Reloading your rows and add-ons…"
+                HomeModel.reload { reloadNote = if (HomeModel.status.startsWith("Couldn't")) HomeModel.status
+                    else "Reloaded: ${HomeModel.rows.size} rows from ${HomeModel.addons.size} add-ons ✓" }
+                StreamWatch.check(force = true)
+            }
+            if (reloadNote.isNotEmpty()) note(reloadNote)
+        },
+        sec("Checks") {
+            line("Streams", StreamWatch.line() + " ›", tv) { Pages.open(HealthPage()) }
+            line("Is everything working?", "check it all ›", tv) { Pages.open(HealthPage()) }
+            line("Stream speed", Speed.summary() + " ›", tv) { HomeModel.loadOnce(); Pages.open(SpeedPage) }
+            if (WaitingCheck.isPhone(c)) {
+                val last = WaitingCheck.lastRun()
+                line("Notifications", (if (last == 0L) "background check hasn't run yet" else "background check ran " + StreamWatchAgo(System.currentTimeMillis() - last)) + " · test ›", tv) {
+                    WaitingCheck.test(c)
+                    (c as? android.app.Activity)?.let { WaitingCheck.ask(it) }
+                }
+                line("Run the background check now", bg.ifEmpty { "Waiting, new episodes, alerts ›" }, tv) {
+                    bg = "checking…"
+                    ModernPlatform.async({ WaitingCheck.runAll(c.applicationContext) }) { r -> bg = r.getOrNull() ?: ("couldn't: " + r.exceptionOrNull()?.let { app.stremiolite.Http.describe(it) }) }
+                }
+            }
+            line("Refresh all", RefreshAll.line(), tv) { RefreshAll.go() }
+            line("Setup check", "rows, streams, keys ›", tv) { Pages.open(SetupPage.Check) }
+            line("Timings", "speed and smoothness on this device ›", tv) { Pages.open(TimingsPage) }
+            line("Debug log", "what each stream check did ›", tv) { Pages.open(DebugLogPage) }
+        },
+        sec("About") {
+            val up = Updates.available
+            line(if (up != null) "Install build $up" else "Check for updates", if (up != null) "new build ready ›" else "build " + BuildConfig.VERSION_NAME, tv) {
+                if (up != null) Updates.install(c) else Updates.check(force = true)
+            }
+            // What the check found, on a line of its own (as Classic: "You're on the latest build").
+            if (Updates.status.isNotEmpty()) note(Updates.status)
+            line("What's new", "›", tv) { Pages.open(WhatsNewPage) }
+            line("Share Stremonino", "links, Downloader codes ${app.stremiolite.AppLinks.MODERN_CODE} · ${app.stremiolite.AppLinks.DOWNLOADER_CODE} ›", tv) { Pages.open(SharePage()) }
+            line(if (confirmOut) "Yes, sign out" else "Sign out of this profile", if (confirmOut) "press again" else "", tv) {
+                if (confirmOut) onSignOut() else confirmOut = true
+            }
+        },
+    )
+    // A TV: the sections down the left, the lit one on the right (as the Basket). A phone: one list.
+    if (tv) TvPanes("you", "You", who, sections)
+    else YouList(tv, youScroll) {
+        item(key = "head") { ScreenTop("You", tv, line = who) }
+        sections.forEach { (name, lines) -> head(name); lines() }
         note("Modern uses the same Stremio account, rows and settings as Classic.")
     }
 }
+
+/** A section of You: its name and its lines. */
+private fun sec(name: String, lines: LazyListScope.() -> Unit): Pair<String, LazyListScope.() -> Unit> = name to lines
 
 /** You › Profiles. */
 object ProfilesPage : Page()
