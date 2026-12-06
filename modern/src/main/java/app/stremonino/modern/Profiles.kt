@@ -18,7 +18,14 @@ import java.io.File
  * Switching restarts the app (quickly) so everything loads fresh for the other account.
  */
 object Profiles {
-    class Profile(val id: String, val name: String)
+    /**
+     * [sid] and [parent] are set for one of Stremio's own profiles on a login ([StremioProfiles]):
+     * its Stremio profile id, and the id here of the login it belongs to. [pinned]: it has a Stremio
+     * PIN, asked each time you switch to it (as Stremio does).
+     */
+    data class Profile(val id: String, val name: String, val sid: String = "", val parent: String = "", val pinned: Boolean = false) {
+        val isStremioProfile get() = sid.isNotEmpty()
+    }
 
     private lateinit var prefs: SharedPreferences
     private lateinit var app: Context
@@ -36,11 +43,18 @@ object Profiles {
 
     fun all(): List<Profile> {
         val arr = runCatching { JSONArray(prefs.getString("list", "[]")) }.getOrDefault(JSONArray())
-        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { Profile(it.optString("id"), it.optString("name")) }
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            .map { Profile(it.optString("id"), it.optString("name"), it.optString("sid"), it.optString("parent"), it.optBoolean("pinned", false)) }
     }
 
     private fun write(list: List<Profile>) {
-        prefs.edit().putString("list", JSONArray().apply { list.forEach { put(JSONObject().put("id", it.id).put("name", it.name)) } }.toString()).commit()
+        prefs.edit().putString("list", JSONArray().apply {
+            list.forEach {
+                val o = JSONObject().put("id", it.id).put("name", it.name)
+                if (it.isStremioProfile) o.put("sid", it.sid).put("parent", it.parent).put("pinned", it.pinned)
+                put(o)
+            }
+        }.toString()).commit()
     }
 
     /** The profile in use ("main" until there are others). */
@@ -69,7 +83,7 @@ object Profiles {
         else if (list.first { it.id == id }.name.startsWith("New profile")) rename(id, email.substringBefore('@').ifBlank { "Profile ${list.size}" })
     }
 
-    fun rename(id: String, name: String) = write(all().map { if (it.id == id) Profile(it.id, name.trim().ifBlank { it.name }) else it })
+    fun rename(id: String, name: String) = write(all().map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }) else it })
 
     /** Takes a profile off this device (its account and everything in it stay on Stremio). */
     fun remove(c: Context, id: String) {
@@ -110,7 +124,7 @@ object Profiles {
 
     /** Signing in to an account already on this device: that profile, not a second copy of it. */
     fun sameAccount(email: String, key: String): Profile? = all().firstOrNull { p ->
-        p.id != currentId && (Profiles.email(p.id).equals(email.trim(), ignoreCase = true) && email.isNotBlank() || keys()[p.id] == key)
+        p.id != currentId && !p.isStremioProfile && (Profiles.email(p.id).equals(email.trim(), ignoreCase = true) && email.isNotBlank() || keys()[p.id] == key)
     }
 
     /** Drops this (new) profile and goes to [existing] instead. */
@@ -128,6 +142,75 @@ object Profiles {
         if (!keys().containsKey(id)) write(all().filter { it.id != id })
         prefs.edit().remove("before").commit()
         switchTo(a, to)
+    }
+
+    // ---- Stremio's own profiles on a login ---------------------------------------------------
+
+    /** The login a profile belongs to: itself, or (for one of Stremio's profiles) the login it's on. */
+    fun mainOf(p: Profile?): Profile? = when {
+        p == null -> null
+        p.isStremioProfile -> all().firstOrNull { it.id == p.parent }
+        else -> p
+    }
+
+    /** This device's profile for Stremio profile [sid] on login [mainId], if it's here. */
+    fun stremioHere(mainId: String, sid: String): Profile? = all().firstOrNull { it.parent == mainId && it.sid == sid }
+
+    /** Keeps the names and PIN marks of a login's Stremio profiles as Stremio has them. */
+    fun refreshStremio(mainId: String, subs: List<StremioProfiles.Sub>) {
+        val list = all()
+        val now = list.map { p ->
+            val s = if (p.parent == mainId) subs.firstOrNull { it.id == p.sid } else null
+            if (s == null) p else p.copy(name = s.name, pinned = s.hasPin)
+        }
+        if (now != list) write(now)
+    }
+
+    /**
+     * Uses Stremio profile [sub] of login [main] on this device: asks Stremio for its key (with its
+     * PIN, "" if none), keeps it as a profile of its own (settings start as a copy of the login's),
+     * and switches to it. [failed] gets Stremio's answer if it says no.
+     */
+    fun useStremio(a: Activity, main: Profile, sub: StremioProfiles.Sub, pin: String, failed: (String) -> Unit) {
+        val masterKey = keys()[main.id] ?: return failed("${main.name} isn't signed in on this device")
+        ModernPlatform.async({ StremioProfiles.authenticate(masterKey, sub.id, pin) }) { r ->
+            r.onSuccess { key ->
+                val list = all()
+                val same = stremioHere(main.id, sub.id)
+                val id = same?.id ?: ("p" + System.currentTimeMillis().toString(36))
+                if (same == null) copySettings(main.id, id)
+                app.getSharedPreferences(name("account", id), Context.MODE_PRIVATE).edit()
+                    .putString("authKey", key).putString("email", email(main.id)).commit()
+                write(list.filter { it.id != id } + Profile(id, sub.name, sub.id, main.id, sub.hasPin))
+                switchTo(a, id)
+            }.onFailure { failed(if (it is app.stremiolite.Stremio.ApiError) it.message ?: "Stremio said no" else "Couldn't reach Stremio") }
+        }
+    }
+
+    /** Switching to [p]: one of Stremio's profiles with a PIN asks Stremio again with the PIN. */
+    fun use(a: Activity, p: Profile, failed: (String) -> Unit) {
+        val main = mainOf(p)
+        if (!p.isStremioProfile || !p.pinned || main == null) { switchTo(a, p.id); return }
+        Pin.askPlain("${p.name}'s PIN") { pin ->
+            useStremio(a, main, StremioProfiles.Sub(p.sid, p.name, true, false, null, false), pin, failed)
+        }
+    }
+
+    /** A new profile starts with a copy of the settings of the login it was made on. */
+    private fun copySettings(from: String, to: String) {
+        val src = app.getSharedPreferences(name("settings", from), Context.MODE_PRIVATE)
+        val dst = app.getSharedPreferences(name("settings", to), Context.MODE_PRIVATE).edit().clear()
+        src.all.forEach { (k, v) ->
+            when (v) {
+                is Boolean -> dst.putBoolean(k, v)
+                is Int -> dst.putInt(k, v)
+                is Long -> dst.putLong(k, v)
+                is Float -> dst.putFloat(k, v)
+                is String -> dst.putString(k, v)
+                is Set<*> -> dst.putStringSet(k, v.filterIsInstance<String>().toSet())
+            }
+        }
+        dst.remove("syncedAt").remove("pendingSync").commit()
     }
 
     /** Ask "Who's watching?" when the app starts (with two or more profiles). */

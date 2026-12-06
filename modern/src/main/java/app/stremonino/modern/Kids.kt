@@ -170,7 +170,8 @@ object Kids {
 
 /** The parent PIN prompts (shown over everything, from [PinDialog]). */
 object Pin {
-    class Ask(val title: String, val newPin: Boolean, val ok: (String) -> Unit)
+    /** [plain]: a PIN that isn't the kids lock's (a Stremio profile's), so no "Forgot PIN". */
+    class Ask(val title: String, val newPin: Boolean, val ok: (String) -> Unit, val plain: Boolean = false)
 
     var asking by mutableStateOf<Ask?>(null)
         private set
@@ -187,6 +188,9 @@ object Pin {
 
     /** Asks for a new PIN twice, then [done] with it. */
     fun askNew(done: (String) -> Unit) { asking = Ask("Choose a parent PIN (4 to 8 digits)", true) { pin -> asking = null; done(pin) } }
+
+    /** Asks for any PIN (a Stremio profile's), then [ok] with what was typed. */
+    fun askPlain(title: String, ok: (String) -> Unit) { asking = Ask(title, false, { pin -> asking = null; ok(pin) }, plain = true) }
 
     fun cancel() { asking = null; forgetting = false }
 }
@@ -222,7 +226,7 @@ fun PinDialog() {
         },
         dismissButton = {
             Column {
-                if (!a.newPin) TextButton({ Pin.forgetting = true }) { Text("Forgot PIN") }
+                if (!a.newPin && !a.plain) TextButton({ Pin.forgetting = true }) { Text("Forgot PIN") }
                 TextButton({ Pin.cancel() }) { Text("Cancel") }
             }
         },

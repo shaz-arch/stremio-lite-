@@ -52,7 +52,7 @@ private fun LazyListScope.line(label: String, value: String, tv: Boolean, click:
 private fun pad(tv: Boolean) = Space.side(tv)
 
 @Composable
-private fun YouList(tv: Boolean, state: androidx.compose.foundation.lazy.LazyListState, content: LazyListScope.() -> Unit) = LazyColumn(
+internal fun YouList(tv: Boolean, state: androidx.compose.foundation.lazy.LazyListState, content: LazyListScope.() -> Unit) = LazyColumn(
     Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
     state = state,
     contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),

@@ -201,7 +201,7 @@ object Profiles {
                 rows += Row(p.name, tag, action = { use(app, p) })
             }
             rows += Row("────────────────────")
-            mainOf(app, cur)?.let { m -> rows += Row("Stremio profiles on ${m.name}", "test  ►", opens = { stremioScreen(app, m) }) }
+            mainOf(app, cur)?.let { m -> rows += Row("Stremio profiles on ${m.name}", "one sign-in, several profiles  ►", opens = { stremioScreen(app, m) }) }
             rows += Row("Add a profile", "►", opens = { addScreen(app) })
             rows += Row("Manage profiles", "►", opens = { manageScreen(app) })
             rows += Row("────────────────────")
@@ -243,7 +243,7 @@ object Profiles {
         app.resetTo(Home.screen(app))
     }
 
-    // ---- Stremio's own profiles (test) --------------------------------------------------------
+    // ---- Stremio's own profiles on a login -------------------------------------------------------
 
     /**
      * Stremio's own profiles on login [main], as Stremio's Manage Profiles: pick one to use it here
@@ -257,9 +257,7 @@ object Profiles {
         fun build(): List<Row> {
             val rows = mutableListOf<Row>()
             val i = info
-            rows += Row("Stremio's own profiles on ${main.email.ifEmpty { main.name }}.")
-            rows += Row("Each has its own watch history, Continue watching and add-ons,")
-            rows += Row("the same as in the Stremio app. One sign-in for all of them.")
+            rows += Row("Profiles on ${main.email.ifEmpty { main.name }}, as in Stremio's app.")
             rows += Row("────────────────────")
             if (i == null) { rows += Row(note); return rows }
             val here = all(app)
@@ -278,9 +276,7 @@ object Profiles {
                 if (room != null && room <= 0) { app.toast("Stremio allows ${i.allowed} profiles on this login"); return@Row }
                 askNewStremioProfile(app, main) { screen.onShow?.invoke() }
             })
-            rows += Row("────────────────────")
-            rows += Row("Stremio says this login can have ${i.allowed ?: "?"} profiles.")
-            rows += Row("Test feature: tell Claude what works and what doesn't.")
+            i.allowed?.let { rows += Row("Stremio allows $it profiles on this login.") }
             return rows
         }
         screen = Screen("Stremio profiles", build())
@@ -513,17 +509,21 @@ object Profiles {
 
     fun profileScreen(app: MainActivity, p: Profile): Screen {
         val others = all(app).filter { it.id != p.id }
+        val main = mainOf(app, p)
         val rows = mutableListOf(
-            Row("Switch to ${p.name}", action = { switchTo(app, p.id) }),
-            Row("Rename", action = {
+            Row("Switch to ${p.name}", action = { use(app, p) }),
+        )
+        // One of Stremio's profiles is renamed (and its PIN set) on Stremio, for every device.
+        if (p.isStremioProfile && main != null) rows += Row("Rename, PIN, delete (Stremio profiles on ${main.name})", "►", opens = { stremioScreen(app, main) })
+        else rows += Row("Rename", action = {
                 val input = android.widget.EditText(app).apply { setText(p.name); setSingleLine() }
                 android.app.AlertDialog.Builder(app).setTitle("Rename profile").setView(input)
                     .setPositiveButton("Save") { _, _ ->
                         input.text.toString().trim().takeIf { it.isNotEmpty() }?.let { rename(app, p.id, it); app.toast("Renamed"); app.back() }
                     }
                     .setNegativeButton("Cancel", null).show()
-            }),
-        )
+            })
+        if (!p.isStremioProfile) rows += Row("Stremio profiles on ${p.name}", "one sign-in, several profiles  ►", opens = { stremioScreen(app, p) })
         if (others.isNotEmpty()) {
             rows += Row("Copy add-ons from another profile", "►", opens = {
                 Screen("Copy add-ons into ${p.name}", others.map { o ->
@@ -575,7 +575,7 @@ object Profiles {
                 Row("Keys ${p.name} doesn't get from them stay as they are."),
             ))
         })
-        rows += Row("Sign ${p.name} in again", "►", opens = { signInAgain(app, p.id) })
+        if (!p.isStremioProfile) rows += Row("Sign ${p.name} in again", "►", opens = { signInAgain(app, p.id) })
         rows += Row("Kids lock (parent PIN)", (if (KidsGuard.state(app).isLocked(p.id)) "locked" else "off") + "  ►", opens = { KidsGuard.screen(app, p) })
         rows += Row("────────────────────")
         rows += Row("Remove ${p.name} from this stick", action = {

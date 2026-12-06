@@ -118,6 +118,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 is SetupPage -> SetupScreen(page, tv)
                 is KidsPage -> KidsScreen(page, tv)
                 is ProfilesPage -> ProfilesScreen(tv)
+                is StremioProfilesPage -> StremioProfilesScreen(page, tv)
                 is PlayerPage -> PlayerScreen(tv)
                 is SleepPage -> SleepScreen(tv)
                 is WhatsNewPage -> WhatsNewScreen(tv)
