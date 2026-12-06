@@ -133,6 +133,9 @@ fun PinOnTv(tv: Boolean, lead: Dp, content: @Composable () -> Unit) {
 /** The poster the remote is on, on Browse (a TV shows its details in [InfoBand]). */
 object BrowseFocus {
     var meta by mutableStateOf<Meta?>(null)
+    /** Stories fetched for titles whose row sent none (a show in Continue watching), by id. */
+    val stories = androidx.compose.runtime.mutableStateMapOf<String, String>()
+
     /** Phone: the chip picked above the rows ("" all, "movie" films, "series" shows). */
     var kind by mutableStateOf("")
 
@@ -157,6 +160,15 @@ object BrowseFocus {
 private fun InfoBand(marks: Map<String, String>) {
     val m = BrowseFocus.meta
     var backdrop by remember { mutableStateOf("") }
+    // No story from the row (Continue watching's shows): look it up once the remote has rested a moment.
+    LaunchedEffect(m?.id) {
+        val x = m ?: return@LaunchedEffect
+        if (x.description.isNotEmpty() || BrowseFocus.stories.containsKey(x.id) || !x.id.startsWith("tt")) return@LaunchedEffect
+        kotlinx.coroutines.delay(700)
+        ModernPlatform.async({ HomeModel.addonsNow().let { all -> TitleDetails.load(all, HomeModel.metaSource(all, x.type, x.id), x.type, x.id) } }) { r ->
+            BrowseFocus.stories[x.id] = r.getOrNull()?.description.orEmpty()
+        }
+    }
     LaunchedEffect(m?.id) {
         BrowseFocus.flash = ""
         kotlinx.coroutines.delay(350)
@@ -195,7 +207,8 @@ private fun InfoBand(marks: Map<String, String>) {
                 if (mark.isNotEmpty()) Text(said, fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1)
                 HintLine("OK Open  ·  ▶‖ Checkout", Modifier.padding(top = 0.dp))
             }
-            if (m.description.isNotEmpty()) Text(m.description, fontFamily = Body, fontSize = T.label, lineHeight = 21.sp, color = Ink.text,
+            val story = m.description.ifEmpty { BrowseFocus.stories[m.id].orEmpty() }
+            if (story.isNotEmpty()) Text(story, fontFamily = Body, fontSize = T.label, lineHeight = 21.sp, color = Ink.text,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }

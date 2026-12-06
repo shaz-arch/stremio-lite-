@@ -191,6 +191,11 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
 
     val play = remember { FocusRequester() }
     LaunchedEffect(f != null) { if (tv && f != null) runCatching { play.requestFocus() } }
+    // Basket's Tonight: Play best was pressed there, so play as soon as the page knows what that is.
+    LaunchedEffect(targetWatch?.videoId) {
+        val w = targetWatch ?: return@LaunchedEffect
+        if (TitleAuto.play == m.id) { TitleAuto.play = null; Playback.playBest(w, target?.resumeAt ?: 0) }
+    }
     // On a TV, once you're down in the episodes, the top describes the lit episode instead of the show.
     var lit by remember(m.id) { mutableStateOf<Video?>(null) }
     var inEpisodes by remember(m.id) { mutableStateOf(false) }
@@ -1015,7 +1020,7 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
     // In the order (and style) you chose in Settings › Ratings.
     val cfg = Ratings.Config(Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null }), Shared.flag("ratingsVotes"), Shared.flag("ratingsPercent"))
     // One per line, as Classic.
-    if (sc != null && (sc.scores.isNotEmpty() || sc.overall > 0)) Ratings.lines(sc, cfg, 1).forEachIndexed { n, l -> InfoLine(if (n == 0) "Ratings" else "", l) }
+    if (sc != null && (sc.scores.isNotEmpty() || sc.overall > 0)) InfoLine("Ratings", Ratings.lines(sc, cfg, 1).joinToString("  ·  "))
     else if (f.rating.isNotBlank()) InfoLine("IMDb rating", "★ ${f.rating}")
     @Suppress("UNUSED_VARIABLE") val a = ages
     Ratings.ageLine(f.certification, sc, f.id).takeIf { it.isNotEmpty() }?.let { InfoLine("Age rating", it) }

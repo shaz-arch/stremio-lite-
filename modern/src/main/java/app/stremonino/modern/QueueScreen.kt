@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -530,7 +531,7 @@ object BasketModel {
         val m = contents(q)
         val g = WaitingModel.groups(q)
         val shows = g.seasons.size + g.episodes.size
-        val waiting = if (g.count == 0) "empty" else listOfNotNull(g.films.takeIf { it > 0 }?.let { "$it film" + if (it == 1) "" else "s" },
+        val waiting = if (g.count == 0) "" else listOfNotNull(g.films.takeIf { it > 0 }?.let { "$it film" + if (it == 1) "" else "s" },
             shows.takeIf { it > 0 }?.let { "$it show" + if (it == 1) "" else "s" }).joinToString(" · ")
         // What changed since last time, for the shared log (Classic's Log): worked out here too.
         val log = runCatching { AlertsModel.logRecord(m) }.getOrNull()
@@ -587,22 +588,22 @@ object BasketModel {
 private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
     WFolder.CALENDAR -> CalendarModel.summary()
     WFolder.SHARED -> SharedModel.mine().size.let { n -> if (n == 0) "make a list or join one with a code" else "$n list" + (if (n == 1) "" else "s") + " · ${items.size} to watch" }
-    WFolder.PINNED -> if (items.isEmpty()) "pin titles from their page or any list" else "${items.size}"
-    WFolder.CONTINUE -> if (items.isEmpty()) "nothing yet" else {
+    WFolder.PINNED -> if (items.isEmpty()) "" else "${items.size}"
+    WFolder.CONTINUE -> if (items.isEmpty()) "" else {
         val films = items.count { it.type == "movie" }
         val plays = items.count { it.line.contains("✓ plays") }
         val dead = items.count { it.line.contains(NOT_PLAYING) }
         listOfNotNull(dead.takeIf { it > 0 }?.let { "$it don't play now" }, "$films film" + (if (films == 1) "" else "s"), "${items.size - films} show" + (if (items.size - films == 1) "" else "s"),
             plays.takeIf { it > 0 }?.let { "$it play now" }).joinToString(" · ")
     }
-    WFolder.READY -> if (items.isEmpty()) "nothing yet" else "${items.size}"
+    WFolder.READY -> if (items.isEmpty()) "" else "${items.size}"
     WFolder.WATCHED -> if (items.isEmpty()) "" else "${items.size}"
     WFolder.WAITING -> WaitingModel.groups(MyQueue.lists()).let { g ->
         val shows = g.seasons.size + g.episodes.size
-        if (g.count == 0) "empty" else listOfNotNull(g.films.takeIf { it > 0 }?.let { "$it film" + if (it == 1) "" else "s" },
+        if (g.count == 0) "" else listOfNotNull(g.films.takeIf { it > 0 }?.let { "$it film" + if (it == 1) "" else "s" },
             shows.takeIf { it > 0 }?.let { "$it show" + if (it == 1) "" else "s" }).joinToString(" · ")
     }
-    WFolder.CHECKOUT -> if (items.isEmpty()) "empty: add titles with Checkout on their page" else {
+    WFolder.CHECKOUT -> if (items.isEmpty()) "" else {
         val checking = items.count { NextStatus.of(it.id) == null }
         val ok = items.count { CheckOut.playable(it.id) }
         listOfNotNull(ok.takeIf { it > 0 }?.let { "$it play now" }, (items.size - checking - ok).takeIf { it > 0 }?.let { "$it to wait for" },
@@ -611,10 +612,10 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
     WFolder.ALERTS -> listOfNotNull(AlertsModel.newCount().takeIf { it > 0 }?.let { "$it new to act on" }
         ?: AlertsModel.actCount().takeIf { it > 0 }?.let { "$it to act on" },
         AlertsModel.infoNew().takeIf { it > 0 }?.let { "$it for info" }).joinToString(" · ")
-        .ifEmpty { if (items.isEmpty()) "nothing yet" else "nothing new" }
-    WFolder.ALL -> if (items.isEmpty()) "nothing on its way" else "${items.size} titles · " + ALL_PARTS.mapNotNull { p ->
+        .ifEmpty { if (items.isEmpty()) "" else "nothing new" }
+    WFolder.ALL -> if (items.isEmpty()) "" else "${items.size} titles · " + ALL_PARTS.mapNotNull { p ->
         lastAll[p].orEmpty().size.takeIf { it > 0 }?.let { "$it ${p.title.lowercase()}" } }.joinToString(" · ")
-    WFolder.NEXT -> if (items.isEmpty()) "empty" else {
+    WFolder.NEXT -> if (items.isEmpty()) "" else {
         // As Classic: "2 ready · 1 on the way" once known.
         val w = waits()
         val ready = items.count { nextStatus(it.id, w)?.group == NextStatus.Group.READY }
@@ -622,7 +623,7 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
         if (known < items.size && ready == 0) "${items.size}"
         else listOfNotNull("$ready ready", (items.size - ready).takeIf { it > 0 }?.let { "$it on the way" }).joinToString(" · ")
     }
-    else -> if (items.isEmpty()) "empty" else "${items.size}"
+    else -> if (items.isEmpty()) "" else "${items.size}"
 }
 
 /** The mark in front of a title in a list, as Classic's (● watched, ◐ watching, ♡ favourite, □ basket…). */
@@ -684,46 +685,7 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         if (openList != null) {
             MyListScreen(openList, tv, pad, onOpen)
         } else if (open == null) {
-            LazyColumn(
-                Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-                state = QueueNav.overview,
-                contentPadding = PaddingValues(start = pad, end = pad, top = Space.top(tv), bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "head") { ScreenTop("Basket", tv, actions = { RefreshAllLine(tv) }) }
-                item(key = "streamwarn") { StreamBanner(tv) }
-                items(nowLists, key = { "list-" + it.key }) { e -> MyListCard(e.l, tv) { MyListsModel.open = e.l.id } }
-                // The journey (All to Check out), then a little apart: Calendar, Watched, Favourites.
-                val split = shownFolders.indexOf(WFolder.CALENDAR)
-                items(shownFolders.take(split), key = { it.name }) { f ->
-                    FolderCard(f, all[f].orEmpty(), tv) { QueueNav.folder = f }
-                }
-                item(key = "apart") {
-                    Column(Modifier.padding(top = 14.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
-                        Text("Also yours", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim)
-                    }
-                }
-                items(shownFolders.drop(split), key = { it.name }) { f ->
-                    FolderCard(f, all[f].orEmpty(), tv) { QueueNav.folder = f }
-                }
-                // Downloads (phone), once there are any.
-                if (!tv) item(key = "downloads") { DownloadsCard(tv) }
-                // Lists: yours and shared ones, in the order set in Arrange your rows; then New list.
-                item(key = "lists") {
-                    Column(Modifier.padding(top = 14.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
-                        Text("Lists", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim)
-                    }
-                }
-                items(myLists.filter { e -> nowLists.none { it.key == e.key } }, key = { "list-" + it.key }) { e ->
-                    when (e) {
-                        is MyListsModel.Entry.Mine -> MyListCard(e.l, tv) { MyListsModel.open = e.l.id }
-                        is MyListsModel.Entry.Shared -> SharedListCard(e.m, tv) { Pages.open(SharedListPage(e.m.list)) }
-                    }
-                }
-                item(key = "newlist") { NewListLine(tv) }
-            }
+            BasketHome(all, nowLists, myLists, pad, onOpen)
         } else {
             FolderList(open, all[open].orEmpty(), q.marks, tv, pad, onOpen)
         }
@@ -843,10 +805,7 @@ private fun FolderList(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val sorts = f != WFolder.CALENDAR && f != WFolder.ALERTS
                 ScreenTop(f.title, tv, back = if (spot != null) null else ({ QueueNav.folder = null; QueueNav.note = "" }),
-                    actions = {
-                        if (f == WFolder.WAITING) Button(if (MyQueue.checking) "Checking…" else "Check now", kind = Kind.Quiet) { MyQueue.checkNow() }
-                        if (f == WFolder.CHECKOUT) Button(if (WatchlistSync.running) "Checking…" else "Check watchlist", kind = Kind.Quiet) { WatchlistSync.check(force = true) }
-                    },
+
                     toolbar = if (f != WFolder.CONTINUE && !sorts) null else ({
                         if (f == WFolder.CONTINUE) {
                             val k = QueueNav.continueKind
@@ -855,6 +814,8 @@ private fun FolderList(
                             ToolChip("Shows · ${items.count { it.type != "movie" }}", on = k == "series", icon = Icons.Outlined.LiveTv) { QueueNav.pickKind("series") }
                         }
                         if (sorts) ToolChip("Sort: ${sort.label}") { QueueNav.sorts[f] = sort.next() }
+                        if (f == WFolder.WAITING) ToolChip(if (MyQueue.checking) "Checking…" else "Check now") { MyQueue.checkNow() }
+                        if (f == WFolder.CHECKOUT) ToolChip(if (WatchlistSync.running) "Checking…" else "Check watchlist") { WatchlistSync.check(force = true) }
                     }))
                 if (f == WFolder.WAITING) {
                     val ready = MyQueue.lists().folders[Queue.Folder.READY].orEmpty().size
@@ -1299,7 +1260,11 @@ private fun isLit(f: WFolder, items: List<Queue.Item>): Boolean {
 @Composable
 private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, String>, myLists: List<MyListsModel.Entry>, onOpen: (Meta) -> Unit) {
     val tv = true
-    val lit = shownFolders.firstOrNull { isLit(it, all[it].orEmpty()) } ?: WFolder.NEXT
+    // Only folders with something in them (Calendar, Watched and Favourites always), All too.
+    val split0 = shownFolders.indexOf(WFolder.CALENDAR)
+    val journey = shownFolders.take(split0).filter { all[it].orEmpty().isNotEmpty() }
+    val apart = shownFolders.drop(split0).filter { it == WFolder.CALENDAR || all[it].orEmpty().isNotEmpty() }
+    val lit = journey.firstOrNull { isLit(it, all[it].orEmpty()) } ?: WFolder.NEXT.takeIf { it in journey } ?: journey.firstOrNull() ?: WFolder.CALENDAR
     val listId = MyListsModel.open
     val shared = TvBasket.shared
     val folder = QueueNav.folder ?: if (listId == null && shared == null) lit else null
@@ -1344,15 +1309,15 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
                 PaneLine(f.icon, f.title, BasketModel.lines[f] ?: status(f, its), its.map { it.titleId }, isLit(f, its), f == folder,
                     line("f:" + f.name), onSelect = { show(f, null, null) }) { show(f, null, null); into("basket:rows:" + f.name) }
             }
-            folderLines(shownFolders.take(split))
+            folderLines(journey)
             item(key = "apart") { PaneHeading("Also yours") }
-            folderLines(shownFolders.drop(split))
+            folderLines(apart)
             item(key = "lists") { PaneHeading("Lists") }
             items(myLists, key = { "l:" + it.key }) { e ->
                 when (e) {
                     is MyListsModel.Entry.Mine -> {
                         val its = MyListsModel.titles(e.l)
-                        PaneLine(Icons.AutoMirrored.Outlined.PlaylistPlay, e.l.name, if (its.isEmpty()) "empty" else "${its.size}", its.map { it.id }, false,
+                        PaneLine(Icons.AutoMirrored.Outlined.PlaylistPlay, e.l.name, if (its.isEmpty()) "" else "${its.size}", its.map { it.id }, false,
                             listId == e.l.id, line("l:" + e.l.id), onSelect = { show(null, e.l.id, null) }) { show(null, e.l.id, null); into("basket:list:" + e.l.id) }
                     }
                     is MyListsModel.Entry.Shared -> {
@@ -1417,3 +1382,170 @@ private fun PaneLine(
         }
     }
 }
+
+// ── Basket on a phone: tonight's pick, then each folder with something in it as a row (Browse's way) ──
+
+/** Tonight: the one title to watch now. Continue first, then Ready, then Next watch (what plays). */
+private fun tonight(all: Map<WFolder, List<Queue.Item>>): Pair<WFolder, Queue.Item>? =
+    all[WFolder.CONTINUE].orEmpty().firstOrNull { !it.line.contains(NOT_PLAYING) }?.let { WFolder.CONTINUE to it }
+        ?: all[WFolder.READY].orEmpty().firstOrNull()?.let { WFolder.READY to it }
+        ?: all[WFolder.NEXT].orEmpty().firstOrNull { NextStatus.of(it.id)?.group == NextStatus.Group.READY }?.let { WFolder.NEXT to it }
+
+/** What a poster says in its corner, by folder: time left, plays, when it's out, still checking. */
+private fun badgeFor(f: WFolder, i: Queue.Item): String = when (f) {
+    WFolder.CONTINUE -> Library.info(i.titleId)?.let { x ->
+        if (x.duration > 0 && x.offset > 1) ((x.duration - x.offset).coerceAtLeast(0) / 60_000).toInt().let { m -> (if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m") + " left" } else ""
+    }.orEmpty()
+    WFolder.READY -> "plays"
+    WFolder.NEXT -> if (NextStatus.of(i.id)?.group == NextStatus.Group.READY) "plays" else ""
+    WFolder.CHECKOUT -> when {
+        NextStatus.of(i.id) == null -> "checking…"
+        CheckOut.playable(i.id) -> "plays"
+        else -> "no stream yet"
+    }
+    WFolder.WAITING -> waitBadge(i.line)
+    else -> ""
+}
+
+/** A Waiting title's line, short enough for a poster: "out 17 Dec", "S06E01 · 8 Dec". */
+private fun waitBadge(line: String): String {
+    Regex("""out (\d{1,2} \w{3})""").find(line)?.let { return "out " + it.groupValues[1] }
+    Regex("""(S\d+E\d+)\s+\w{3}\s+(\d{1,2} \w{3})""").find(line)?.let { return it.groupValues[1] + " · " + it.groupValues[2] }
+    return line.substringBefore(" · ").take(16)
+}
+
+@Composable
+internal fun BasketHome(
+    all: Map<WFolder, List<Queue.Item>>, nowLists: List<MyListsModel.Entry.Mine>, myLists: List<MyListsModel.Entry>,
+    pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit,
+) {
+    var acting by remember { mutableStateOf<Pair<WFolder, Queue.Item>?>(null) }
+    var choosing by remember { mutableStateOf<Queue.Item?>(null) }
+    val split = shownFolders.indexOf(WFolder.CALENDAR)
+    // Only folders with something in them; All is a chip at the bottom (it repeats the others).
+    val journey = shownFolders.take(split).filter { it != WFolder.ALL && all[it].orEmpty().isNotEmpty() }
+    val pick = tonight(all)
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(),
+        state = QueueNav.overview,
+        contentPadding = PaddingValues(top = Space.top(false), bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item(key = "head") {
+            Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScreenTop("Basket", false, actions = { RefreshAllLine(false) })
+                StreamBanner(false)
+                if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+            }
+        }
+        if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
+        items(nowLists, key = { "now-" + it.key }) { e -> Box(Modifier.padding(horizontal = pad)) { MyListCard(e.l, false) { MyListsModel.open = e.l.id } } }
+        items(journey, key = { "row-" + it.name }) { f ->
+            FolderRow(f, all[f].orEmpty(), pad, open = { QueueNav.folder = f },
+                tap = { i -> if (f == WFolder.CHECKOUT) choosing = i else onOpen(metaOfItem(i)) }, hold = { i -> acting = f to i })
+        }
+        if (journey.isEmpty() && pick == null) item(key = "start") {
+            Box(Modifier.padding(horizontal = pad)) { Notice("Line up your watching: Checkout on a title's page, or ▶‖ on a poster on the stick.") }
+        }
+        // Also yours: All, Calendar, Watched, Favourites, as chips.
+        item(key = "also") {
+            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Also yours", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, modifier = Modifier.padding(horizontal = pad))
+                androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf(WFolder.ALL) + shownFolders.drop(split), key = { "chip-" + it.name }) { f ->
+                        val n = all[f].orEmpty().size
+                        ToolChip(f.title + if (n > 0 && f != WFolder.CALENDAR) " · $n" else "", icon = f.icon) { QueueNav.folder = f }
+                    }
+                }
+            }
+        }
+        item(key = "downloads") { Box(Modifier.padding(horizontal = pad)) { DownloadsCard(false) } }
+        val rest = myLists.filter { e -> nowLists.none { it.key == e.key } }
+        if (rest.isNotEmpty()) item(key = "lists-h") {
+            Text("Lists", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, modifier = Modifier.padding(horizontal = pad))
+        }
+        items(rest, key = { "list-" + it.key }) { e ->
+            Box(Modifier.padding(horizontal = pad)) {
+                when (e) {
+                    is MyListsModel.Entry.Mine -> MyListCard(e.l, false) { MyListsModel.open = e.l.id }
+                    is MyListsModel.Entry.Shared -> SharedListCard(e.m, false) { Pages.open(SharedListPage(e.m.list)) }
+                }
+            }
+        }
+        item(key = "newlist") { Box(Modifier.padding(horizontal = pad)) { NewListLine(false) } }
+    }
+    acting?.let { (f, i) -> ActionPanel(i.name, i.line, rowActions(f, i, onOpen)) { acting = null } }
+    choosing?.let { i ->
+        val checked = NextStatus.of(i.id) != null
+        val choices = if (!checked) emptyList() else CheckOut.choices(i.type, i.id)
+        val main = if (CheckOut.Choice.NEXT in choices) CheckOut.Choice.NEXT else choices.firstOrNull()
+        ActionPanel(i.name, if (checked) i.line else "Still checking for streams…",
+            choices.map { c -> Action(c.label, main = c == main) { MyQueue.choose(i, c) { QueueNav.note = it } } } +
+                Action("Open title page", main = main == null) { onOpen(metaOfItem(i)) },
+        ) { choosing = null }
+    }
+}
+
+/** Tonight's pick, on a wide picture, with Play best on it (it opens the title and plays). */
+@Composable
+private fun Tonight(f: WFolder, i: Queue.Item, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val meta = metaOfItem(i)
+    val wide = if (i.titleId.startsWith("tt")) "https://images.metahub.space/background/medium/${i.titleId}/img" else ""
+    val label = when (f) { WFolder.CONTINUE -> "CARRY ON"; WFolder.READY -> "READY"; else -> "NEXT WATCH" }
+    Box(Modifier.padding(horizontal = pad).fillMaxWidth().height(220.dp).clip(shape).background(Ink.raised).clickable { onOpen(meta) }) {
+        if (wide.isNotEmpty()) coil.compose.AsyncImage(model = wide, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else PosterImage(i.titleId, i.type, meta.poster, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.25f to Color.Transparent, 1f to Ink.scrim)))
+        Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(label, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber,
+                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 6.dp, vertical = 2.dp))
+            Text(i.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val line = badgeFor(f, i).ifEmpty { i.line.substringBefore(" · ") }
+            if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Button("Play best", primary = true, icon = Icons.Outlined.PlayArrow) { TitleAuto.play = i.titleId; onOpen(meta) }
+        }
+    }
+}
+
+/** A folder as a row: its name and count (tap for the whole folder), then its posters. */
+@Composable
+private fun FolderRow(f: WFolder, items: List<Queue.Item>, pad: androidx.compose.ui.unit.Dp, open: () -> Unit, tap: (Queue.Item) -> Unit, hold: (Queue.Item) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Glyph(f.icon, Ink.amber, IconSize.inline)
+            Text(f.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+            Text("${items.size}", fontFamily = Mono, fontSize = T.meta, color = Ink.dim, modifier = Modifier.weight(1f))
+            Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber)
+        }
+        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(items.take(20), key = { it.id }) { i -> BasketPoster(f, i, { tap(i) }, { hold(i) }) }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun BasketPoster(f: WFolder, i: Queue.Item, click: () -> Unit, hold: () -> Unit) {
+    val w = 110.dp
+    val shape = RoundedCornerShape(10.dp)
+    val badge = badgeFor(f, i)
+    val loud = badge == "plays" || badge == "checking…" || badge.endsWith("left")
+    val prog = if (f == WFolder.CONTINUE) Library.info(i.titleId)?.let { x -> if (x.duration > 0 && x.offset > 1) (x.offset.toFloat() / x.duration).coerceIn(0f, 1f) else null } else null
+    Box(Modifier.size(w, w * 1.5f).clip(shape).background(Ink.raised).combinedClickable(onClick = click, onLongClick = hold)) {
+        PosterImage(i.titleId, i.type, Library.poster(i.titleId), Modifier.fillMaxSize())
+        if (badge.isNotEmpty()) Text(badge, fontFamily = Mono, fontSize = T.small, color = if (loud) Ink.onAmber else Ink.onScrim, maxLines = 1,
+            modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(if (loud) Ink.amber else Ink.scrim)
+                .padding(horizontal = 5.dp, vertical = 2.dp))
+        if (MyQueue.isPinned(i.titleId.ifEmpty { i.id })) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(50)).background(Ink.scrim).padding(3.dp)) {
+            Glyph(Icons.Outlined.PushPin, Ink.amber, IconSize.tiny)
+        }
+        if (prog != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Ink.scrim)) {
+            Box(Modifier.fillMaxWidth(prog).height(4.dp).background(Ink.amber))
+        }
+    }
+}
+
+/** A title to play as soon as its page has found what Play best would play (Basket's Tonight). */
+object TitleAuto { var play: String? = null }
