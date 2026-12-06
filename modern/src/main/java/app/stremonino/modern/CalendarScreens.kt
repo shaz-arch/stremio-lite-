@@ -136,6 +136,19 @@ object CalendarModel {
         }
     }
 
+    /** What comes out on each day ("yyyy-MM-dd" → titles), for the Basket's calendar widget. */
+    fun byDay(): Map<String, List<Queue.Item>> {
+        val films = FollowedShows.filmEvents().orEmpty()
+        val out = HashMap<String, MutableList<Queue.Item>>()
+        FollowedShows.shows().forEach { sh ->
+            (Releases.recent(sh, Releases.day(RECENT)) + Releases.upcoming(sh, 40)).distinctBy { it.id }.forEach { ep ->
+                out.getOrPut(ep.released.take(10)) { mutableListOf() } += Queue.Item(ep.id, "series", sh.name, "", epLabel(ep) + if (Releases.opensSeason(ep)) " · new season" else "", sh.id)
+            }
+        }
+        films.forEach { e -> out.getOrPut(e.day.take(10)) { mutableListOf() } += Queue.Item(e.film.id, "movie", e.film.name, e.film.year, "Film · ${e.what}", e.film.id) }
+        return out
+    }
+
     private fun epLabel(v: app.stremiolite.Video) = "S%02dE%02d".format(v.season, v.episode)
 }
 

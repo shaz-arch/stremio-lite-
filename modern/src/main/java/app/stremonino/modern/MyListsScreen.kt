@@ -134,7 +134,7 @@ object MyListsModel {
 
     /** "3 films · 2 shows · 4 play now · 6am–11am", for the list's card. */
     fun status(l: MyLists.UserList, items: List<Queue.Item>): String {
-        if (items.isEmpty()) return listOf("empty: add titles from their page", l.hours).filter { it.isNotEmpty() }.joinToString(" · ")
+        if (items.isEmpty()) return listOf(l.hours).filter { it.isNotEmpty() }.joinToString(" · ")
         val films = items.count { it.type == "movie" }
         val plays = items.count { it.line.contains("✓ plays") }
         return listOfNotNull(

@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.HighQuality
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.foundation.combinedClickable
@@ -972,6 +975,11 @@ internal fun rowActions(f: WFolder, i: Queue.Item, onOpen: (Meta) -> Unit): List
         WFolder.READY -> ({ MyQueue.removeWaiting(i.id) })
         WFolder.CHECKOUT -> ({ MyQueue.takeOut(listOf(i.id)) })
         WFolder.NEXT -> ({ if (MyQueue.inNext(i.id)) MyQueue.toggleNext(i.id, i.type, i.name, i.year) })
+        // A film stops waiting; a show stops being followed.
+        WFolder.WAITING -> if (i.type == "movie") ({ MyQueue.removeWaiting(i.id) }) else ({
+            val rec = AccountLibrary.raw(app.stremiolite.Following.ID)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+            AccountLibrary.put(Account.authKey, app.stremiolite.Following.unfollow(rec, i.titleId.ifEmpty { i.id }))
+        })
         else -> null
     }
     return listOfNotNull(
@@ -980,7 +988,10 @@ internal fun rowActions(f: WFolder, i: Queue.Item, onOpen: (Meta) -> Unit): List
             val now = MyQueue.togglePin(id, i.type, i.name, i.year)
             QueueNav.note = if (now) "${i.name}: pinned" else "${i.name}: unpinned"
         },
-        remove?.let { r -> Action("Remove from ${f.title}") { r(); QueueNav.note = "${i.name}: removed from ${f.title}" } },
+        remove?.let { r ->
+            val word = if (f == WFolder.WAITING) (if (i.type == "movie") "Stop waiting" else "Stop following") else "Remove from ${f.title}"
+            Action(word) { r(); QueueNav.note = "${i.name}: " + word.lowercase().replace("remove from", "removed from") }
+        },
     )
 }
 
@@ -1309,9 +1320,17 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
                 PaneLine(f.icon, f.title, BasketModel.lines[f] ?: status(f, its), its.map { it.titleId }, isLit(f, its), f == folder,
                     line("f:" + f.name), onSelect = { show(f, null, null) }) { show(f, null, null); into("basket:rows:" + f.name) }
             }
-            folderLines(journey)
-            item(key = "apart") { PaneHeading("Also yours") }
-            folderLines(apart)
+            // The same blocks as the phone: what you're watching, what's next, what's on its way.
+            fun block(title: String, fs: List<WFolder>) {
+                val shown = fs.filter { it in journey || it in apart }
+                if (shown.isEmpty()) return
+                if (title.isNotEmpty()) item(key = "h:" + title) { PaneHeading(title) }
+                folderLines(shown)
+            }
+            block("", listOf(WFolder.PINNED))
+            block("Watching now", listOf(WFolder.CONTINUE))
+            block("Up next", listOf(WFolder.NEXT, WFolder.READY, WFolder.CHECKOUT))
+            block("Coming soon", listOf(WFolder.CALENDAR, WFolder.WAITING))
             item(key = "lists") { PaneHeading("Lists") }
             items(myLists, key = { "l:" + it.key }) { e ->
                 when (e) {
@@ -1328,6 +1347,7 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
                 }
             }
             item(key = "newlist") { NewListLine(tv) }
+            block("Also yours", listOf(WFolder.ALL, WFolder.WATCHED, WFolder.FAVOURITES))
         }
         HintLine(if (rightHas) "OK Open  ·  Menu Actions  ·  Back Folders" else "OK Open  ·  Back Menu", Modifier.padding(start = 44.dp, bottom = 14.dp))
         }
@@ -1345,7 +1365,7 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
 
 @Composable
 private fun PaneHeading(text: String) {
-    Text(text, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.label, color = Ink.dim,
+    Text(text.uppercase(), fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.amber, letterSpacing = 1.5.sp,
         modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 2.dp))
 }
 
@@ -1421,15 +1441,19 @@ internal fun BasketHome(
 ) {
     var acting by remember { mutableStateOf<Pair<WFolder, Queue.Item>?>(null) }
     var choosing by remember { mutableStateOf<Queue.Item?>(null) }
-    val split = shownFolders.indexOf(WFolder.CALENDAR)
-    // Only folders with something in them; All is a chip at the bottom (it repeats the others).
-    val journey = shownFolders.take(split).filter { it != WFolder.ALL && all[it].orEmpty().isNotEmpty() }
+    @Suppress("UNUSED_VARIABLE") val wv = WaitingModel.version
+    val g = remember(Library.version, wv, QueueNav.checked) { WaitingModel.groups(MyQueue.lists()) }
     val pick = tonight(all)
+    val tap: (WFolder) -> (Queue.Item) -> Unit = { f -> { i -> if (f == WFolder.CHECKOUT) choosing = i else onOpen(metaOfItem(i)) } }
+    val hold: (WFolder) -> (Queue.Item) -> Unit = { f -> { i -> acting = f to i } }
+    fun LazyListScope.shelf(key: String, title: String, icon: ImageVector, items: List<Queue.Item>, f: WFolder, badge: (Queue.Item) -> String = { badgeFor(f, it) }, open: () -> Unit) {
+        if (items.isNotEmpty()) item(key = key) { ShelfRow(title, icon, items, pad, badge, open, tap(f), hold(f)) }
+    }
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
         state = QueueNav.overview,
         contentPadding = PaddingValues(top = Space.top(false), bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1439,40 +1463,43 @@ internal fun BasketHome(
             }
         }
         if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
-        items(nowLists, key = { "now-" + it.key }) { e -> Box(Modifier.padding(horizontal = pad)) { MyListCard(e.l, false) { MyListsModel.open = e.l.id } } }
-        items(journey, key = { "row-" + it.name }) { f ->
-            FolderRow(f, all[f].orEmpty(), pad, open = { QueueNav.folder = f },
-                tap = { i -> if (f == WFolder.CHECKOUT) choosing = i else onOpen(metaOfItem(i)) }, hold = { i -> acting = f to i })
+        shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
+        // Lists in their hours (Evening Movies at 9pm), once they have something in them.
+        nowLists.forEach { e -> listShelf(e, pad, onOpen) }
+
+        // What I'm watching right now.
+        if (all[WFolder.CONTINUE].orEmpty().isNotEmpty()) item(key = "s-now") { SectionLabel("Watching now", pad) }
+        shelf("continue", WFolder.CONTINUE.title, WFolder.CONTINUE.icon, all[WFolder.CONTINUE].orEmpty(), WFolder.CONTINUE) { QueueNav.folder = WFolder.CONTINUE }
+
+        // What I could be watching right now.
+        val upNext = listOf(WFolder.NEXT, WFolder.READY, WFolder.CHECKOUT).filter { all[it].orEmpty().isNotEmpty() }
+        if (upNext.isNotEmpty()) item(key = "s-next") { SectionLabel("Up next", pad) }
+        upNext.forEach { f -> shelf("f-" + f.name, f.title, f.icon, all[f].orEmpty(), f) { QueueNav.folder = f } }
+
+        // Coming soon: the waits that end soon (new episodes, a better version), with the calendar.
+        item(key = "s-soon") { SectionLabel("Coming soon", pad) }
+        item(key = "calendar") { CalendarWidget(pad, onOpen) }
+        shelf("episodes", "New episodes", Icons.Outlined.LiveTv, g.episodes, WFolder.WAITING) { QueueNav.folder = WFolder.WAITING }
+        shelf("better", "Better versions", Icons.Outlined.HighQuality, g.better, WFolder.WAITING, badge = { "have: " + it.line.removePrefix("have: ").take(12) }) { QueueNav.folder = WFolder.WAITING }
+
+        // Following: what you're keen on but will wait for (films not out to stream, new seasons), nearest first.
+        val later = (g.stream + g.seasons).sortedBy { dateKey(it.line) }
+        if (later.isNotEmpty()) {
+            item(key = "s-follow") { SectionLabel("Following", pad) }
+            shelf("following", "Waiting to stream or a new season", WFolder.WAITING.icon, later, WFolder.WAITING) { QueueNav.folder = WFolder.WAITING }
         }
-        if (journey.isEmpty() && pick == null) item(key = "start") {
+
+        // Lists, each a row of posters (the ones with something in them).
+        val rest = myLists.filter { e -> nowLists.none { it.key == e.key } }
+        if (rest.isNotEmpty()) item(key = "s-lists") { SectionLabel("Lists", pad) }
+        rest.forEach { e -> listShelf(e, pad, onOpen) }
+        item(key = "newlist") { Box(Modifier.padding(horizontal = pad)) { NewListLine(false) } }
+
+        // The rest, as icons: All, Watched, Favourites, Downloads.
+        item(key = "icons") { BasketIcons(all, pad) }
+        if (later.isEmpty() && upNext.isEmpty() && pick == null) item(key = "start") {
             Box(Modifier.padding(horizontal = pad)) { Notice("Line up your watching: Checkout on a title's page, or ▶‖ on a poster on the stick.") }
         }
-        // Also yours: All, Calendar, Watched, Favourites, as chips.
-        item(key = "also") {
-            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Also yours", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, modifier = Modifier.padding(horizontal = pad))
-                androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf(WFolder.ALL) + shownFolders.drop(split), key = { "chip-" + it.name }) { f ->
-                        val n = all[f].orEmpty().size
-                        ToolChip(f.title + if (n > 0 && f != WFolder.CALENDAR) " · $n" else "", icon = f.icon) { QueueNav.folder = f }
-                    }
-                }
-            }
-        }
-        item(key = "downloads") { Box(Modifier.padding(horizontal = pad)) { DownloadsCard(false) } }
-        val rest = myLists.filter { e -> nowLists.none { it.key == e.key } }
-        if (rest.isNotEmpty()) item(key = "lists-h") {
-            Text("Lists", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, modifier = Modifier.padding(horizontal = pad))
-        }
-        items(rest, key = { "list-" + it.key }) { e ->
-            Box(Modifier.padding(horizontal = pad)) {
-                when (e) {
-                    is MyListsModel.Entry.Mine -> MyListCard(e.l, false) { MyListsModel.open = e.l.id }
-                    is MyListsModel.Entry.Shared -> SharedListCard(e.m, false) { Pages.open(SharedListPage(e.m.list)) }
-                }
-            }
-        }
-        item(key = "newlist") { Box(Modifier.padding(horizontal = pad)) { NewListLine(false) } }
     }
     acting?.let { (f, i) -> ActionPanel(i.name, i.line, rowActions(f, i, onOpen)) { acting = null } }
     choosing?.let { i ->
@@ -1483,6 +1510,136 @@ internal fun BasketHome(
             choices.map { c -> Action(c.label, main = c == main) { MyQueue.choose(i, c) { QueueNav.note = it } } } +
                 Action("Open title page", main = main == null) { onOpen(metaOfItem(i)) },
         ) { choosing = null }
+    }
+}
+
+/** A list as a row of posters (your own or a shared one); nothing when it's empty. */
+private fun LazyListScope.listShelf(e: MyListsModel.Entry, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
+    when (e) {
+        is MyListsModel.Entry.Mine -> item(key = "list-" + e.key) {
+            @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
+            val items = MyListsModel.titles(e.l).map { Queue.Item(it.id, it.type, it.name, it.year, "", it.id) }
+            if (items.isNotEmpty()) ShelfRow(e.l.name, Icons.Outlined.BookmarkBorder, items, pad, { "" }, { MyListsModel.open = e.l.id }, { onOpen(metaOfItem(it)) }, {})
+        }
+        is MyListsModel.Entry.Shared -> item(key = "list-" + e.key) {
+            @Suppress("UNUSED_VARIABLE") val sv = SharedModel.version
+            val view = SharedModel.views[e.m.list]
+            val items = view?.toWatch.orEmpty().map { Queue.Item(it.title, it.type, it.name, it.year, "", it.title) }
+            if (items.isNotEmpty()) ShelfRow(view?.name ?: e.m.name, Icons.Outlined.Groups, items, pad, { "" }, { Pages.open(SharedListPage(e.m.list)) }, { onOpen(metaOfItem(it)) }, {})
+            else SharedListCard(e.m, false) { Pages.open(SharedListPage(e.m.list)) }
+        }
+    }
+}
+
+/** A quiet label over a block of the Basket ("WATCHING NOW", "UP NEXT"…). */
+@Composable
+private fun SectionLabel(text: String, pad: androidx.compose.ui.unit.Dp) {
+    Text(text.uppercase(), fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.amber, letterSpacing = 1.5.sp,
+        modifier = Modifier.padding(start = pad, end = pad, top = 8.dp))
+}
+
+/** For sorting Following by when: a date in the line ("out 17 Dec 2026", "S02E01 Fri 25 Dec"), else last. */
+private fun dateKey(line: String): Long {
+    val f = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK)
+    Regex("""(\d{1,2} \w{3} \d{4})""").find(line)?.let { m -> return runCatching { f.parse(m.value)!!.time }.getOrDefault(Long.MAX_VALUE) }
+    Regex("""(\d{1,2} \w{3})""").find(line)?.let { m ->
+        val now = java.util.Calendar.getInstance()
+        val t = runCatching { f.parse(m.value + " " + now.get(java.util.Calendar.YEAR))!!.time }.getOrNull() ?: return Long.MAX_VALUE
+        return if (t < now.timeInMillis - 86_400_000L * 60) t + 365L * 86_400_000L else t
+    }
+    return Long.MAX_VALUE
+}
+
+/**
+ * The calendar at a glance: five weeks from this Monday, today outlined, days with something out
+ * in amber. Tap a day for what's out; See all opens the Calendar.
+ */
+@Composable
+private fun CalendarWidget(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
+    @Suppress("UNUSED_VARIABLE") val cv = CalendarModel.version
+    LaunchedEffect(Unit) { CalendarModel.summary() }
+    val byDay = remember(cv) { CalendarModel.byDay() }
+    val key = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+    val today = remember { key.format(java.util.Date()) }
+    val start = remember {
+        java.util.Calendar.getInstance().apply {
+            firstDayOfWeek = java.util.Calendar.MONDAY
+            set(java.util.Calendar.DAY_OF_WEEK, java.util.Calendar.MONDAY)
+            if (key.format(time) > today) add(java.util.Calendar.DAY_OF_MONTH, -7)
+        }
+    }
+    var picked by remember { mutableStateOf<String?>(null) }
+    val shape = RoundedCornerShape(14.dp)
+    Column(Modifier.padding(horizontal = pad).fillMaxWidth().clip(shape).background(Ink.raised).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().clickable { QueueNav.folder = WFolder.CALENDAR }, verticalAlignment = Alignment.CenterVertically) {
+            Glyph(WFolder.CALENDAR.icon, Ink.amber, IconSize.inline)
+            Text("  Calendar", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, modifier = Modifier.weight(1f))
+            Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber)
+        }
+        Row(Modifier.fillMaxWidth()) {
+            listOf("M", "T", "W", "T", "F", "S", "S").forEach { d ->
+                Text(d, fontFamily = Mono, fontSize = T.small, color = Ink.dim, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
+            }
+        }
+        val c = start.clone() as java.util.Calendar
+        repeat(5) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(7) {
+                    val day = key.format(c.time)
+                    val n = c.get(java.util.Calendar.DAY_OF_MONTH)
+                    val has = byDay[day].orEmpty().isNotEmpty()
+                    val isToday = day == today
+                    val sel = picked == day
+                    val cell = RoundedCornerShape(8.dp)
+                    Box(
+                        Modifier.weight(1f).height(36.dp).clip(cell)
+                            .background(if (sel) Ink.amber else if (has) Ink.amberTint else Color.Transparent)
+                            .border(if (isToday) 1.5.dp else 0.dp, if (isToday) Ink.amber else Color.Transparent, cell)
+                            .clickable(enabled = has) { picked = if (sel) null else day },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("$n", fontFamily = Mono, fontWeight = if (has) FontWeight.Bold else FontWeight.Normal, fontSize = T.label,
+                            color = if (sel) Ink.onAmber else if (has) Ink.amber else if (day < today) Ink.dim.copy(alpha = 0.5f) else Ink.dim)
+                    }
+                    c.add(java.util.Calendar.DAY_OF_MONTH, 1)
+                }
+            }
+        }
+        picked?.let { d ->
+            byDay[d].orEmpty().forEach { i ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onOpen(metaOfItem(i)) }.padding(vertical = 6.dp, horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SmallPoster(i.titleId, 30.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(i.name, fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(i.line, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** All, Watched, Favourites and Downloads, as round icons with their word (and count). */
+@Composable
+private fun BasketIcons(all: Map<WFolder, List<Queue.Item>>, pad: androidx.compose.ui.unit.Dp) {
+    @Suppress("UNUSED_VARIABLE") val ov = Offline.version
+    val downloads = Offline.all().size
+    Row(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        IconTile(WFolder.ALL.icon, "All", all[WFolder.ALL].orEmpty().size) { QueueNav.folder = WFolder.ALL }
+        IconTile(WFolder.WATCHED.icon, "Watched", all[WFolder.WATCHED].orEmpty().size) { QueueNav.folder = WFolder.WATCHED }
+        IconTile(WFolder.FAVOURITES.icon, "Favourites", all[WFolder.FAVOURITES].orEmpty().size) { QueueNav.folder = WFolder.FAVOURITES }
+        IconTile(Icons.Outlined.Download, "Downloads", downloads) { Pages.open(DownloadPage.List) }
+    }
+}
+
+@Composable
+private fun IconTile(icon: ImageVector, label: String, count: Int, click: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Column(Modifier.width(76.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = click).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(52.dp).clip(shape).border(1.dp, Ink.line, shape), contentAlignment = Alignment.Center) { Glyph(icon, Ink.text, IconSize.big) }
+        Text(label + if (count > 0) " · $count" else "", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.small, color = Ink.text, maxLines = 1)
     }
 }
 
@@ -1508,31 +1665,34 @@ private fun Tonight(f: WFolder, i: Queue.Item, pad: androidx.compose.ui.unit.Dp,
     }
 }
 
-/** A folder as a row: its name and count (tap for the whole folder), then its posters. */
+/** A shelf: its name and count (tap for all of it), then its posters, each with its corner word. */
 @Composable
-private fun FolderRow(f: WFolder, items: List<Queue.Item>, pad: androidx.compose.ui.unit.Dp, open: () -> Unit, tap: (Queue.Item) -> Unit, hold: (Queue.Item) -> Unit) {
+private fun ShelfRow(
+    title: String, icon: ImageVector, items: List<Queue.Item>, pad: androidx.compose.ui.unit.Dp, badge: (Queue.Item) -> String,
+    open: () -> Unit, tap: (Queue.Item) -> Unit, hold: (Queue.Item) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Glyph(f.icon, Ink.amber, IconSize.inline)
-            Text(f.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+            Glyph(icon, Ink.amber, IconSize.inline)
+            Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
             Text("${items.size}", fontFamily = Mono, fontSize = T.meta, color = Ink.dim, modifier = Modifier.weight(1f))
             Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber)
         }
         androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(items.take(20), key = { it.id }) { i -> BasketPoster(f, i, { tap(i) }, { hold(i) }) }
+            items(items.take(20), key = { it.id }) { i -> BasketPoster(i, badge(i), { tap(i) }, { hold(i) }) }
         }
     }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun BasketPoster(f: WFolder, i: Queue.Item, click: () -> Unit, hold: () -> Unit) {
+private fun BasketPoster(i: Queue.Item, badge: String, click: () -> Unit, hold: () -> Unit) {
     val w = 110.dp
     val shape = RoundedCornerShape(10.dp)
-    val badge = badgeFor(f, i)
     val loud = badge == "plays" || badge == "checking…" || badge.endsWith("left")
-    val prog = if (f == WFolder.CONTINUE) Library.info(i.titleId)?.let { x -> if (x.duration > 0 && x.offset > 1) (x.offset.toFloat() / x.duration).coerceIn(0f, 1f) else null } else null
+    val prog = if (badge.endsWith("left")) Library.info(i.titleId)?.let { x -> if (x.duration > 0 && x.offset > 1) (x.offset.toFloat() / x.duration).coerceIn(0f, 1f) else null } else null
     Box(Modifier.size(w, w * 1.5f).clip(shape).background(Ink.raised).combinedClickable(onClick = click, onLongClick = hold)) {
         PosterImage(i.titleId, i.type, Library.poster(i.titleId), Modifier.fillMaxSize())
         if (badge.isNotEmpty()) Text(badge, fontFamily = Mono, fontSize = T.small, color = if (loud) Ink.onAmber else Ink.onScrim, maxLines = 1,
