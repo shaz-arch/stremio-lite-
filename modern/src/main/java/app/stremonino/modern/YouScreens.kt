@@ -72,7 +72,7 @@ private fun SettingLine(label: String, tv: Boolean, click: () -> Unit, end: @Com
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(label, fontFamily = Body, fontSize = T.body, color = Ink.text, maxLines = 1,
+        Text(label, fontFamily = Body, fontSize = T.body, color = Ink.text, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         end()
     }
@@ -139,7 +139,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         sec("Profiles") {
             // On a TV the profiles sit right in the panel; a phone opens their page.
             if (tv) item(key = "profiles") { ProfilesSection(tv) }
-            else line("Profiles", (Profiles.all().size.takeIf { it > 1 }?.let { "$it · " } ?: "") + "switch, add, Stremio profiles ›", tv) { Pages.open(ProfilesPage) }
+            else line("Switch, add, Stremio profiles", "${Profiles.all().size} ›", tv) { Pages.open(ProfilesPage) }
         },
         sec("Watching") {
             line("Player", Playback.playerName() + " ›", tv) { Pages.open(PlayerPage) }

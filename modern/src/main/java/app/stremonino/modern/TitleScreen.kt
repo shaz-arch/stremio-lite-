@@ -997,8 +997,8 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
     // Not out yet: put its release day in the phone's calendar (as Classic). The trailer is a round action at the top.
     val outDay = f.releasedDay.takeIf { f.type == "movie" && it.length >= 10 && it > DetailExtras.today() }
     if (f.imdbUrl.isNotBlank() || outDay != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (f.imdbUrl.isNotBlank()) Tile("IMDb page", Icons.AutoMirrored.Outlined.OpenInNew, false, Modifier.weight(1f)) { browse(f.imdbUrl) }
-        if (outDay != null) Tile("Add to calendar", Icons.Outlined.EventAvailable, false, Modifier.weight(1f)) {
+        if (f.imdbUrl.isNotBlank()) Button("IMDb page", icon = Icons.AutoMirrored.Outlined.OpenInNew, kind = Kind.Quiet) { browse(f.imdbUrl) }
+        if (outDay != null) Button("Add to calendar", icon = Icons.Outlined.EventAvailable, kind = Kind.Quiet) {
             runCatching {
                 val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(outDay.take(10))!!.time
                 ctx.startActivity(

@@ -102,7 +102,7 @@ private fun ProfileTile(name: String, tags: String, here: Boolean, tv: Boolean, 
     val d = if (tv) 104.dp else 84.dp
     Column(Modifier.width(d + 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
-            modifier.size(d).focusLook(ring, shape, rest = if (add) Ink.dim else if (here) Ink.amber else Ink.line, restWidth = if (here) 2.dp else 1.dp, grow = true)
+            modifier.size(d).focusLook(ring, shape, rest = if (here) Ink.amber else Ink.line, restWidth = if (here) 2.dp else 1.dp, grow = true)
                 .clip(shape)
                 .background(if (here) Ink.amberTint else if (ring.on) Ink.raised else Ink.ground)
                 .onMenuKey(onMenu)

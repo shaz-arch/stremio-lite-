@@ -206,7 +206,8 @@ private fun Hero(onOpen: (Meta) -> Unit) {
     val version = Library.version
     val picks = remember(version) {
         val q = MyQueue.lists()
-        (q.ready.map { Triple(it.id, it.type, it.name) to "READY" } + q.next.filter { !it.isEpisode }.map { Triple(it.id, it.type, it.name) to "NEXT WATCH" })
+        (q.ready.map { Triple(it.id.substringBefore(':'), it.type, it.name) to "READY" } +
+            q.next.map { Triple(it.id.substringBefore(':'), if (it.isEpisode) "series" else it.type, it.show.ifEmpty { it.name }) to "NEXT WATCH" })
             .distinctBy { it.first.first }.take(6)
     }
     if (picks.isEmpty()) return
@@ -310,7 +311,10 @@ private fun ContinueCard(i: LibraryItems.Info, tv: Boolean, modifier: Modifier, 
         if (wide.isNotEmpty()) AsyncImage(model = wide, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else PosterImage(i.id, i.type, Library.poster(i.id), Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.45f to Color.Transparent, 1f to Ink.scrim)))
-        val left = continueLine(i)
+        val left = if (i.duration > 0 && i.offset > 0 && !i.upNext) {
+            val m = ((i.duration - i.offset).coerceAtLeast(0) / 60_000).toInt()
+            (WatchState.label(i.videoId).takeIf { it.isNotEmpty() }?.let { "$it · " } ?: "") + (if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m") + " left"
+        } else continueLine(i)
         if (left.isNotEmpty()) Text(left, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim, maxLines = 1,
             modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
                 .padding(horizontal = 6.dp, vertical = 2.dp))

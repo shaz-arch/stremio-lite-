@@ -150,10 +150,13 @@ fun Modifier.focusLook(
     grow: Boolean = false,
 ): Modifier = composed {
     val tv = LocalTv.current
-    val scale by animateFloatAsState(if (grow && tv && f.on) 1.06f else 1f, tween(110), label = "focus")
+    // The ring only when moving with keys (a TV, or a keyboard): a phone that's been tapped shows none.
+    val keys = tv || androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Keyboard
+    val lit = f.on && keys
+    val scale by animateFloatAsState(if (grow && tv && lit) 1.06f else 1f, tween(110), label = "focus")
     this
         .then(if (grow && tv) Modifier.graphicsLayer { scaleX = scale; scaleY = scale } else Modifier)
-        .border(if (f.on) 3.dp else if (rest == Color.Transparent) 0.dp else restWidth, if (f.on) Ink.text else rest, shape)
+        .border(if (lit) 3.dp else if (rest == Color.Transparent) 0.dp else restWidth, if (lit) Ink.text else rest, shape)
         .onFocusChanged { f.on = it.isFocused }
 }
 
