@@ -307,9 +307,9 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
             items(list, key = { heading + "/" + it.id }) { i ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val firstId = groups.firstOrNull { it.second.isNotEmpty() }?.second?.first()?.id
-                    ListRow("", i, tv, pin = if (tv) null else i.titleId,
+                    ListRow("", i, tv,
                         modifier = spot?.let { Modifier.spotItem(it, i.id, first = i.id == firstId, screen = "basket", key = "basket:list:" + id) } ?: Modifier,
-                        onMenu = if (tv) ({ acting = i }) else null) {
+                        onMenu = if (tv) ({ acting = i }) else null, onMore = if (!tv) ({ acting = i }) else null) {
                         onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)))
                     }
                     if (editing) Button("Take ${i.name} off ${l.name}") { MyListsModel.remove(l, i.id); QueueNav.note = "${i.name}: off ${l.name}" }

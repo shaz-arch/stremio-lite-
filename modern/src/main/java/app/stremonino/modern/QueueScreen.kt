@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -736,7 +738,9 @@ private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: 
     @Suppress("UNUSED_VARIABLE") val sv = AlertsModel.seenAt + ReadySeen.version
     @Suppress("UNUSED_VARIABLE") val cs = ContinueSeen.version
     val lit = (f == WFolder.READY && items.any { ReadySeen.isNew(it.titleId) }) ||
-        (f == WFolder.CONTINUE && items.any { it.line.contains(NOT_PLAYING) && ContinueSeen.isNew(it.titleId) })
+        (f == WFolder.CONTINUE && items.any { it.line.contains(NOT_PLAYING) && ContinueSeen.isNew(it.titleId) }) ||
+        // Checkout is the main step: it stands out while something in it is checked and waiting for your choice.
+        (f == WFolder.CHECKOUT && items.any { NextStatus.of(it.id) != null })
     Column(
         Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (lit) Ink.amber else Ink.line).clip(shape).background(if (lit) Ink.amberTint else Ink.raised)
             .clickable(onClick = click).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -749,10 +753,13 @@ private fun FolderCard(f: WFolder, items: List<Queue.Item>, tv: Boolean, click: 
                 val st = BasketModel.lines[f] ?: status(f, items)
                 if (st.isNotEmpty()) Text(st, fontFamily = Mono, fontSize = T.label, color = if (lit) Ink.amber else Ink.dim)
             }
-            Text("►", fontFamily = Mono, fontSize = T.label, color = Ink.dim)
+            // How many, in the same place on every card.
+            Text(if (items.isEmpty()) "›" else "${items.size} ›", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.label,
+                color = if (lit) Ink.amber else Ink.dim)
         }
         if (items.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The posters start under the name, lined up the same on every card.
+            Row(Modifier.padding(start = IconSize.big + 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items.take(if (tv) 8 else 5).forEach { i -> SmallPoster(i.titleId, if (tv) 56.dp else 48.dp) }
             }
         }
@@ -895,9 +902,9 @@ private fun FolderList(
             val hot = (f == WFolder.ALERTS && heading == "To act on" && i.line.startsWith("● ")) ||
                 (f == WFolder.READY && i.titleId !in readyBefore)
             val firstId = groups.firstOrNull { it.second.isNotEmpty() }?.second?.first()?.id
-            ListRow(markFor(f, marks, i), i, tv, pin = if (f == WFolder.ALERTS || tv) null else i.titleId.ifEmpty { i.id }, hot = hot,
+            ListRow(markFor(f, marks, i), i, tv, hot = hot,
                 modifier = spot?.let { Modifier.spotItem(it, i.id, first = i.id == firstId, screen = "basket", key = "basket:rows:" + f.name) } ?: Modifier,
-                onMenu = if (tv) ({ acting = i }) else null) {
+                onMenu = if (tv) ({ acting = i }) else null, onMore = if (!tv && f != WFolder.ALERTS) ({ acting = i }) else null) {
                 // On a TV, Check out's OK is the choice (the title page is one of them).
                 if (tv && f == WFolder.CHECKOUT) choosing = i
                 else onOpen(metaOfItem(i))
@@ -1029,16 +1036,23 @@ internal fun byKind(groups: List<Pair<String, List<Queue.Item>>>): List<Pair<Str
     }
 }
 
+/**
+ * A Basket title, lined up the same everywhere: small poster, name and year, its line (details,
+ * status), film or show, then pinned or ⋯. On a phone ⋯ or a long press has its actions
+ * ([onMore]); on a TV the Menu key does ([onMenu]).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun ListRow(
     mark: String, i: Queue.Item, tv: Boolean, pin: String? = null, hot: Boolean = false,
-    modifier: Modifier = Modifier, onMenu: (() -> Unit)? = null, click: () -> Unit,
+    modifier: Modifier = Modifier, onMenu: (() -> Unit)? = null, onMore: (() -> Unit)? = null, click: () -> Unit,
 ) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier.fillMaxWidth().then(if (onMenu != null) Modifier.onMenuKey(onMenu) else Modifier).focusLook(ring, shape, rest = if (hot) Ink.amber else Ink.line, restWidth = if (hot) 2.dp else 1.dp).clip(shape).background(if (ring.on) Ink.raised else if (hot) Ink.amber.copy(alpha = 0.10f) else Color.Transparent)
-            .clickable(onClick = click).padding(horizontal = 10.dp, vertical = 8.dp),
+            .then(if (onMore != null) Modifier.combinedClickable(onClick = click, onLongClick = onMore) else Modifier.clickable(onClick = click))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1056,9 +1070,13 @@ internal fun ListRow(
             "movie" -> Glyph(Icons.Outlined.CameraRoll, Ink.dim, IconSize.inline)
             "series" -> Glyph(Icons.Outlined.LiveTv, Ink.dim, IconSize.inline)
         }
-        if (pin != null) PinButton(pin, i)
-        else if (MyQueue.isPinned(i.titleId.ifEmpty { i.id })) Glyph(Icons.Outlined.PushPin, Ink.amber, IconSize.inline)
-        else Text("►", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+        if (MyQueue.isPinned(i.titleId.ifEmpty { i.id })) Glyph(Icons.Outlined.PushPin, Ink.amber, IconSize.inline)
+        if (onMore != null) Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onMore),
+            contentAlignment = Alignment.Center,
+        ) { Glyph(Icons.Outlined.MoreHoriz, Ink.dim, IconSize.inline) }
+        else if (pin != null) PinButton(pin, i)
+        else if (!MyQueue.isPinned(i.titleId.ifEmpty { i.id })) Text("›", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
     }
 }
 

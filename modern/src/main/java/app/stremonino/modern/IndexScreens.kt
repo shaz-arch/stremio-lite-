@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,28 +81,68 @@ private fun pad(tv: Boolean) = Space.side(tv)
 // ── Index: your folders, as Classic's Index ─────────────────────────────
 
 private val indexScroll = androidx.compose.foundation.lazy.LazyListState()
+private val indexGrid = androidx.compose.foundation.lazy.grid.LazyGridState()
 
+/**
+ * The Index: your folders, with how many rows each holds. A phone lists them; a TV lays them out
+ * as tiles four across, so the remote reaches any folder in a few presses.
+ */
 @Composable
 fun IndexScreen(tv: Boolean) {
     LaunchedEffect(Unit) { HomeModel.loadOnce() }
     val tree = HomeModel.tree
-    LazyColumn(
-        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-        state = indexScroll,
-        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item { ScreenTop("Index", tv, line = if (tree == null || tree.folders.isEmpty()) "" else "${tree.folders.size} folders · for finding a row") }
+    val line = if (tree == null || tree.folders.isEmpty()) "" else "${tree.folders.size} folders · ${tree.count} rows · for finding a row"
+    val state: @Composable () -> Unit = {
         when {
-            tree == null -> item {
+            tree == null -> {
                 val failed = HomeModel.status.startsWith("Couldn't")
                 Notice(HomeModel.status.ifEmpty { "Loading your folders…" }, if (failed) Mood.Problem else Mood.Loading,
                     if (failed) "Try again" else null) { HomeModel.reload() }
             }
-            tree.folders.isEmpty() -> item { Notice("No folders: every row is on Browse. Add folders in You › Your rows.") }
-            else -> items(tree.folders, key = { it.path }) { n -> FolderLine(n, tv) { Pages.open(Page.Folder(n)) } }
+            tree.folders.isEmpty() -> Notice("No folders: every row is on Browse. Add folders in You › Rows › Arrange your rows.")
         }
+    }
+    if (tv) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            state = indexGrid,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ScreenTop("Index", tv, line = line); state() }
+            }
+            items(tree?.folders.orEmpty(), key = { it.path }) { n -> IndexTile(n.name, "${n.count} rows", Icons.Outlined.Folder) { Pages.open(Page.Folder(n)) } }
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { HintLine("OK Open  ·  Back Menu") }
+        }
+        return
+    }
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(),
+        state = indexScroll,
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ScreenTop("Index", tv, line = line); state() } }
+        items(tree?.folders.orEmpty(), key = { it.path }) { n -> FolderLine(n, tv) { Pages.open(Page.Folder(n)) } }
+    }
+}
 
+/** A folder or a row as a TV tile: its icon, its name, and how many rows (or where it's from). */
+@Composable
+private fun IndexTile(name: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, click: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = 112.dp).focusLook(ring, shape, rest = Ink.line, grow = true).clip(shape)
+            .background(if (ring.on) Ink.raised else Ink.groundAt(0.6f)).clickable(onClick = click).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Glyph(icon, Ink.amber, IconSize.big)
+        Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (detail.isNotEmpty()) Text(detail, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -119,29 +161,56 @@ private fun FolderLine(n: Layout.Node, tv: Boolean, click: () -> Unit) {
         Glyph(Icons.Outlined.Folder, Ink.amber, IconSize.big)
         Text(n.name, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = Ink.text,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text("${n.count}", fontFamily = Mono, fontSize = T.label, color = Ink.dim)
+        Text("${n.count} ›", fontFamily = Mono, fontSize = T.label, color = Ink.dim)
     }
 }
 
-/** A folder, as Classic's filing list: its sub-folders, then its rows by name; a row opens its whole catalogue. */
+/** Each folder page's sort: your order, or rows by name. */
+object FolderSort { val byName = androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+
+/**
+ * A folder, as Classic's filing list: its sub-folders, then its rows; a row opens its whole
+ * catalogue. Sort (your order, or A–Z) sits in the toolbar. A TV shows both as tiles.
+ */
 @Composable
 fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
     val n = p.node
-    val rows = remember(n.path) { HomeModel.rowsFor(n.rows) }
+    val az = FolderSort.byName[n.path] == true
+    val rows = remember(n.path, az) { HomeModel.rowsFor(n.rows).let { r -> if (az) r.sortedBy { it.title.lowercase() } else r } }
+    val folders = if (az) n.folders.sortedBy { it.name.lowercase() } else n.folders
+    val title = Layout.parts(n.path).joinToString(" › ")
+    val line = listOfNotNull(if (folders.isNotEmpty()) "${folders.size} folders" else null, "${rows.size} rows").joinToString(" · ")
+    val toolbar: @Composable () -> Unit = { ToolChip("Sort: " + if (az) "A–Z" else "your order") { FolderSort.byName[n.path] = !az } }
+    if (tv) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            state = p.grid,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                ScreenTop(title, tv, back = { Pages.back() }, line = line, toolbar = toolbar)
+            }
+            items(folders, key = { "f:" + it.path }) { f -> IndexTile(f.name, "${f.count} rows", Icons.Outlined.Folder) { Pages.open(Page.Folder(f)) } }
+            items(rows, key = { "r:" + it.key }) { row ->
+                IndexTile(row.title, row.tag, Icons.AutoMirrored.Outlined.ViewList) { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) }
+            }
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { HintLine("OK Open  ·  Back Up a folder") }
+        }
+        return
+    }
     LazyColumn(
-        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        Modifier.fillMaxSize().statusBarsPadding(),
         state = p.list,
         contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ScreenTop(Layout.parts(n.path).joinToString(" · "), tv, back = { Pages.back() })
-            }
-        }
-        items(n.folders, key = { "f:" + it.path }) { f -> FolderLine(f, tv) { Pages.open(Page.Folder(f)) } }
+        item { ScreenTop(title, tv, back = { Pages.back() }, line = line, toolbar = toolbar) }
+        items(folders, key = { "f:" + it.path }) { f -> FolderLine(f, tv) { Pages.open(Page.Folder(f)) } }
         items(rows, key = { "r:" + it.key }) { row ->
-            ListLine(row.title, row.tag, tv) { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) }
+            ListLine(row.title, row.tag + " ›", tv) { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) }
         }
     }
 }
@@ -223,14 +292,28 @@ object AgeFill {
 }
 
 /** "2026   ★ 7.4   12A   Movie", as Classic's lists. */
-fun detailLine(m: Meta): String {
+fun detailLine(m: Meta): String = detailParts(m).filter { it.isNotBlank() }.joinToString("   ")
+
+/** The detail line's four parts (out, score, age, kind), for a TV's lined-up columns. */
+fun detailParts(m: Meta): List<String> {
     val kind = when (m.type) { "movie" -> "Film"; "series" -> "Series"; else -> m.type }
     // The full release day when the row sends it ("4 Dec 2026"; a running show "12 Mar 2022–"), else the year.
     val nice = app.stremiolite.MetaParse.niceDay(m.released)
     val running = m.type != "movie" && (m.year.trim().endsWith("-") || m.year.trim().endsWith("–"))
     val out = if (nice.isEmpty()) m.year.take(9) else nice + if (running) "–" else ""
     return listOf(out, if (m.rating.isNotBlank()) "★ ${m.rating}" else "", app.stremiolite.AgeRatings.label(m.id), kind)
-        .filter { it.isNotBlank() }.joinToString("   ")
+}
+
+/** The widths of a TV list's columns: Out, Score, Age, Type (the name takes the rest). */
+private val columns = listOf(140.dp, 80.dp, 70.dp, 80.dp)
+
+/** A TV list's column names, over the titles. */
+@Composable
+private fun ColumnHeads() {
+    Row(Modifier.fillMaxWidth().padding(start = 10.dp + 44.dp + 12.dp, end = 10.dp + 12.dp + 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Title", fontFamily = Mono, fontSize = T.small, color = Ink.dim, modifier = Modifier.weight(1f))
+        listOf("Out", "Score", "Age", "Type").forEachIndexed { k, h -> Text(h, fontFamily = Mono, fontSize = T.small, color = Ink.dim, modifier = Modifier.width(columns[k])) }
+    }
 }
 
 /** "Comedy · Drama · 1h 33m" (a show's runtime is per episode), or "" when the row gave neither. */
@@ -268,7 +351,8 @@ fun MetaLine(m: Meta, mark: String, tv: Boolean, extra: String = "", click: () -
                 Text(m.name, fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.body, color = Ink.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(detailLine(m), fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
+            // A phone has the details as one line; a TV lines them up in columns to the right.
+            if (!tv) Text(detailLine(m), fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
             genreLine(m).takeIf { it.isNotEmpty() }?.let {
                 Text(it, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -276,7 +360,11 @@ fun MetaLine(m: Meta, mark: String, tv: Boolean, extra: String = "", click: () -
             if (extra.isNotEmpty()) Text(extra, fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         }
-        Text("►", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+        if (tv) detailParts(m).forEachIndexed { k, v ->
+            Text(v, fontFamily = Mono, fontSize = T.meta, color = if (k == 1 && v.isNotEmpty()) Ink.amber else Ink.dim, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.width(columns[k]))
+        }
+        Text("›", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
     }
 }
 
@@ -303,7 +391,11 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
                 ScreenTop(p.title, tv, back = { Pages.back() },
                     line = p.addon.name.substringBefore('|').trim() + " · " + MetaParse.typeLabel(p.catalog.type) +
                         (if (hideWatched) " · watched hidden" else ""),
-                    toolbar = { ToolChip("Sort: " + if (sort == app.stremiolite.MetaSort.Mode.RELEVANCE) "the row's order" else sort.label) { p.sort = app.stremiolite.MetaSort.next(sort) } })
+                    toolbar = {
+                        ToolChip("Sort: " + if (sort == app.stremiolite.MetaSort.Mode.RELEVANCE) "the row's order" else sort.label) { p.sort = app.stremiolite.MetaSort.next(sort) }
+                        ToolChip("About this row") { Pages.open(Page.AboutRow(p.addon, p.catalog)) }
+                    })
+                if (tv) ColumnHeads()
             }
         }
         items(sorted, key = { it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
@@ -363,20 +455,21 @@ fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
     }
 }
 
+/** What a row is and where it comes from, laid out as the title page's details (a name, then its value). */
 @Composable
 fun AboutRowScreen(p: Page.AboutRow, tv: Boolean) {
     val r = app.stremiolite.RowSource.about(p.addon.name, p.catalog)
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { ScreenTop("About: " + p.catalog.name, tv, back = { Pages.back() }) }
-        listOf("From" to r.addon, "Row ID" to r.id, "Source" to r.source, "Type" to r.type).forEach { (k, v) ->
+        item { ScreenTop(p.catalog.name, tv, back = { Pages.back() }, line = "About this row") }
+        listOf("From" to r.addon, "Source" to r.source, "Type" to r.type, "Row ID" to r.id).filter { it.second.isNotBlank() }.forEach { (k, v) ->
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(k, fontFamily = Body, fontSize = T.body, color = Ink.dim, modifier = Modifier.width(110.dp))
-                    Text(v, fontFamily = Body, fontSize = T.body, color = Ink.text)
+                Row(Modifier.widthIn(max = 760.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(k, fontFamily = Body, fontSize = T.body, color = Ink.dim, modifier = Modifier.width(if (tv) 180.dp else 120.dp))
+                    Text(v, fontFamily = if (k == "Row ID") Mono else Body, fontSize = if (k == "Row ID") T.meta else T.body, color = Ink.text, modifier = Modifier.weight(1f))
                 }
             }
         }
