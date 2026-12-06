@@ -171,7 +171,7 @@ object Kids {
 /** The parent PIN prompts (shown over everything, from [PinDialog]). */
 object Pin {
     /** [plain]: a PIN that isn't the kids lock's (a Stremio profile's), so no "Forgot PIN". */
-    class Ask(val title: String, val newPin: Boolean, val ok: (String) -> Unit, val plain: Boolean = false)
+    class Ask(val title: String, val newPin: Boolean, val plain: Boolean = false, val ok: (String) -> Unit)
 
     var asking by mutableStateOf<Ask?>(null)
         private set
@@ -182,7 +182,7 @@ object Pin {
         KidsLock.waitSeconds()?.let { Playback.note("Too many wrong PINs. Try again in $it seconds."); asking = Ask("Too many wrong PINs: wait $it seconds", false) {}; return }
         asking = Ask(title, false) { pin ->
             if (KidsLock.attempt(Kids.state(), pin)) { asking = null; then() }
-            else asking = Ask(KidsLock.waitSeconds()?.let { "Wrong PIN. Wait $it seconds" } ?: "Wrong PIN: try again", false, asking!!.ok)
+            else asking = Ask(KidsLock.waitSeconds()?.let { "Wrong PIN. Wait $it seconds" } ?: "Wrong PIN: try again", false, ok = asking!!.ok)
         }
     }
 
@@ -190,7 +190,7 @@ object Pin {
     fun askNew(done: (String) -> Unit) { asking = Ask("Choose a parent PIN (4 to 8 digits)", true) { pin -> asking = null; done(pin) } }
 
     /** Asks for any PIN (a Stremio profile's), then [ok] with what was typed. */
-    fun askPlain(title: String, ok: (String) -> Unit) { asking = Ask(title, false, { pin -> asking = null; ok(pin) }, plain = true) }
+    fun askPlain(title: String, ok: (String) -> Unit) { asking = Ask(title, false, plain = true) { pin -> asking = null; ok(pin) } }
 
     fun cancel() { asking = null; forgetting = false }
 }

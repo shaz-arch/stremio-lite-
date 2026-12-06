@@ -1,5 +1,6 @@
 package app.stremonino.modern
 
+import app.stremiolite.StremioProfiles
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,7 +111,6 @@ fun ProfilesSection(tv: Boolean) {
 class StremioProfilesPage(val mainId: String) : Page() {
     var info by mutableStateOf<StremioProfiles.Info?>(null)
     var note by mutableStateOf("Asking Stremio…")
-    val list = androidx.compose.foundation.lazy.LazyListState()
 }
 
 /**

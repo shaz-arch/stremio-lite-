@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
+import app.stremiolite.StremioProfiles
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
