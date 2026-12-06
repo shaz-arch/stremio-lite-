@@ -148,14 +148,10 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
     }
     if (tv) {
         TvFrame(tab, atRoot = true, pick = { if (it == Tab.Search) SearchModel.fresh(); tab = it }) {
-            Column(Modifier.fillMaxSize()) {
-                UpdateBar(tv)
-                Box(Modifier.weight(1f).fillMaxWidth()) { Content(tab, tv, { open = it }, onSignOut) }
-            }
+            Content(tab, tv, { open = it }, onSignOut)
         }
     } else {
         Column(Modifier.fillMaxSize().background(Ink.ground)) {
-            UpdateBar(tv)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Content(tab, tv, { open = it }, onSignOut)
                 // The clock (You › Look), beside each tab's heading (not over a Basket folder's buttons).
@@ -167,19 +163,22 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
     }
 }
 
-/** "Build 297 is ready · Install", across the top of every tab when there's an update. */
+/**
+ * "Build 297 is ready", as a small pill at the top middle of every tab (it pushes nothing around).
+ * A phone taps it to install; a TV installs from You › App, which the pill says.
+ */
 @Composable
-private fun UpdateBar(tv: Boolean) {
+fun UpdatePill(tv: Boolean) {
     val n = Updates.available ?: return
     val c = androidx.compose.ui.platform.LocalContext.current
-    Row(
-        Modifier.fillMaxWidth().then(if (tv) Modifier else Modifier.statusBarsPadding()).background(Ink.raised)
-            .padding(horizontal = Space.side(tv), vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(Updates.status.ifEmpty { "Build $n is ready" }, fontFamily = Body, fontSize = T.label, color = Ink.text, modifier = Modifier.weight(1f))
-        Button("Install", primary = true) { Updates.install(c) }
+    androidx.compose.ui.window.Popup(alignment = Alignment.TopCenter, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
+        val shape = RoundedCornerShape(50)
+        Text(
+            (Updates.status.ifEmpty { "Build $n is ready" }) + if (tv) "  ·  You › App to install" else "  ·  Install",
+            fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = Ink.onAmber, maxLines = 1,
+            modifier = Modifier.then(if (tv) Modifier.padding(top = 10.dp) else Modifier.statusBarsPadding().padding(top = 4.dp))
+                .clip(shape).background(Ink.amber).clickable { if (!tv) Updates.install(c) }.padding(horizontal = 14.dp, vertical = 6.dp),
+        )
     }
 }
 

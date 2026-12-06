@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -48,6 +51,44 @@ private fun LazyListScope.note(text: String) = item {
 }
 
 private fun LazyListScope.line(label: String, value: String, tv: Boolean, click: () -> Unit) = item(key = "l:$label") { ListLine(label, value, tv, click) }
+
+/** A setting that's on or off: a switch on the right. */
+private fun LazyListScope.toggle(label: String, on: Boolean, tv: Boolean, click: () -> Unit) = item(key = "l:$label") { SettingLine(label, tv, click) { Switch(on) } }
+
+/** A setting with a few values that OK steps through: the value on the right in amber, with ‹ ›. */
+private fun LazyListScope.choice(label: String, value: String, tv: Boolean, click: () -> Unit) = item(key = "l:$label") {
+    SettingLine(label, tv, click) { Text("‹ $value ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = Ink.amber, maxLines = 1) }
+}
+
+/** A line of You: its name on the left, what it is now on the right (a switch, a value, or › for a page). */
+@Composable
+private fun SettingLine(label: String, tv: Boolean, click: () -> Unit, end: @Composable () -> Unit) {
+    val ring = rememberFocus()
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+    androidx.compose.foundation.layout.Row(
+        Modifier.fillMaxWidth().heightIn(min = if (tv) 50.dp else 46.dp).focusLook(ring, shape).clip(shape)
+            .background(if (ring.on) Ink.raised else androidx.compose.ui.graphics.Color.Transparent)
+            .clickable(onClick = click).padding(horizontal = 16.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label, fontFamily = Body, fontSize = T.body, color = Ink.text, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        end()
+    }
+}
+
+/** An on/off switch drawn in the app's colours. */
+@Composable
+private fun Switch(on: Boolean) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(44.dp, 24.dp).clip(shape).background(if (on) Ink.amber else Ink.line).padding(3.dp),
+        contentAlignment = if (on) androidx.compose.ui.Alignment.CenterEnd else androidx.compose.ui.Alignment.CenterStart,
+    ) {
+        androidx.compose.foundation.layout.Box(Modifier.size(18.dp, 18.dp).clip(shape).background(if (on) Ink.onAmber else Ink.dim))
+    }
+}
 
 private fun pad(tv: Boolean) = Space.side(tv)
 
@@ -93,48 +134,35 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         }
         return
     }
+    val me = Profiles.current()
     val sections = listOf(
         sec("Profiles") {
             // On a TV the profiles sit right in the panel; a phone opens their page.
             if (tv) item(key = "profiles") { ProfilesSection(tv) }
-            else line("Profiles", (Profiles.all().size.takeIf { it > 1 }?.let { "$it · " } ?: "") + "switch, add, kids lock ›", tv) { Pages.open(ProfilesPage) }
+            else line("Profiles", (Profiles.all().size.takeIf { it > 1 }?.let { "$it · " } ?: "") + "switch, add, Stremio profiles ›", tv) { Pages.open(ProfilesPage) }
         },
-        sec("Playing") {
+        sec("Watching") {
             line("Player", Playback.playerName() + " ›", tv) { Pages.open(PlayerPage) }
             val langs = Languages.all
             val li = Shared.int("subLang", 1).coerceIn(0, langs.size - 1)
-            line("Subtitle language", langs[li].name + " ›", tv) {
+            choice("Subtitle language", langs[li].name, tv) {
                 Shared.putInt("subLang", (li + 1) % langs.size); Shared.send(); ver++
             }
-            line("Autoplay next episode", if (PlaySettings.autoplay) "on" else "off", tv) { PlaySettings.toggleAutoplay() }
-            line("Skip intros and recaps", if (PlaySettings.skipIntros) "on" else "off", tv) { PlaySettings.toggleSkipIntros() }
-            line("Look for streams when a title opens", PlaySettings.titleLookNames[PlaySettings.titleLook], tv) { PlaySettings.nextTitleLook() }
+            toggle("Autoplay next episode", PlaySettings.autoplay, tv) { PlaySettings.toggleAutoplay() }
+            toggle("Skip intros and recaps", PlaySettings.skipIntros, tv) { PlaySettings.toggleSkipIntros() }
+            choice("Look for streams when a title opens", PlaySettings.titleLookNames[PlaySettings.titleLook], tv) { PlaySettings.nextTitleLook() }
+            toggle("Follow shows I start watching", Shared.flag("autoFollow"), tv) {
+                Shared.putFlag("autoFollow", !Shared.flag("autoFollow")); Shared.send(); ver++
+            }
             line("Sleep timer", (if (Sleep.on) Sleep.summary() else "off") + " ›", tv) { Pages.open(SleepPage) }
             if (!tv) line("Downloads", "quality, Wi-Fi, delete once watched ›", tv) { Pages.open(DownloadPage.Settings) }
         },
-        sec("Look") {
-            line("Theme", Look.modeLabel(), tv) { Look.nextMode() }
-            line("Theme and clock", if (Shared.flag("lookLocal")) "this device only" else "the same on all your devices", tv) {
-                Shared.putFlag("lookLocal", !Shared.flag("lookLocal")); if (!Shared.flag("lookLocal")) Shared.send(); ver++
-            }
-            line("Clock", Look.clock().first, tv) { Look.nextClock() }
-            line("Ratings", "which scores, in what order ›", tv) { Pages.open(RatingsPage) }
-        },
-        sec("Lists") {
-            line("Watched films in lists", if (Shared.flag("hideWatched")) "hidden" else "shown", tv) {
+        sec("Rows") {
+            line("Arrange your rows", "move, hide, file into folders ›", tv) { HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangePage.Top) }
+            line("Your rows", "AIOMetadata ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Rows) }
+            toggle("Show watched films in lists", !Shared.flag("hideWatched"), tv) {
                 Shared.putFlag("hideWatched", !Shared.flag("hideWatched")); Shared.send(); ver++
             }
-            line("Follow shows I start watching", if (Shared.flag("autoFollow")) "on" else "off", tv) {
-                Shared.putFlag("autoFollow", !Shared.flag("autoFollow")); Shared.send(); ver++
-            }
-            line("Arrange your rows", "move, hide, file into folders ›", tv) { HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangePage.Top) }
-        },
-        sec("Your setup") {
-            line("Set up Stremonino", "step by step ›", tv) { HomeModel.loadOnce(); SetupFlow.begin(); Pages.open(SetupPage.Overview) }
-            line("Your keys", "TMDB, debrid, MDBList, Gemini, country ›", tv) { Pages.open(SetupPage.Keys) }
-            line("Your streams", "AIOStreams ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Streams) }
-            line("Your rows", "AIOMetadata ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Rows) }
-            line("Your add-ons", "${HomeModel.addons.size} · versions, connecting ›", tv) { HomeModel.loadOnce(); Pages.open(AddonsPage()) }
             line("Reload my rows and add-ons", "${HomeModel.rows.size} on Browse" + (HomeModel.tree?.count?.let { " · $it in the Index" } ?: "") + " ›", tv) {
                 reloadNote = "Reloading your rows and add-ons…"
                 HomeModel.reload { reloadNote = if (HomeModel.status.startsWith("Couldn't")) HomeModel.status
@@ -143,10 +171,41 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             }
             if (reloadNote.isNotEmpty()) note(reloadNote)
         },
-        sec("Checks") {
+        sec("Streams") {
+            line("Your streams", "AIOStreams ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Streams) }
+            line("Your add-ons", "${HomeModel.addons.size} · versions, connecting ›", tv) { HomeModel.loadOnce(); Pages.open(AddonsPage()) }
             line("Streams", StreamWatch.line() + " ›", tv) { Pages.open(HealthPage()) }
             line("Is everything working?", "check it all ›", tv) { Pages.open(HealthPage()) }
             line("Stream speed", Speed.summary() + " ›", tv) { HomeModel.loadOnce(); Pages.open(SpeedPage) }
+        },
+        sec("Look") {
+            choice("Theme", Look.modeLabel(), tv) { Look.nextMode() }
+            choice("Clock", Look.clock().first, tv) { Look.nextClock() }
+            choice("Theme and clock", if (Shared.flag("lookLocal")) "this device only" else "the same on all your devices", tv) {
+                Shared.putFlag("lookLocal", !Shared.flag("lookLocal")); if (!Shared.flag("lookLocal")) Shared.send(); ver++
+            }
+            line("Ratings", "which scores, in what order ›", tv) { Pages.open(RatingsPage) }
+        },
+        sec("Kids lock") {
+            if (me != null) line("Kids lock for ${me.name}", (if (Kids.state().isLocked(me.id)) "on" else "off") + " ›", tv) { Pages.open(KidsPage(me.id, me.name)) }
+            note("Each profile has its own lock (You › Profiles). The PIN is the same as Classic's.")
+        },
+        sec("App") {
+            val up = Updates.available
+            line(if (up != null) "Install build $up" else "Check for updates", if (up != null) "new build ready ›" else "build " + BuildConfig.VERSION_NAME, tv) {
+                if (up != null) Updates.install(c) else Updates.check(force = true)
+            }
+            // What the check found, on a line of its own (as Classic: "You're on the latest build").
+            if (Updates.status.isNotEmpty()) note(Updates.status)
+            line("What's new", "›", tv) { Pages.open(WhatsNewPage) }
+            line("Set up Stremonino", "step by step ›", tv) { HomeModel.loadOnce(); SetupFlow.begin(); Pages.open(SetupPage.Overview) }
+            line("Your keys", "TMDB, debrid, MDBList, Gemini, country ›", tv) { Pages.open(SetupPage.Keys) }
+            line("Share Stremonino", "links, Downloader codes ${app.stremiolite.AppLinks.MODERN_CODE} · ${app.stremiolite.AppLinks.DOWNLOADER_CODE} ›", tv) { Pages.open(SharePage()) }
+            line(if (confirmOut) "Yes, sign out" else "Sign out of this profile", if (confirmOut) "press again" else "", tv) {
+                if (confirmOut) onSignOut() else confirmOut = true
+            }
+        },
+        sec("Advanced") {
             if (WaitingCheck.isPhone(c)) {
                 val last = WaitingCheck.lastRun()
                 line("Notifications", (if (last == 0L) "background check hasn't run yet" else "background check ran " + StreamWatchAgo(System.currentTimeMillis() - last)) + " · test ›", tv) {
@@ -162,19 +221,6 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             line("Setup check", "rows, streams, keys ›", tv) { Pages.open(SetupPage.Check) }
             line("Timings", "speed and smoothness on this device ›", tv) { Pages.open(TimingsPage) }
             line("Debug log", "what each stream check did ›", tv) { Pages.open(DebugLogPage) }
-        },
-        sec("About") {
-            val up = Updates.available
-            line(if (up != null) "Install build $up" else "Check for updates", if (up != null) "new build ready ›" else "build " + BuildConfig.VERSION_NAME, tv) {
-                if (up != null) Updates.install(c) else Updates.check(force = true)
-            }
-            // What the check found, on a line of its own (as Classic: "You're on the latest build").
-            if (Updates.status.isNotEmpty()) note(Updates.status)
-            line("What's new", "›", tv) { Pages.open(WhatsNewPage) }
-            line("Share Stremonino", "links, Downloader codes ${app.stremiolite.AppLinks.MODERN_CODE} · ${app.stremiolite.AppLinks.DOWNLOADER_CODE} ›", tv) { Pages.open(SharePage()) }
-            line(if (confirmOut) "Yes, sign out" else "Sign out of this profile", if (confirmOut) "press again" else "", tv) {
-                if (confirmOut) onSignOut() else confirmOut = true
-            }
         },
     )
     // A TV: the sections down the left, the lit one on the right (as the Basket). A phone: one list.

@@ -2,6 +2,11 @@ package app.stremonino.modern
 
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -198,11 +203,17 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
         }
         val q = SearchModel.query
         if (q.isEmpty()) {
+            // Recent searches as chips, one press down from the box (on a TV, without typing).
             if (SearchModel.recent.isNotEmpty()) {
-                item { Text("Recent searches", fontFamily = Display, fontSize = T.body, color = Ink.dim) }
-                items(SearchModel.recent, key = { "r:$it" }) { r -> ListLine(r, "›", tv) { text = r; SearchModel.search(r) } }
-                item { Button("Clear recent searches") { SearchModel.clearRecent() } }
+                item(key = "h:recent") { Text("Recent searches", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim) }
+                item(key = "recent") {
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(SearchModel.recent, key = { "r:$it" }) { r -> ToolChip(r) { text = r; SearchModel.search(r) } }
+                        item(key = "clear") { ToolChip("Clear") { SearchModel.clearRecent() } }
+                    }
+                }
             }
+            item(key = "hint") { HintLine("OK on the box: type  ·  Down: recent searches") }
             return@LazyColumn
         }
         // Where it stands
@@ -217,33 +228,67 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
                 else -> Text("Results for \"$q\"", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
             }
         }
-        // Your Index folders and rows whose names match ("nature" → Documentaries › Nature): instant, no add-ons asked.
-        if (!SearchModel.ai) {
-            val places = IndexSearch.find(q)
-            if (places.isNotEmpty()) {
-                item(key = "h:places") { Text("Folders & rows", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
-                items(places, key = { "place:" + it.key }) { pl -> ListLine(pl.name, pl.where + " ›", tv, pl.open) }
-            }
-        }
         if (SearchModel.ai) {
-            items(SearchModel.found, key = { "ai:" + it.second.type + it.second.id }) { (_, m) -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
+            item(key = "ai") { ResultRow("AI's picks", SearchModel.found.map { it.second }, tv, marks, onOpen, null) }
             return@LazyColumn
         }
-        // As Classic: best matches here, then each kind as its own list (with Sort).
+        // As Classic: best matches first, then each kind (Collections, Films, Shows) as a row of posters,
+        // with See all opening it as a list with Sort; then your Index folders and rows that match.
         @Suppress("UNUSED_VARIABLE") val kv = Kids.version
         val allowed = Kids.visible(SearchModel.found.map { it.second }).mapTo(HashSet()) { it.id }
         val g = SearchRank.group(SearchModel.found.filter { it.second.id in allowed }, q, { it.second }) { it.second.id in SearchModel.collections }
-        if (g.best.isNotEmpty()) {
-            item(key = "h:best") { Text("Best matches", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, modifier = Modifier.fillMaxWidth()) }
-            items(g.best, key = { "best:" + it.second.type + it.second.id }) { (_, m) -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
-        }
-        listOf("Collections" to g.collections, "Films" to g.films, "Shows" to g.shows, "Other" to g.other).forEach { (name, list) ->
+        if (g.best.isNotEmpty()) item(key = "best") { ResultRow("Best matches", g.best.map { it.second }, tv, marks, onOpen, null) }
+        listOf("Films" to g.films, "Shows" to g.shows, "Collections" to g.collections, "Other" to g.other).forEach { (name, list) ->
             if (list.isNotEmpty()) item(key = "g:$name") {
-                ListLine(name, "${list.size} ›", tv) { Pages.open(Page.SearchGroup(name, q, list.map { it.second })) }
+                val metas = list.map { it.second }
+                ResultRow(name, metas, tv, marks, onOpen) { Pages.open(Page.SearchGroup(name, q, metas)) }
             }
+        }
+        // Your Index folders and rows whose names match ("nature" → Documentaries › Nature): instant, no add-ons asked.
+        val places = IndexSearch.find(q)
+        if (places.isNotEmpty()) {
+            item(key = "h:places") { Text("Folders & rows", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) }
+            items(places, key = { "place:" + it.key }) { pl -> ListLine(pl.name, pl.where + " ›", tv, pl.open) }
         }
         if (SearchModel.errors.isNotEmpty()) item {
             Text(SearchModel.errors.joinToString("\n"), fontFamily = Mono, fontSize = T.small, color = Ink.dim)
+        }
+    }
+}
+
+/** A group of results as a row of posters (names under them: there's no band on Search), and See all. */
+@Composable
+private fun ResultRow(title: String, metas: List<Meta>, tv: Boolean, marks: Map<String, String>, onOpen: (Meta) -> Unit, seeAll: (() -> Unit)?) {
+    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.then(if (!tv && seeAll != null) Modifier.clickable(onClick = seeAll) else Modifier),
+            verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+            Text("${metas.size}", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+            if (!tv && seeAll != null) Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber)
+        }
+        PinOnTv(tv, 0.dp) {
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.beside(tv)), contentPadding = PaddingValues(vertical = if (tv) 6.dp else 0.dp)) {
+                items(metas.take(20), key = { it.type + it.id }) { m -> Poster(m, tv, mark = marks[m.id] ?: "") { onOpen(m) } }
+                if (seeAll != null && (tv || metas.size > 20)) item(key = "all") { SeeAllTile(title, seeAll) }
+            }
+        }
+    }
+}
+
+/** The last tile of a results row: the whole group as a list, with Sort. */
+@Composable
+private fun SeeAllTile(title: String, click: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+    val tv = LocalTv.current
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(if (tv) 150.dp else 110.dp, if (tv) 225.dp else 165.dp).focusLook(ring, shape, rest = Ink.line, grow = true).clip(shape)
+            .background(if (ring.on) Ink.raised else androidx.compose.ui.graphics.Color.Transparent).clickable(onClick = click).padding(12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("See all", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.amber)
+            Text(title, fontFamily = Body, fontSize = T.label, color = Ink.dim, maxLines = 2)
         }
     }
 }

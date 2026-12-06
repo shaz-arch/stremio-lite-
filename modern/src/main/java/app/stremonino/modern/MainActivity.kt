@@ -54,8 +54,10 @@ class MainActivity : ComponentActivity() {
                             }
                             UpNextBar(tv)
                             ReadyBar(tv)
+                            UpdatePill(tv)
                         }
                     }
+                    SayHost()
                     PinDialog()
                 }
             } }

@@ -143,7 +143,7 @@ object BrowseFocus {
     fun checkout(m: Meta) {
         val was = MyQueue.inBasket(m.id)
         MyQueue.toggleBasket(m.id, m.type, m.name, m.year)
-        flash = if (was) "Taken off Checkout" else "✓ In Checkout: its streams are being checked"
+        Say.it(if (was) "${m.name}: taken off Checkout" else "✓ ${m.name} in Checkout: its streams are being checked")
     }
 }
 

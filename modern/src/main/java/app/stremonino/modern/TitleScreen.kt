@@ -812,7 +812,8 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
     // A download under way or done (phone) shows here; starting one is in More.
     if (!tv && w != null && Offline.item(w.videoId) != null) DownloadButtons(w, f)
     if (type == "movie") wait?.let { Text(Queue.waitingLine(it).substringAfter(' '), fontFamily = Mono, fontSize = T.meta, color = Ink.dim) }
-    if (note.isNotEmpty()) Text(note, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
+    // What a press just did ("Added to Next watch"), as the app's one short message at the bottom.
+    LaunchedEffect(note) { if (note.isNotEmpty()) { Say.it(note); note = "" } }
 
     when (open) {
         "basket" -> ActionPanel(

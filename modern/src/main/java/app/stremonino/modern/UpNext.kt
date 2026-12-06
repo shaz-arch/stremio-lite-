@@ -29,22 +29,16 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun UpNextBar(tv: Boolean) {
     val w = Autoplay.next ?: return
-    BackHandler { Autoplay.stop(); Playback.note("Autoplay stopped") }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(w.videoId) { runCatching { focus.requestFocus() } }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        Column(
-            Modifier.padding(if (tv) 40.dp else 16.dp).navigationBarsPadding().widthIn(max = 640.dp).fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp)).background(Ink.raised).padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Up next", fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
-            Text(w.name + " · " + w.label, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-            Text("Starting in ${Autoplay.left} s", fontFamily = Body, fontSize = T.body, color = Ink.dim)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Play now", Modifier.focusRequester(focus), primary = true) { Autoplay.go() }
-                Button("Stop") { Autoplay.stop(); Playback.note("Autoplay stopped") }
-            }
+    // A window of its own (as Ready): it has the remote, and when it closes the remote goes back where it was.
+    PopCard(top = false, takesRemote = true, onDismiss = { Autoplay.stop(); Playback.note("Autoplay stopped") }) {
+        LaunchedEffect(w.videoId) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } }
+        Text("Up next", fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
+        Text(w.name + " · " + w.label, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        Text("Starting in ${Autoplay.left} s", fontFamily = Body, fontSize = T.body, color = Ink.dim)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button("Play now", Modifier.focusRequester(focus), primary = true) { Autoplay.go() }
+            Button("Stop") { Autoplay.stop(); Playback.note("Autoplay stopped") }
         }
     }
 }

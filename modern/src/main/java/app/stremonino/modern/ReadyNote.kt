@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,19 +66,18 @@ fun ReadyBar(tv: Boolean) {
     val t = ReadyNote.text
     if (t.isEmpty()) return
     LaunchedEffect(t) { delay(12_000); ReadyNote.close() }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier.statusBarsPadding().padding(if (tv) 32.dp else 12.dp).widthIn(max = 620.dp).fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp)).background(Ink.raised).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(t, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Open Ready", primary = true) {
-                    ReadyNote.close(); QueueNav.folder = WFolder.READY; TabNav.request = Tab.Basket
-                }
-                Button("Later") { ReadyNote.close() }
+    // At the top, the same card as Up next; on a TV it has the remote (Open Ready first), and Back
+    // or Later hands it back to where it was.
+    PopCard(top = true, takesRemote = tv, onDismiss = { ReadyNote.close() }) {
+        val first = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+        Text("Ready", fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
+        Text(t.removePrefix("Ready to watch: "), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button("Open Ready", Modifier.focusRequester(first), primary = true) {
+                ReadyNote.close(); QueueNav.folder = WFolder.READY; TabNav.request = Tab.Basket
             }
+            Button("Later") { ReadyNote.close() }
         }
+        if (tv) LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { first.requestFocus() } }
     }
 }
