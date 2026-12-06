@@ -165,7 +165,7 @@ private fun InfoBand(marks: Map<String, String>) {
         val x = m ?: return@LaunchedEffect
         if (x.description.isNotEmpty() || BrowseFocus.stories.containsKey(x.id) || !x.id.startsWith("tt")) return@LaunchedEffect
         kotlinx.coroutines.delay(700)
-        ModernPlatform.async({ HomeModel.addonsNow().let { all -> TitleDetails.load(all, HomeModel.metaSource(all, x.type, x.id), x.type, x.id) } }) { r ->
+        ModernPlatform.async({ HomeModel.addonsNow().let { all -> app.stremiolite.TitleDetails.load(all, HomeModel.metaSource(all, x.type, x.id), x.type, x.id) } }) { r ->
             BrowseFocus.stories[x.id] = r.getOrNull()?.description.orEmpty()
         }
     }
