@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -64,14 +65,20 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val version = Library.version
     val going = remember(version) { Library.continuing().take(20) }
     val marks = remember(version) { MyQueue.lists().marks }
-    // A TV starts on the first poster of the first row, or comes back to where it was.
-    ComeBack("browse") { HomeModel.rows.firstOrNull()?.let { Spots.of("browse:" + it.key) } }
+    // A TV starts on Continue (or the first row's first poster), or comes back to where it was.
+    ComeBack("browse") {
+        if (going.isNotEmpty()) Spots.of("browse:continue")
+        else HomeModel.rows.firstOrNull()?.let { Spots.of("browse:" + it.key) }
+    }
     Column(Modifier.fillMaxSize()) {
     if (tv) InfoBand(marks)
+    // On a TV the lit row moves up under the band, and the lit poster stays at the left edge (as Stremio).
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+    PinOnTv(tv, 0.dp) {
     LazyColumn(
-        Modifier.weight(1f).fillMaxWidth().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = HomeModel.scroll,
-        contentPadding = PaddingValues(top = if (tv) 12.dp else Space.top(tv), bottom = 28.dp),
+        contentPadding = PaddingValues(top = if (tv) 4.dp else Space.top(tv), bottom = if (tv) 300.dp else 28.dp),
         verticalArrangement = Arrangement.spacedBy(Space.part(tv)),
     ) {
         item(key = "head") {
@@ -84,9 +91,29 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 }
             }
         }
+        if (going.isNotEmpty()) item(key = "continue") { ContinueRow(going, tv, pad, onOpen) }
         items(HomeModel.rows, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
     }
     }
+    }
+    }
+}
+
+/**
+ * On a TV, what's lit is brought to the start of its list rather than just into view: a row to the
+ * top (under the band), a poster to the left edge ([lead] in from it). A phone scrolls as usual.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun PinOnTv(tv: Boolean, lead: Dp, content: @Composable () -> Unit) {
+    if (!tv) { content(); return }
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { lead.toPx() }
+    val spec = remember(px) {
+        object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - px
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec, content = content)
 }
 
 /** The poster the remote is on, on Browse (a TV shows its details in [InfoBand]). */
@@ -95,36 +122,49 @@ object BrowseFocus {
 }
 
 /**
- * On a TV, above Browse's rows: the highlighted poster's name and details (year, film or show,
- * runtime, rating, genres, where it is in your Basket, a line of its story), so the posters need
- * no names under them. "Browse" until the remote is on a poster.
+ * On a TV, above Browse's rows (Stremio's band): the lit title's name, its details (year, film or
+ * show, runtime, rating, genres, where it is in your Basket) and three lines of its story, with its
+ * backdrop on the right fading into the page. The backdrop waits a moment, so flicking along a row
+ * doesn't load a picture for every poster passed. "Browse" until the remote is on a poster.
  */
 @Composable
 private fun InfoBand(marks: Map<String, String>) {
     val m = BrowseFocus.meta
-    Column(
-        Modifier.fillMaxWidth().height(112.dp).padding(start = Space.side(true), end = Space.side(true), top = Space.top(true)),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (m == null) {
-            Text("Browse", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text)
-            return@Column
+    var backdrop by remember { mutableStateOf("") }
+    LaunchedEffect(m?.id) {
+        kotlinx.coroutines.delay(350)
+        backdrop = m?.let { x -> x.background.ifEmpty { if (x.id.startsWith("tt")) "https://images.metahub.space/background/medium/${x.id}/img" else "" } }.orEmpty()
+    }
+    Box(Modifier.fillMaxWidth().height(232.dp)) {
+        if (backdrop.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight()) {
+            AsyncImage(model = backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Ink.ground, 0.45f to Ink.groundAt(0.55f), 1f to Ink.groundAt(0.15f))))
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to Color.Transparent, 1f to Ink.ground)))
         }
-        Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val mark = marks[m.id].orEmpty()
-        val bits = listOfNotNull(
-            m.year.ifEmpty { null }, if (m.type == "movie") "Film" else if (m.type == "series") "Show" else null,
-            m.runtime.ifEmpty { null }, m.rating.ifEmpty { null }?.let { "★ $it" },
-            m.genres.take(3).joinToString(", ").ifEmpty { null },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(bits.joinToString("  ·  "), fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false))
-            if (mark.isNotEmpty()) Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
+        Column(
+            Modifier.widthIn(max = 560.dp).padding(start = Space.side(true), end = Space.side(true), top = Space.top(true)),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (m == null) {
+                Text("Browse", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text)
+                return@Column
+            }
+            Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val mark = marks[m.id].orEmpty()
+            val bits = listOfNotNull(
+                m.year.ifEmpty { null }, if (m.type == "movie") "Film" else if (m.type == "series") "Show" else null,
+                m.runtime.ifEmpty { null }?.let { hoursMinutes(it) }, m.rating.ifEmpty { null }?.let { "★ $it" },
+                m.genres.take(3).joinToString(", ").ifEmpty { null },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(bits.joinToString("  ·  "), fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                if (mark.isNotEmpty()) Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
+            }
+            if (m.description.isNotEmpty()) Text(m.description, fontFamily = Body, fontSize = T.label, lineHeight = 21.sp, color = Ink.text,
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        if (m.description.isNotEmpty()) Text(m.description, fontFamily = Body, fontSize = T.label, color = Ink.dim,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -164,16 +204,53 @@ private fun NextUp(i: LibraryItems.Info, tv: Boolean, pad: Dp, onOpen: (Meta) ->
     }
 }
 
+/** Continue watching as wide cards (origin's): the picture, the name, the time left and how far you are. */
 @Composable
 private fun ContinueRow(list: List<LibraryItems.Info>, tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
+    val spot = Spots.of("browse:continue")
+    val first = list.first().id
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Continue", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
+        Text("Continue watching", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
             modifier = Modifier.padding(horizontal = pad))
-        LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(Space.beside(tv))) {
-            items(list, key = { it.id }) { i ->
-                val frac = if (i.duration > 0 && i.offset > 1) (i.offset.toFloat() / i.duration).coerceIn(0f, 1f) else 0f
-                Poster(metaOf(i), tv, caption = continueLine(i), progress = frac) { onOpen(metaOf(i)) }
+        PinOnTv(tv, pad) {
+            LazyRow(
+                Modifier.then(if (tv) Modifier.spotGroup(spot) else Modifier),
+                contentPadding = PaddingValues(horizontal = pad, vertical = if (tv) 6.dp else 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.beside(tv)),
+            ) {
+                items(list, key = { it.id }) { i ->
+                    ContinueCard(i, tv,
+                        modifier = if (tv) Modifier.spotItem(spot, i.id, first = i.id == first, screen = "browse", key = "browse:continue") else Modifier,
+                        onFocus = { BrowseFocus.meta = metaOf(i) }) { onOpen(metaOf(i)) }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun ContinueCard(i: LibraryItems.Info, tv: Boolean, modifier: Modifier, onFocus: () -> Unit, click: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(12.dp)
+    val w = if (tv) 300.dp else 240.dp
+    LaunchedEffect(ring.on) { if (ring.on) onFocus() }
+    val frac = if (i.duration > 0 && i.offset > 1) (i.offset.toFloat() / i.duration).coerceIn(0f, 1f) else 0f
+    // A wide picture: Stremio's backdrop for the title, else its poster, cropped.
+    val wide = if (i.id.startsWith("tt")) "https://images.metahub.space/background/medium/${i.id}/img" else ""
+    Box(
+        modifier.size(w, w * 9f / 16f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised).clickable(onClick = click),
+    ) {
+        if (wide.isNotEmpty()) AsyncImage(model = wide, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else PosterImage(i.id, i.type, Library.poster(i.id), Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.45f to Color.Transparent, 1f to Ink.scrim)))
+        val left = continueLine(i)
+        if (left.isNotEmpty()) Text(left, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim, maxLines = 1,
+            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
+                .padding(horizontal = 6.dp, vertical = 2.dp))
+        Text(i.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.label, color = Ink.onScrim, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 12.dp))
+        if (frac > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Ink.scrim)) {
+            Box(Modifier.fillMaxWidth(frac).height(4.dp).background(Ink.amber))
         }
     }
 }
@@ -188,7 +265,7 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
             Text(row.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(row.tag, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1)
-            if (!tv) Text("All ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber, maxLines = 1)
+            if (!tv) Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber, maxLines = 1)
         }
         @Suppress("UNUSED_VARIABLE") val kv = Kids.version
         val metas = row.items?.let { Kids.visible(it) }
@@ -202,18 +279,21 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
         } else {
             val spot = Spots.of("browse:" + row.key)
             val first = metas.first().id
+            PinOnTv(tv, pad) {
             LazyRow(
                 Modifier.then(if (tv) Modifier.spotGroup(spot) else Modifier),
                 state = row.scroll,
-                contentPadding = PaddingValues(horizontal = pad),
+                contentPadding = PaddingValues(horizontal = pad, vertical = if (tv) 6.dp else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(Space.beside(tv)),
             ) {
                 items(metas, key = { it.id }) { m ->
-                    Poster(m, tv, mark = marks[m.id] ?: "", showName = !tv,
+                    // No names under the posters (Stremio's): the TV's band says it, and posters carry their own titles.
+                    Poster(m, tv, mark = marks[m.id] ?: "", showName = false,
                         modifier = if (tv) Modifier.spotItem(spot, m.id, first = m.id == first, screen = "browse", key = "browse:" + row.key) else Modifier,
                         onFocus = if (tv) ({ BrowseFocus.meta = m }) else null) { onOpen(m) }
                 }
                 if (tv) item(key = "all") { AllTile(row.title) { all() } }
+            }
             }
         }
     }

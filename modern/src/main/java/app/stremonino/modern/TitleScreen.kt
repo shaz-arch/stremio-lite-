@@ -21,6 +21,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -99,8 +104,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * A title's page: its picture and details, one Play best button that says what it will play
- * (resume, next episode, or from the start), and for a show its seasons and episodes on the same page.
+ * A title's page. At the top: its name, facts and story, one Play best button that says what it will
+ * play (with how the look for streams is going under it), and five round actions: Basket, Favourite,
+ * Lists, Trailer and More. A show's episodes follow; on a TV the streams follow as a row of their own
+ * (on a phone, "Other streams ›" opens them). Details are below.
  */
 @Composable
 fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Unit = {}) {
@@ -108,7 +115,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     var error by remember(m.id) { mutableStateOf("") }
     var panel by remember(m.id) { mutableStateOf(false) }
     var season by remember(m.id) { mutableStateOf<Int?>(null) }
-    // An episode picked from the list: Play best plays that one (tapping an episode never plays it straight away).
+    // An episode picked from the list: Play best plays that one (picking an episode never plays it straight away).
     var chosen by remember(m.id) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -127,6 +134,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     val f = full
     val watched = f?.let { WatchState.watched(it, item) } ?: emptySet()
     val episodes = f?.let { WatchState.episodes(it) } ?: emptyList()
+    val collection = f != null && f.videos.isNotEmpty() && f.videos.none { it.season > 0 || it.episode > 0 }
     val pick = chosen?.let { id -> episodes.firstOrNull { it.id == id } }
     val target = if (pick != null) {
         val at = WatchState.resumeAt(item, pick.id)
@@ -156,9 +164,9 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         )
     }
     val targetWatch = watchFor(target?.video)
-    // Streams and subtitles are looked for when the page opens, so Play best, Check streams and the
-    // Subtitles choice have answers by the time you look: straight away, after a moment on the page
-    // (as Classic, so flicking past titles costs nothing), or only when asked (You › Playing).
+    // Streams and subtitles are looked for when the page opens, so Play best's line and the streams
+    // have answers by the time you look: straight away, after a moment on the page (as Classic, so
+    // flicking past titles costs nothing), or only when asked (You › Playing).
     val look = PlaySettings.titleLook
     LaunchedEffect(targetWatch?.videoId, look) {
         val w = targetWatch ?: return@LaunchedEffect
@@ -177,15 +185,23 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         Playback.look(w, fresh = Playback.videoId == w.videoId)
     }
 
-    BackHandler(enabled = panel) { panel = false }
     val play = remember { FocusRequester() }
     LaunchedEffect(f != null) { if (tv && f != null) runCatching { play.requestFocus() } }
+    // On a TV, once you're down in the episodes, the top describes the lit episode instead of the show.
+    var lit by remember(m.id) { mutableStateOf<Video?>(null) }
+    var inEpisodes by remember(m.id) { mutableStateOf(false) }
+    var episodeMenu by remember(m.id) { mutableStateOf<Video?>(null) }
+    val pickEpisode: (Video) -> Unit = { v ->
+        // Picks it: Play best (at the top) now says this episode. Press it to play.
+        chosen = v.id
+        if (tv) runCatching { play.requestFocus() } else scope.launch { listState.animateScrollToItem(0) }
+    }
 
     Box(Modifier.fillMaxSize().background(Ink.ground)) {
         Backdrop(f?.background?.ifEmpty { null } ?: m.background.ifEmpty { f?.poster ?: m.poster }, tv)
 
         val head: @Composable () -> Unit = {
-            Heads(m, f, item, target, pick != null, error, tv, play, targetWatch,
+            Heads(m, f, item, target, pick != null, error, tv, play, targetWatch, if (tv && inEpisodes) lit else null,
                 onPlay = { targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) } },
                 onFromStart = { targetWatch?.let { Playback.playBest(it, 0) } },
                 onStreams = { targetWatch?.let { Playback.look(it); panel = true } },
@@ -193,39 +209,23 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 close = close, onPart = openTitle)
         }
         val details: @Composable () -> Unit = { if (f != null) DetailsSection(f, item, tv, openTitle) }
-        val epList: LazyListScope.() -> Unit = {
-            // The picked episode's own details, as Classic's episode page (they change with the episode).
-            if (pick != null && f != null) item(key = "episode") {
-                EpisodeDetails(f, pick, episodes, tv) { next -> chosen = next?.id }
-            }
-            if (episodes.isNotEmpty()) {
-                item(key = "seasons") {
-                    val seasons = episodes.map { it.season }.distinct()
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(seasons) { s -> ToolChip("Season $s", on = s == shown) { season = s } }
-                    }
-                }
-                items(episodes.filter { it.season == shown }, key = { it.id }) { v ->
-                    @Suppress("UNUSED_VARIABLE") val sc = seasonScores
-                    EpisodeRow(v, tv, today, watched, item, target?.video?.id == v.id) {
-                        // Picks it: Play best (at the top) now says this episode. Press it to play.
-                        chosen = v.id
-                        if (tv) runCatching { play.requestFocus() } else scope.launch { listState.animateScrollToItem(0) }
-                    }
-                }
-            }
-        }
 
         if (tv) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 44.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
-                Column(Modifier.width(540.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    head()
-                    if (episodes.isEmpty()) details()
+            // One column, one press between rows: the top, the episodes, the streams, then the details.
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(start = Space.side(true), end = Space.side(true), top = 36.dp, bottom = 40.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { head() }
+                if (f != null && episodes.isNotEmpty() && !collection) {
+                    @Suppress("UNUSED_VARIABLE") val sc = seasonScores
+                    EpisodeStrip(episodes, shown, target?.video, today, watched, item,
+                        pickSeason = { season = it }, onLit = { lit = it }, onInside = { inEpisodes = it },
+                        click = pickEpisode, menu = { episodeMenu = it })
                 }
-                LazyColumn(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    epList()
-                    if (episodes.isNotEmpty()) item(key = "details") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { details() } }
-                }
+                if (targetWatch != null && !collection) StreamStrip(targetWatch, target?.resumeAt ?: 0)
+                if (f != null) Column(Modifier.widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { details() }
             }
         } else {
             LazyColumn(
@@ -235,12 +235,35 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "head") { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { head() } }
-                epList()
+                // The picked episode's own details, as Classic's episode page (they change with the episode).
+                if (pick != null && f != null) item(key = "episode") {
+                    EpisodeDetails(f, pick, episodes, tv) { next -> chosen = next?.id }
+                }
+                if (episodes.isNotEmpty() && !collection) {
+                    item(key = "seasons") {
+                        val seasons = episodes.map { it.season }.distinct()
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(seasons) { s -> ToolChip("Season $s", on = s == shown) { season = s } }
+                        }
+                    }
+                    items(episodes.filter { it.season == shown }, key = { it.id }) { v ->
+                        @Suppress("UNUSED_VARIABLE") val sc = seasonScores
+                        EpisodeRow(v, tv, today, watched, item, target?.video?.id == v.id) { pickEpisode(v) }
+                    }
+                }
                 item(key = "details") { Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) { details() } }
             }
         }
 
+        episodeMenu?.let { v ->
+            ActionPanel(WatchState.label(v) + "  " + v.title.ifBlank { "Episode ${v.episode}" }, actions = listOf(
+                Action("Play best: this episode", main = true) { watchFor(v)?.let { Playback.playBest(it, WatchState.resumeAt(item, v.id)) } },
+                Action("Pick it (Play best says it)") { pickEpisode(v) },
+            )) { episodeMenu = null }
+        }
         if (panel && targetWatch != null) {
+            // Registered after the page's own Back, so Back closes the streams first.
+            BackHandler { panel = false }
             StreamPanel(targetWatch, target?.resumeAt ?: 0, tv) { panel = false }
         }
     }
@@ -266,7 +289,7 @@ private fun Backdrop(url: String?, tv: Boolean) {
 @Composable
 private fun Heads(
     m: Meta, f: Full?, item: LibraryItems.Info?, target: WatchState.Target?, picked: Boolean, error: String, tv: Boolean,
-    play: FocusRequester, w: Watch?,
+    play: FocusRequester, w: Watch?, lit: Video?,
     onPlay: () -> Unit, onFromStart: () -> Unit, onStreams: () -> Unit, onCheck: () -> Unit, close: () -> Unit,
     onPart: (Meta) -> Unit = {},
 ) {
@@ -274,7 +297,7 @@ private fun Heads(
     if (!tv) Spacer(Modifier.height(110.dp))
     target?.let { t -> Badge(if (picked) "PICKED" + (t.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, t)) }
     Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.display,
-        lineHeight = if (tv) 50.sp else 36.sp, color = Ink.text)
+        lineHeight = if (tv) 50.sp else 36.sp, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
     if (error.isNotEmpty()) Text(error, fontFamily = Body, fontSize = T.body, color = Ink.amber)
 
     // A film collection: each part is a film of its own, in release order, with its watched mark (as Classic).
@@ -289,23 +312,36 @@ private fun Heads(
         }
         return
     }
-    // Playing (Classic's first lines): Resume / Play best, from the start, Choose a stream, Check streams.
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Not highlighted once this page has found nothing that opens (Wait: stream is the step then).
-        Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item), Modifier.fillMaxWidth().focusRequester(play),
+    if (f != null) {
+        if (lit != null) {
+            // Down in the episodes (TV): the lit episode, where the show's story was.
+            Text(WatchState.label(lit) + "  ·  " + lit.title.ifBlank { "Episode ${lit.episode}" }, fontFamily = Display, fontWeight = FontWeight.Bold,
+                fontSize = T.heading, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (lit.released.length >= 10) Text(MetaParse.niceDate(lit.released), fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+            Text(lit.overview.ifBlank { " " }, fontFamily = Body, fontSize = T.body, lineHeight = 24.sp, color = Ink.text,
+                maxLines = 3, minLines = 3, overflow = TextOverflow.Ellipsis)
+        } else {
+            val facts = listOf(
+                f.year,
+                f.runtime.takeIf { it.isNotBlank() }?.let { hoursMinutes(it) }.orEmpty(),
+                f.genres.take(3).joinToString(", "),
+                f.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }.orEmpty(),
+                f.certification,
+            ).filter { it.isNotBlank() }.joinToString("  ·  ")
+            if (facts.isNotEmpty()) Text(facts, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (f.description.isNotBlank()) Text(f.description, fontFamily = Body, fontSize = T.body, lineHeight = if (tv) 24.sp else 22.sp,
+                color = Ink.text, maxLines = if (tv) 3 else 4, minLines = if (tv) 3 else 1, overflow = TextOverflow.Ellipsis)
+            if (tv && f.cast.isNotEmpty()) Text("With " + f.cast.take(4).joinToString(", "), fontFamily = Body, fontSize = T.label,
+                color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    // Play best: what it will play, and under it how the look for streams is going.
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Not highlighted once this page has found nothing that opens (waiting for a stream is the step then).
+        Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item),
+            Modifier.then(if (tv) Modifier.widthIn(min = 300.dp) else Modifier.fillMaxWidth()).focusRequester(play),
             primary = !Playback.noneOpens(w?.videoId), icon = Icons.Outlined.PlayArrow) {
             if (f != null) onPlay()
-        }
-        // The other ways to play, as tiles like the rest of the page.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (target?.kind == WatchState.Kind.RESUME) {
-                var sure by remember(target.resumeAt) { mutableStateOf(false) }
-                Tile(if (sure) "Yes, start" else "From start", Icons.Outlined.Replay, sure, Modifier.weight(1f)) {
-                    if (!sure) sure = true else { sure = false; onFromStart() }
-                }
-            }
-            Tile("Choose stream", Icons.AutoMirrored.Outlined.List, false, Modifier.weight(1f), click = onStreams)
-            Tile("Check streams", Icons.Outlined.FactCheck, false, Modifier.weight(1f), click = onCheck)
         }
         // What's happening with this title (finding, playing, "Watched ✓"), even once Play best has moved on to the next episode.
         val mine = Playback.titleId == m.id && Playback.status.isNotEmpty()
@@ -314,11 +350,13 @@ private fun Heads(
         val known = if (mine) null else (w?.let { NextStatus.of(it.videoId) } ?: NextStatus.of(m.id))
         val line = if (mine) Playback.status + (if (playing) Playback.picked?.let { "  ·  " + it.summary } ?: "" else "")
             else known?.let { s -> "Last check: " + if (s.group == NextStatus.Group.READY) "plays" + s.found.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty() else s.detail }.orEmpty()
-        if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // On a phone the other streams are a link here; on a TV they're the row further down.
+        if (!tv && w != null) Text("Other streams ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.amber,
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onStreams).padding(vertical = 6.dp))
     }
-    // Your lists, then waiting, then taking it off what it's on (Classic's next lines).
-    QueueButtons(m, f, item, w, tv)
-    if (f != null && f.type != "movie" && WatchState.episodes(f).isNotEmpty()) {
+    TitleActions(m, f, item, w, tv, target?.kind == WatchState.Kind.RESUME, onFromStart, onCheck)
+    if (!tv && f != null && f.type != "movie" && WatchState.episodes(f).isNotEmpty()) {
         Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
             modifier = Modifier.padding(top = 6.dp))
     }
@@ -459,15 +497,211 @@ private fun StreamRow(text: String, detail: String, picked: Boolean, click: () -
     }
 }
 
+// ── TV: the episodes as wide cards, three on screen (origin's), with Stremio's band at the top ──
+
+@Composable
+private fun EpisodeStrip(
+    episodes: List<Video>, shown: Int?, target: Video?, today: String, watched: Set<String>, item: LibraryItems.Info?,
+    pickSeason: (Int) -> Unit, onLit: (Video?) -> Unit, onInside: (Boolean) -> Unit, click: (Video) -> Unit, menu: (Video) -> Unit,
+) {
+    val seasons = episodes.map { it.season }.distinct()
+    val these = episodes.filter { it.season == shown }
+    // A week back: episodes out since then (and not watched) say NEW.
+    val weekAgo = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() - 7 * 86_400_000L)) }
+    // The row opens at the next episode to watch, so the card the remote lands on is that one.
+    val start = these.indexOfFirst { it.id == target?.id }.coerceAtLeast(0)
+    val row = remember(shown) { androidx.compose.foundation.lazy.LazyListState(start) }
+    Column(
+        Modifier.padding(top = 8.dp).onFocusChanged { onInside(it.hasFocus); if (!it.hasFocus) onLit(null) },
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (seasons.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(seasons) { s -> ToolChip("Season $s", on = s == shown) { pickSeason(s) } }
+        }
+        else Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+            items(these, key = { it.id }) { v ->
+                EpisodeCard(v, today, weekAgo, watched, item, v.id == target?.id, onLit = { onLit(v) }, menu = { menu(v) }) { click(v) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeCard(
+    v: Video, today: String, weekAgo: String, watched: Set<String>, item: LibraryItems.Info?, isTarget: Boolean,
+    onLit: () -> Unit, menu: () -> Unit, click: () -> Unit,
+) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(12.dp)
+    val aired = WatchState.aired(v, today)
+    val progress = WatchState.progress(item, v.id)
+    val seen = v.id in watched
+    val fresh = aired && !seen && v.released.length >= 10 && v.released >= weekAgo
+    val ready = NextStatus.of(v.id)?.group == NextStatus.Group.READY
+    val mark = when {
+        seen -> "✓ WATCHED"
+        !aired -> "AIRS " + MetaParse.niceDate(v.released).uppercase()
+        isTarget -> "NEXT UP"
+        fresh -> "NEW"
+        ready -> "READY"
+        else -> ""
+    }
+    val loud = isTarget || fresh
+    val cfg = Ratings.Config(Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null }), Shared.flag("ratingsVotes"), Shared.flag("ratingsPercent"))
+    val score = Ratings.episodeShort(v.id, cfg)
+    Column(Modifier.width(272.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .focusLook(ring, shape, rest = if (isTarget) Ink.amber else Color.Transparent, restWidth = 2.dp, grow = true)
+                .clip(shape).background(Ink.raised)
+                .onFocusChanged { if (it.isFocused) onLit() }
+                .onMenuKey(menu)
+                .clickable(enabled = aired, onClick = click),
+        ) {
+            if (v.thumbnail.isNotBlank()) AsyncImage(model = v.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(), alpha = if (aired) 1f else 0.45f)
+            else Text("E${v.episode}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 40.sp, color = Ink.dim,
+                modifier = Modifier.align(Alignment.Center))
+            if (mark.isNotEmpty()) Text(mark, fontFamily = Mono, fontSize = T.small, color = if (loud) Ink.onAmber else Ink.onScrim,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).clip(RoundedCornerShape(4.dp))
+                    .background(if (loud) Ink.amber else Ink.scrim).padding(horizontal = 6.dp, vertical = 2.dp))
+            if (progress != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Ink.scrim)) {
+                Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
+            }
+        }
+        Text("${v.episode}. " + v.title.ifBlank { "Episode ${v.episode}" }, fontFamily = Body, fontWeight = FontWeight.SemiBold,
+            fontSize = T.body, color = if (aired) Ink.text else Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val line = listOf(if (v.released.length >= 10) MetaParse.niceDate(v.released) else "", score).filter { it.isNotEmpty() }.joinToString("   ")
+        if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
+        if (v.overview.isNotBlank()) Text(v.overview, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+// ── TV: the streams as a row (Stremio's), a tab for each add-on; Play best's pick is marked ──
+
+@Composable
+private fun StreamStrip(w: Watch, startAt: Long) {
+    @Suppress("UNUSED_VARIABLE") val tick = Playback.answers
+    val f = Playback.fetch
+    val mine = f != null && Playback.videoId == w.videoId
+    var addon by remember(w.videoId) { mutableStateOf<String?>(null) }
+    val ranked = if (mine) Playback.ranked() else emptyList()
+    val addons = ranked.map { it.first.addon }.filter { it.isNotBlank() }.distinct()
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Streams" + (w.label.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""), fontFamily = Display, fontWeight = FontWeight.Bold,
+                fontSize = T.title, color = Ink.text)
+            val head = when {
+                !mine -> "not looked yet"
+                !f!!.done -> "finding… ${f.found.size} so far"
+                else -> "${f.found.size} found from ${f.addons.size} add-on${if (f.addons.size == 1) "" else "s"}"
+            }
+            Text(head, fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+        }
+        if (addons.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "all") { ToolChip("All", on = addon == null) { addon = null } }
+            items(addons, key = { "a:$it" }) { a -> ToolChip(a, on = addon == a) { addon = a } }
+        }
+        val list = ranked.filter { addon == null || it.first.addon == addon }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+            if (!mine) item(key = "look") { StreamCard("Look for streams", "Finds what plays, as Play best does", "", false, false) { Playback.look(w) } }
+            items(list, key = { "s" + it.first.order }) { (s, score) ->
+                val picked = Playback.picked?.url == s.url
+                val detail = if (score == null) "left out: " + Best.whyOut(s)
+                    else listOf(listOf(s.addon, s.group).filter { it.isNotBlank() }.joinToString(" · "), Playback.warning(s)).filter { it.isNotEmpty() }.joinToString("  ")
+                StreamCard(s.summary, detail, if (picked) "PLAY BEST'S PICK" else "", picked, score == null) { Playback.play(w, s, startAt) }
+            }
+            if (mine && f!!.done && ranked.isEmpty()) item(key = "none") {
+                StreamCard("Nothing found", "More › Check streams again, or wait for a stream from the Basket", "", false, true) { Playback.look(w, fresh = true) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamCard(text: String, detail: String, mark: String, picked: Boolean, out: Boolean, click: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.width(250.dp).heightIn(min = 104.dp)
+            .focusLook(ring, shape, rest = if (picked) Ink.amber else Ink.line, grow = true).clip(shape)
+            .background(if (picked) Ink.amberTint else if (ring.on) Ink.raised else Ink.groundAt(0.7f))
+            .clickable(onClick = click)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (mark.isNotEmpty()) Badge(mark)
+        Text(text, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = if (out) Ink.dim else Ink.text,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (detail.isNotEmpty()) Text(detail, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+// ── The five round actions: Basket, Favourite, Lists, Trailer, More ──
+
 /**
- * Classic's list lines as buttons: the basket, Favourites and Next watch in one row; for a film,
- * "Tell me when a stream is available" and "… a better version appears"; then taking it off
- * watched or Continue watching when it's on them.
+ * A round action. On a TV the one the remote is on opens out to say what it is (as Stremio and
+ * origin do); on a phone its word sits under it. Filled amber when it's on; [count] for Lists.
  */
 @Composable
-private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?, downloadWatch: Watch? = null, tv: Boolean = false) {
+private fun RoundAction(icon: ImageVector, label: String, on: Boolean, tv: Boolean, modifier: Modifier = Modifier, count: Int = 0, click: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(50)
+    val color = if (on) Ink.onAmber else Ink.text
+    val glyph: @Composable () -> Unit = {
+        Box {
+            Glyph(icon, color, IconSize.big)
+            if (count > 0) Text("$count", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.amber,
+                modifier = Modifier.align(Alignment.TopEnd).padding(start = 22.dp).clip(RoundedCornerShape(50)).background(Ink.onAmber)
+                    .padding(horizontal = 4.dp))
+        }
+    }
+    if (tv) {
+        Row(
+            modifier.height(52.dp).widthIn(min = 52.dp)
+                .focusLook(ring, shape, rest = if (on) Color.Transparent else Ink.line).clip(shape)
+                .background(if (on) Ink.amber else if (ring.on) Ink.raised else Ink.groundAt(0.6f))
+                .clickable(onClick = click)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            glyph()
+            if (ring.on) Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = color, maxLines = 1)
+        }
+    } else {
+        Column(
+            modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = click).padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                Modifier.size(48.dp).clip(shape).background(if (on) Ink.amber else Color.Transparent)
+                    .border(1.dp, if (on) Color.Transparent else Ink.line, shape),
+                contentAlignment = Alignment.Center,
+            ) { glyph() }
+            Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.small, color = Ink.text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * The title's actions as five round icons:
+ * - Basket: where it sits ("In Next watch"), and the choices (Check out, Next watch, Pin, Waiting).
+ * - Favourite: on and off.
+ * - Lists: your lists and shared ones in one panel, with a count once it's on any.
+ * - Trailer.
+ * - More: from the start, check streams again, downloads, following, taking it off watched or Continue.
+ */
+@Composable
+private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?, tv: Boolean, resuming: Boolean,
+                         onFromStart: () -> Unit, onCheck: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     @Suppress("UNUSED_VARIABLE") val version = Library.version
+    @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
+    @Suppress("UNUSED_VARIABLE") val sv = SharedModel.version
     val id = f?.id ?: m.id
     val type = f?.type ?: m.type
     val name = f?.name ?: m.name
@@ -476,112 +710,211 @@ private fun QueueButtons(m: Meta, f: Full?, item: LibraryItems.Info?, downloadWa
     val basket = MyQueue.inBasket(id)
     val fav = MyQueue.isFavourite(id)
     val wait = MyQueue.waitingFor(id)
+    val pinned = MyQueue.isPinned(id)
     var note by remember(id) { mutableStateOf("") }
-    // A confirmed "Remove from watched" hides the button straight away.
+    var open by remember(id) { mutableStateOf("") }
+    // A confirmed "Take off watched" hides the choice straight away.
     var unwatched by remember(id) { mutableStateOf(false) }
-    var confirmUnwatch by remember(id) { mutableStateOf(false) }
-    var confirmOff by remember(id) { mutableStateOf(false) }
-    // Your lists as icon tiles: amber with a tick once it's on that list.
-    // The start of the journey: Add to basket (checked in the background, then decided in Check out).
-    // The main button when nothing is known to play right now; Play best stays first when it does.
-    val f0 = Playback.fetch
-    val playsNow = NextStatus.of(id)?.group == NextStatus.Group.READY ||
-        (Playback.titleId == id && f0 != null && f0.done && app.stremiolite.StreamParse.hasPlayable(f0.found))
-    // Check out: coloured with a tick once it's there, like Favourites and Next watch (tap again to take it off).
-    @Suppress("UNUSED_VARIABLE") val unused = playsNow
-    Button(
-        if (basket) "Check out ✓" else "Check out",
-        Modifier.fillMaxWidth(), primary = basket, icon = Icons.Outlined.ShoppingBasket,
-    ) {
-        MyQueue.toggleBasket(id, type, name, year)
-        note = if (basket) "Taken off Check out" else "On Check out: its streams are checked, then choose in Basket › Check out"
+    val tmdb = Shared.text("tmdbKey")
+    fun browse(url: String) = runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+
+    fun trailer() {
+        val t = f ?: return
+        fun go(url: String) = browse(Trailer.youtubeId(url)?.let { "https://www.youtube.com/watch?v=$it" } ?: url)
+        if (t.trailerUrl.isNotBlank()) go(t.trailerUrl)
+        else {
+            // The add-on has none: look it up (TMDB), as Classic does.
+            note = "Finding the trailer…"
+            ModernPlatform.async({ Trailer.fromTmdb(tmdb, t.type, t.id) }) { r ->
+                val url = r.getOrNull()
+                if (url == null) note = "No trailer found for ${t.name}" else { note = ""; go(url) }
+            }
+        }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Tile("Favourites", Icons.Outlined.FavoriteBorder, fav, Modifier.weight(1f)) {
+    val waiting = wait != null && !wait.better
+    val better = wait != null && wait.better
+    // Only for something with no stream that plays (from this page's check, or Check out's).
+    // "Plays" means a stream that really opens (tested), as Wait for better and Check out use.
+    fun waitForStream() {
+        fun go(known: NextStatus.Status?) {
+            val refused = app.stremiolite.CheckOut.cantWaitForStream(known)
+            if (refused != null) { note = refused; return }
+            MyQueue.waitForStream(id, type, name, year); (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }
+            note = if (better) "Now waiting for a stream instead of a better version" else "Added to Waiting: it moves to Ready when a stream turns up"
+        }
+        when {
+            NextStatus.of(id) != null -> go(NextStatus.of(id))
+            else -> {
+                note = "Checking whether a stream really plays…"
+                ModernPlatform.async({
+                    NextStatus.check(HomeModel.addonsNow(), app.stremiolite.NextWatch.Entry(id, type, name, year, ""),
+                        tmdbKey = tmdb, region = Shared.text("watchRegion").ifEmpty { "GB" })
+                }) { r -> MyQueue.saveChecks(); go(r.getOrNull()) }
+            }
+        }
+    }
+    fun waitForBetter() {
+        val f1 = Playback.fetch
+        val nothing = (Playback.titleId == id && f1 != null && f1.done && !app.stremiolite.StreamParse.hasPlayable(f1.found)) ||
+            NextStatus.of(id)?.let { it.group != NextStatus.Group.READY } == true
+        if (nothing) note = "Nothing plays yet, so there's nothing to beat: it can only wait for a stream"
+        else {
+            note = "Checking what's there now…"; (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }
+            MyQueue.waitForBetter(id, type, name, year) { note = if (it.startsWith("Waiting")) "Added to Waiting: it moves to Ready when a better stream turns up" else it }
+        }
+    }
+
+    // Where it sits in the Basket, for the Basket icon's word.
+    val where = when { next -> "Next watch"; wait != null -> "Waiting"; basket -> "Check out"; pinned -> "Pinned"; else -> "" }
+    val myOn = MyListsModel.all().count { MyListsModel.has(it, id) }
+    val sharedOn = if (Kids.locked()) 0 else SharedModel.mine().count { s -> SharedModel.views[s.list]?.items?.any { it.title == id } == true }
+    val lists = myOn + sharedOn
+    val canTrailer = f != null && (f.trailerUrl.isNotBlank() || tmdb.isNotBlank())
+    // A phone spreads the five across; a TV keeps them together after Play best.
+    Row(
+        Modifier.then(if (tv) Modifier else Modifier.fillMaxWidth()),
+        horizontalArrangement = if (tv) Arrangement.spacedBy(14.dp) else Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
+    ) {
+        val phoneWidth = if (tv) Modifier else Modifier.width(68.dp)
+        RoundAction(Icons.Outlined.ShoppingBasket, if (where.isEmpty()) "Basket" else "In $where", where.isNotEmpty(), tv, phoneWidth) { open = "basket" }
+        RoundAction(Icons.Outlined.FavoriteBorder, if (fav) "Favourite ✓" else "Favourite", fav, tv, phoneWidth) {
             MyQueue.toggleFavourite(id, type, name); note = if (fav) "Removed from Favourites" else "Added to Favourites"
         }
-        Tile("Next watch", Icons.AutoMirrored.Outlined.PlaylistPlay, next, Modifier.weight(1f)) {
-            MyQueue.toggleNext(id, type, name, year); note = if (next) "Removed from Next watch" else "Added to Next watch"
-        }
-        // Pinned: your priority list in Basket (it stays wherever else it is too).
-        val pinned = MyQueue.isPinned(id)
-        Tile("Pinned", androidx.compose.material.icons.Icons.Outlined.PushPin, pinned, Modifier.weight(1f)) {
-            MyQueue.togglePin(id, type, name, year); note = if (pinned) "Unpinned" else "Pinned: in Basket › Pinned, and its alerts are ones to act on"
-        }
+        RoundAction(Icons.Outlined.BookmarkBorder, if (lists > 0) "On $lists list${if (lists == 1) "" else "s"}" else "Lists", lists > 0, tv, phoneWidth, count = lists) { open = "lists" }
+        if (canTrailer) RoundAction(Icons.Outlined.Movie, "Trailer", false, tv, phoneWidth) { trailer() }
+        RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, phoneWidth) { open = "more" }
     }
-    // Your own lists (Morning shows, Evening films…).
-    MyListButtons(id, type, name, year) { note = it }
-    // Downloads, to watch without internet (phone).
-    if (!tv) DownloadButtons(downloadWatch, f)
-    // Shared lists (movie nights): add it for everyone on the list to vote on.
-    if (!Kids.locked()) SharedListButtons(id, type, name, year) { note = it }
-    if (type == "series") {
-        val rec = AccountLibrary.raw(app.stremiolite.Following.ID)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
-        val followed = app.stremiolite.Following.isFollowed(id, AccountLibrary.infos(), rec, Shared.flag("autoFollow"))
-        val mode = if (followed) app.stremiolite.Following.mode(rec, id) else ""
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Tile("Follow: episodes", Icons.Outlined.NotificationsActive, mode == app.stremiolite.Following.EPISODES, Modifier.weight(1f)) {
-                if (mode == app.stremiolite.Following.EPISODES) { AccountLibrary.put(Account.authKey, app.stremiolite.Following.unfollow(rec, id)); note = "Stopped following $name" }
-                else { AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, id, name, app.stremiolite.Following.EPISODES)); note = "Following: you'll hear about new episodes and seasons" }
-            }
-            Tile("Follow: seasons", Icons.Outlined.NotificationsNone, mode == app.stremiolite.Following.SEASONS, Modifier.weight(1f)) {
-                if (mode == app.stremiolite.Following.SEASONS) { AccountLibrary.put(Account.authKey, app.stremiolite.Following.unfollow(rec, id)); note = "Stopped following $name" }
-                else { AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, id, name, app.stremiolite.Following.SEASONS)); note = "Following: you'll hear when a new season starts" }
-            }
-        }
-    }
-    if (type == "movie") {
-        val waiting = wait != null && !wait.better
-        val better = wait != null && wait.better
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Tile("Wait: stream", Icons.Outlined.Schedule, waiting, Modifier.weight(1f)) {
-                // Only for something with no stream that plays (from this page's check, or Check Out's).
-                // "Plays" means a stream that really opens (tested), as Wait for better and Check Out use.
-                fun go(known: NextStatus.Status?) {
-                    val refused = app.stremiolite.CheckOut.cantWaitForStream(known)
-                    if (refused != null) { note = refused; return }
-                    MyQueue.waitForStream(id, type, name, year); (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }
-                    note = if (better) "Now waiting for a stream instead of a better version" else "Added to Waiting: it moves to Ready when a stream turns up"
+    // A download under way or done (phone) shows here; starting one is in More.
+    if (!tv && w != null && Offline.item(w.videoId) != null) DownloadButtons(w, f)
+    if (type == "movie") wait?.let { Text(Queue.waitingLine(it).substringAfter(' '), fontFamily = Mono, fontSize = T.meta, color = Ink.dim) }
+    if (note.isNotEmpty()) Text(note, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
+
+    when (open) {
+        "basket" -> ActionPanel(
+            "Basket · $name",
+            line = if (where.isEmpty()) "Check out: its streams are checked, then you choose where it goes." else "In $where" + if (pinned && where != "Pinned") " · pinned" else "",
+            actions = buildList {
+                add(Action(if (basket) "Take off Check out" else "Add to Check out", main = where.isEmpty()) {
+                    MyQueue.toggleBasket(id, type, name, year)
+                    note = if (basket) "Taken off Check out" else "On Check out: its streams are checked, then choose in Basket › Check out"
+                })
+                add(Action(if (next) "Take off Next watch" else "Add to Next watch") {
+                    MyQueue.toggleNext(id, type, name, year); note = if (next) "Removed from Next watch" else "Added to Next watch"
+                })
+                add(Action(if (pinned) "Unpin" else "Pin") {
+                    MyQueue.togglePin(id, type, name, year); note = if (pinned) "Unpinned" else "Pinned: in Basket › Pinned, and its alerts are ones to act on"
+                })
+                if (type == "movie") {
+                    add(Action(if (waiting) "Stop waiting for a stream" else "Wait for a stream") {
+                        if (waiting) { MyQueue.removeWaiting(id); note = "Removed from Waiting" } else waitForStream()
+                    })
+                    add(Action(if (better) "Stop waiting for better" else "Wait for a better version") {
+                        if (better) { MyQueue.removeWaiting(id); note = "Removed from Waiting" } else waitForBetter()
+                    })
                 }
-                when {
-                    waiting -> { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
-                    NextStatus.of(id) != null -> go(NextStatus.of(id))
-                    else -> {
-                        note = "Checking whether a stream really plays…"
-                        ModernPlatform.async({
-                            NextStatus.check(HomeModel.addonsNow(), app.stremiolite.NextWatch.Entry(id, type, name, year, ""),
-                                tmdbKey = Shared.text("tmdbKey"), region = Shared.text("watchRegion").ifEmpty { "GB" })
-                        }) { r -> MyQueue.saveChecks(); go(r.getOrNull()) }
+            },
+        ) { open = "" }
+        "lists" -> ListsPanel(id, type, name, year, { note = it }) { open = "" }
+        "more" -> {
+            val watchedFilm = type == "movie" && item?.filmWatched == true && !unwatched
+            val going = item?.continuing == true && item.offset > 1
+            val rec = if (type == "series") AccountLibrary.raw(app.stremiolite.Following.ID)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() } else null
+            val followed = type == "series" && app.stremiolite.Following.isFollowed(id, AccountLibrary.infos(), rec, Shared.flag("autoFollow"))
+            val mode = if (followed) app.stremiolite.Following.mode(rec, id) else ""
+            ActionPanel(name, actions = buildList {
+                if (resuming) add(Action("Play from the start", main = true) { onFromStart() })
+                if (w != null) add(Action("Check streams again") { onCheck(); note = "Looking for streams again…" })
+                if (!tv && w != null && Offline.item(w.videoId) == null) add(Action("Download" + if (w.label.isNotEmpty()) " " + w.label else "") { Pages.open(DownloadPage.Choose(w)) })
+                if (!tv && f != null && f.type != "movie" && f.videos.isNotEmpty()) add(Action("Download episodes") {
+                    Pages.open(DownloadPage.Episodes(f) { v -> TitleWatch.of(f, v) })
+                })
+                if (type == "series") {
+                    fun follow(how: String, said: String) {
+                        AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, id, name, how)); note = said
+                    }
+                    if (mode != app.stremiolite.Following.EPISODES) add(Action("Follow: tell me about new episodes") {
+                        follow(app.stremiolite.Following.EPISODES, "Following: you'll hear about new episodes and seasons")
+                    })
+                    if (mode != app.stremiolite.Following.SEASONS) add(Action("Follow: only new seasons") {
+                        follow(app.stremiolite.Following.SEASONS, "Following: you'll hear when a new season starts")
+                    })
+                    if (followed && mode.isNotEmpty()) add(Action("Stop following") {
+                        AccountLibrary.put(Account.authKey, app.stremiolite.Following.unfollow(rec, id)); note = "Stopped following $name"
+                    })
+                }
+                if (watchedFilm) add(Action("Take off watched") {
+                    unwatched = true; MyQueue.removeWatched(Queue.Item(id, type, name, year, "", id)) { note = it }
+                })
+                if (going) add(Action("Take off Continue watching") { MyQueue.removeFromContinue(id); note = "Removed from Continue watching" })
+                if (f?.imdbUrl?.isNotBlank() == true) add(Action("IMDb page") { browse(f.imdbUrl) })
+            }) { open = "" }
+        }
+    }
+}
+
+/**
+ * One Lists panel for your lists and shared ones: a tick on each list it's on (press to add or take
+ * off), the shared lists only if you're in any, and New list… with this title already on it.
+ */
+@Composable
+private fun ListsPanel(id: String, type: String, name: String, year: String, say: (String) -> Unit, onClose: () -> Unit) {
+    var naming by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { SharedModel.refresh() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        @Suppress("UNUSED_VARIABLE") val v = Library.version
+        @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
+        @Suppress("UNUSED_VARIABLE") val sv = SharedModel.version
+        val mine = MyListsModel.all()
+        val shared = if (Kids.locked()) emptyList() else SharedModel.mine()
+        val first = remember { FocusRequester() }
+        var placed = false
+        fun Modifier.firstOne(): Modifier = if (placed) this else { placed = true; this.focusRequester(first) }
+        val shape = RoundedCornerShape(16.dp)
+        Column(
+            Modifier.widthIn(min = 300.dp, max = 460.dp).heightIn(max = 600.dp).clip(shape).background(Ink.raised).border(1.dp, Ink.line, shape)
+                .verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Lists · $name", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (mine.isEmpty() && shared.isEmpty()) Text("No lists yet: make one, with this on it.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+            if (mine.isNotEmpty()) Text("Your lists", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+            mine.forEach { l ->
+                val there = MyListsModel.has(l, id)
+                Button(if (there) "✓  ${l.name}" else l.name, Modifier.fillMaxWidth().firstOne(), kind = if (there) Kind.Main else Kind.Second) {
+                    val now = MyListsModel.toggle(l, id, type, name, year)
+                    say(if (now) "On ${l.name}: in Basket › ${l.name}" else "Taken off ${l.name}")
+                }
+            }
+            if (shared.isNotEmpty()) {
+                Text("Shared lists", fontFamily = Mono, fontSize = T.meta, color = Ink.dim, modifier = Modifier.padding(top = 6.dp))
+                shared.forEach { s ->
+                    val already = SharedModel.views[s.list]?.items?.any { it.title == id } == true
+                    val shown = SharedModel.views[s.list]?.name ?: s.name
+                    Button(if (already) "✓  $shown" else shown, Modifier.fillMaxWidth().firstOne(), kind = if (already) Kind.Main else Kind.Second) {
+                        if (already) say("Already on $shown: take it off from the list's page")
+                        else {
+                            say("Adding to $shown…")
+                            SharedModel.run(s, { app.stremiolite.SharedLists.add(it, id, if (type == "series") "series" else "movie", name, year) }) { e ->
+                                say(e ?: "On $shown: everyone there can vote for it")
+                            }
+                        }
                     }
                 }
             }
-            Tile("Wait: better", Icons.Outlined.HighQuality, better, Modifier.weight(1f)) {
-                val f1 = Playback.fetch
-                val nothing = (Playback.titleId == id && f1 != null && f1.done && !app.stremiolite.StreamParse.hasPlayable(f1.found)) ||
-                    NextStatus.of(id)?.let { it.group != NextStatus.Group.READY } == true
-                if (better) { MyQueue.removeWaiting(id); note = "Removed from Waiting" }
-                else if (nothing) note = "Nothing plays yet, so there's nothing to beat: it can only wait for a stream"
-                else { note = "Checking what's there now…"; (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }; MyQueue.waitForBetter(id, type, name, year) { note = if (it.startsWith("Waiting")) "Added to Waiting: it moves to Ready when a better stream turns up" else it } }
-            }
+            Button("New list…", Modifier.fillMaxWidth().firstOne(), icon = Icons.Outlined.Add, kind = Kind.Quiet) { naming = true }
+            Button("Done", Modifier.fillMaxWidth(), kind = Kind.Quiet, click = onClose)
         }
-        wait?.let { Text(Queue.waitingLine(it).substringAfter(' '), fontFamily = Mono, fontSize = T.meta, color = Ink.dim) }
+        LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { first.requestFocus() } }
     }
-    val watchedFilm = type == "movie" && item?.filmWatched == true && !unwatched
-    val going = item?.continuing == true && item.offset > 1
-    if (watchedFilm || going) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (watchedFilm) Tile(if (confirmUnwatch) "Yes, remove" else "Not watched", Icons.Outlined.VisibilityOff, confirmUnwatch, Modifier.weight(1f)) {
-            if (!confirmUnwatch) { confirmUnwatch = true; note = "Take ${name} off watched? Press again to confirm." }
-            else {
-                confirmUnwatch = false; unwatched = true
-                MyQueue.removeWatched(Queue.Item(id, type, name, year, "", id)) { note = it }
-            }
-        }
-        if (going) Tile(if (confirmOff) "Yes, remove" else "Off Continue", Icons.Outlined.RemoveCircleOutline, confirmOff, Modifier.weight(1f)) {
-            if (!confirmOff) { confirmOff = true; note = "Take ${name} off Continue watching? Press again to confirm." }
-            else { confirmOff = false; MyQueue.removeFromContinue(id); note = "Removed from Continue watching" }
+    if (naming) NameDialog("New list, with $name on it", "") { n ->
+        naming = false
+        if (n != null) {
+            val listId = MyListsModel.make(n)
+            MyListsModel.byId(listId)?.let { MyListsModel.toggle(it, id, type, name, year) }
+            say("Made $n, with $name on it")
         }
     }
-    if (note.isNotEmpty()) Text(note, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
 }
 
 // ── Details: your history with it, then everything about it (Classic's lines below the lists) ──
@@ -634,23 +967,10 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
     if (f.cast.isNotEmpty()) InfoLine("Cast", f.cast.take(4).joinToString(", "))
     DetailExtras.facts(f, DetailExtras.today()).filter { it.first != "Age rating" }.forEach { (k, v) -> InfoLine(k, v) }
     var trailerNote by remember(f.id) { mutableStateOf("") }
-    val canTrailer = f.trailerUrl.isNotBlank() || tmdb.isNotBlank()
-    // Not out yet: put its release day in the phone's calendar (as Classic).
+    // Not out yet: put its release day in the phone's calendar (as Classic). The trailer is a round action at the top.
     val outDay = f.releasedDay.takeIf { f.type == "movie" && it.length >= 10 && it > DetailExtras.today() }
-    if (f.imdbUrl.isNotBlank() || canTrailer || outDay != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (f.imdbUrl.isNotBlank() || outDay != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (f.imdbUrl.isNotBlank()) Tile("IMDb page", Icons.AutoMirrored.Outlined.OpenInNew, false, Modifier.weight(1f)) { browse(f.imdbUrl) }
-        if (canTrailer) Tile("Trailer", Icons.Outlined.Movie, false, Modifier.weight(1f)) {
-            fun open(url: String) = browse(Trailer.youtubeId(url)?.let { "https://www.youtube.com/watch?v=$it" } ?: url)
-            if (f.trailerUrl.isNotBlank()) open(f.trailerUrl)
-            else {
-                // The add-on has none: look it up (TMDB), as Classic does.
-                trailerNote = "Finding the trailer…"
-                ModernPlatform.async({ Trailer.fromTmdb(tmdb, f.type, f.id) }) { r ->
-                    val url = r.getOrNull()
-                    if (url == null) trailerNote = "No trailer found for ${f.name}" else { trailerNote = ""; open(url) }
-                }
-            }
-        }
         if (outDay != null) Tile("Add to calendar", Icons.Outlined.EventAvailable, false, Modifier.weight(1f)) {
             runCatching {
                 val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(outDay.take(10))!!.time

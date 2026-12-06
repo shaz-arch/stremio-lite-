@@ -20,7 +20,9 @@ class Meta(
     val released: String = "",
 )
 
-class Video(val id: String, val title: String, val season: Int, val episode: Int, val released: String, val overview: String)
+class Video(val id: String, val title: String, val season: Int, val episode: Int, val released: String, val overview: String,
+            /** The episode's still, when the add-on sends one ("" if none). */
+            val thumbnail: String = "")
 
 class Full(
     val id: String,
@@ -224,6 +226,7 @@ object MetaParse {
                 episode = v.optInt("episode", v.optInt("number", 0)),
                 released = v.optString("released").take(10),
                 overview = v.optString("overview").ifEmpty { v.optString("description") },
+                thumbnail = v.optString("thumbnail"),
             )
         }
         return Full(
