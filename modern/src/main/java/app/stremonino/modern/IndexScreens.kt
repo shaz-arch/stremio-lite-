@@ -180,7 +180,7 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
     val folders = if (az) n.folders.sortedBy { it.name.lowercase() } else n.folders
     val title = Layout.parts(n.path).joinToString(" › ")
     val line = listOfNotNull(if (folders.isNotEmpty()) "${folders.size} folders" else null, "${rows.size} rows").joinToString(" · ")
-    val toolbar: @Composable () -> Unit = { ToolChip("Sort: " + if (az) "A–Z" else "your order") { FolderSort.byName[n.path] = !az } }
+    val toolbar: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = { ToolChip("Sort: " + if (az) "A–Z" else "your order") { FolderSort.byName[n.path] = !az } }
     if (tv) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
