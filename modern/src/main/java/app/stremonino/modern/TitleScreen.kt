@@ -229,10 +229,12 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 onFromStart = { targetWatch?.let { Playback.playBest(it, 0) } },
                 onStreams = { targetWatch?.let { Playback.look(it); panel = true } },
                 onCheck = { targetWatch?.let { Playback.look(it, fresh = true) } },
-                close = close, onPart = openTitle, onStoryCut = { storyCut = it })
+                close = close, onPart = openTitle, onStoryCut = { storyCut = it },
+                onPlayFocus = { if (tv) scope.launch { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; page.animateScrollTo(0) } })
         }
         // The full story shows in the details only on a TV, and only when the top had to cut it.
-        val details: @Composable () -> Unit = { if (f != null) DetailsSection(f, item, tv, openTitle, story = tv && storyCut) }
+        // On a TV the story is whole at the top (up to six lines); the details below don't repeat it.
+        val details: @Composable () -> Unit = { if (f != null) DetailsSection(f, item, tv, openTitle, story = false) }
 
         if (tv) {
             // One column, one press between rows: the top, the episodes, the streams, then the details.
@@ -243,7 +245,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                     .padding(start = Space.side(true), end = Space.side(true), top = 36.dp, bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { head() }
+                Column(Modifier.widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { head() }
                 HintLine(when {
                     inEpisodes -> "OK Pick it  ·  Menu: play it  ·  Up: back to Play best"
                     episodes.isNotEmpty() && !collection -> "▶‖ Play best  ·  OK on an episode: pick it  ·  Menu: more  ·  Back Leave"
@@ -322,7 +324,7 @@ private fun Heads(
     m: Meta, f: Full?, item: LibraryItems.Info?, target: WatchState.Target?, picked: Boolean, error: String, tv: Boolean,
     play: FocusRequester, w: Watch?, lit: Video?, compact: Boolean = false,
     onPlay: () -> Unit, onFromStart: () -> Unit, onStreams: () -> Unit, onCheck: () -> Unit, close: () -> Unit,
-    onPart: (Meta) -> Unit = {}, onStoryCut: (Boolean) -> Unit = {},
+    onPart: (Meta) -> Unit = {}, onStoryCut: (Boolean) -> Unit = {}, onPlayFocus: () -> Unit = {},
 ) {
     BackLine(tv, close)
     if (!tv) Spacer(Modifier.height(110.dp))
@@ -363,11 +365,9 @@ private fun Heads(
             // The story, once: on a phone, tap it for all of it; on a TV, all of it is in the details when it's cut here.
             var whole by remember(f.id) { mutableStateOf(false) }
             if (f.description.isNotBlank()) Text(f.description, fontFamily = Body, fontSize = T.body, lineHeight = if (tv) 24.sp else 22.sp,
-                color = Ink.text, maxLines = if (whole) Int.MAX_VALUE else if (tv) 3 else 4, minLines = if (tv) 3 else 1, overflow = TextOverflow.Ellipsis,
+                color = Ink.text, maxLines = if (whole) Int.MAX_VALUE else if (tv) 6 else 4, overflow = TextOverflow.Ellipsis,
                 onTextLayout = { if (!whole) onStoryCut(it.hasVisualOverflow) },
                 modifier = if (tv) Modifier else Modifier.clickable { whole = !whole })
-            if (tv && f.cast.isNotEmpty()) Text("With " + f.cast.take(4).joinToString(", "), fontFamily = Body, fontSize = T.label,
-                color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
     // In the episodes (TV): only the show and the lit episode at the top; Up brings the rest back.
@@ -376,7 +376,8 @@ private fun Heads(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Not highlighted once this page has found nothing that opens (waiting for a stream is the step then).
         Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item),
-            Modifier.then(if (tv) Modifier.widthIn(min = 300.dp) else Modifier.fillMaxWidth()).focusRequester(play),
+            Modifier.then(if (tv) Modifier.widthIn(min = 300.dp) else Modifier.fillMaxWidth()).focusRequester(play)
+                .onFocusChanged { if (it.isFocused) onPlayFocus() },
             primary = !Playback.noneOpens(w?.videoId), icon = Icons.Outlined.PlayArrow) {
             if (f != null) onPlay()
         }
@@ -387,7 +388,7 @@ private fun Heads(
         val known = if (mine) null else (w?.let { NextStatus.of(it.videoId) } ?: NextStatus.of(m.id))
         val line = if (mine) Playback.status + (if (playing) Playback.picked?.let { "  ·  " + it.summary } ?: "" else "")
             else known?.let { s -> "Last check: " + if (s.group == NextStatus.Group.READY) "plays" + s.found.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty() else s.detail }.orEmpty()
-        if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
         // On a phone the other streams are a link here; on a TV they're the row further down.
         if (!tv && w != null) Text("Other streams ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.amber,
             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onStreams).padding(vertical = 6.dp))

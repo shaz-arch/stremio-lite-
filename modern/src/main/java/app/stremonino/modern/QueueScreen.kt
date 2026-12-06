@@ -792,10 +792,16 @@ private fun FolderList(
         WFolder.CONTINUE -> listOf("" to items.filter { i -> when (QueueNav.continueKind) { "movie" -> i.type == "movie"; "series" -> i.type != "movie"; else -> true } })
         WFolder.WATCHED -> listOf("" to items.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) })
         WFolder.WAITING -> waitGroups!!.let { g ->
-            listOf(
-                "Films: waiting for a stream" to g.stream, "Films: waiting for a better version" to g.better,
-                "Shows: waiting for new episodes" to g.episodes, "Shows: waiting for a new season" to g.seasons,
-            )
+            when (if (tv) TvBasket.part else null) {
+                "episodes" -> listOf("" to g.episodes)
+                "better" -> listOf("" to g.better)
+                "streams" -> listOf("" to g.stream.sortedBy { dateKey(it.line) })
+                "seasons" -> listOf("" to g.seasons.sortedBy { dateKey(it.line) })
+                else -> listOf(
+                    "Films: waiting for a stream" to g.stream, "Films: waiting for a better version" to g.better,
+                    "Shows: waiting for new episodes" to g.episodes, "Shows: waiting for a new season" to g.seasons,
+                )
+            }
         }
         else -> listOf("" to items)
     }.map { (h, l) -> h to sort.apply(l) }.let { g -> if (f == WFolder.ALERTS || f == WFolder.CALENDAR || f == WFolder.WAITING) g else byKind(g) }
@@ -1253,6 +1259,8 @@ object ReleaseInfo {
 /** What the right pane shows when it's a shared list (opened as its own page with OK). */
 object TvBasket {
     var shared by mutableStateOf<String?>(null)
+    /** Which part of Waiting the stick shows ("episodes", "better", "streams", "seasons"); null for all of it. */
+    var part by mutableStateOf<String?>(null)
 }
 
 /** Whether a folder is lit: something in it you haven't seen yet (new in Ready, Continue titles that stopped playing). */
@@ -1276,13 +1284,17 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
     val split0 = shownFolders.indexOf(WFolder.CALENDAR)
     val journey = shownFolders.take(split0).filter { all[it].orEmpty().isNotEmpty() }
     val apart = shownFolders.drop(split0).filter { it == WFolder.CALENDAR || all[it].orEmpty().isNotEmpty() }
-    val lit = journey.firstOrNull { isLit(it, all[it].orEmpty()) } ?: WFolder.NEXT.takeIf { it in journey } ?: journey.firstOrNull() ?: WFolder.CALENDAR
+    val lit = journey.filter { it != WFolder.WAITING }.let { j -> j.firstOrNull { isLit(it, all[it].orEmpty()) } ?: WFolder.NEXT.takeIf { it in j } ?: j.firstOrNull() } ?: WFolder.CALENDAR
     val listId = MyListsModel.open
     val shared = TvBasket.shared
     val folder = QueueNav.folder ?: if (listId == null && shared == null) lit else null
     val folders = Spots.of("basket:folders")
+    val part = TvBasket.part
+    @Suppress("UNUSED_VARIABLE") val wv = WaitingModel.version
+    LaunchedEffect(Unit) { WaitingModel.load() }
+    val g = remember(Library.version, wv, QueueNav.checked) { WaitingModel.groups(MyQueue.lists()) }
     val rightKey = when {
-        folder != null -> "basket:rows:" + folder.name
+        folder != null -> "basket:rows:" + folder.name + (if (folder == WFolder.WAITING) ":" + part.orEmpty() else "")
         listId != null -> "basket:list:" + listId
         else -> "basket:shared"
     }
@@ -1291,7 +1303,8 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     ComeBack("basket") { folders }
     BackHandler(enabled = rightHas) { folders.focus() }
-    fun show(f: WFolder?, l: String?, sh: String?) {
+    fun show(f: WFolder?, l: String?, sh: String?, p: String? = null) {
+        if (TvBasket.part != p) TvBasket.part = p
         if (QueueNav.folder != f) QueueNav.folder = f
         if (MyListsModel.open != l) MyListsModel.open = l
         if (TvBasket.shared != sh) TvBasket.shared = sh
@@ -1331,7 +1344,22 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
             block("", listOf(WFolder.PINNED))
             block("Watching now", listOf(WFolder.CONTINUE))
             block("Up next", listOf(WFolder.NEXT, WFolder.READY, WFolder.CHECKOUT))
-            block("Coming soon", listOf(WFolder.CALENDAR, WFolder.WAITING))
+            // Waiting, in its parts: what's soon (new episodes, a better version), and what you'll wait for (Following).
+            fun waitLine(key: String, icon: ImageVector, title: String, its: List<Queue.Item>) {
+                if (its.isEmpty()) return
+                item(key = "w:" + key) {
+                    PaneLine(icon, title, "${its.size}", its.map { it.titleId }, false, folder == WFolder.WAITING && part == key,
+                        line("w:" + key), onSelect = { show(WFolder.WAITING, null, null, key) }) {
+                        show(WFolder.WAITING, null, null, key); into("basket:rows:WAITING:" + key)
+                    }
+                }
+            }
+            block("Coming soon", listOf(WFolder.CALENDAR))
+            waitLine("episodes", Icons.Outlined.LiveTv, "New episodes", g.episodes)
+            waitLine("better", Icons.Outlined.HighQuality, "Better versions", g.better)
+            if (g.stream.isNotEmpty() || g.seasons.isNotEmpty()) item(key = "h:Following") { PaneHeading("Following") }
+            waitLine("streams", Icons.Outlined.Movie, "New streams", g.stream)
+            waitLine("seasons", Icons.Outlined.LiveTv, "Next seasons", g.seasons)
             item(key = "lists") { PaneHeading("Lists") }
             items(myLists, key = { "l:" + it.key }) { e ->
                 when (e) {
