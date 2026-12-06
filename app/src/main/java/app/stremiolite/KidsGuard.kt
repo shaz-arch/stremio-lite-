@@ -103,13 +103,13 @@ object KidsGuard {
         if (!locked(app)) then() else askPin(app, "Parent PIN", then)
     }
 
-    private fun pinBox(app: MainActivity, hint: String) = EditText(app).apply {
+    internal fun pinBox(app: MainActivity, hint: String) = EditText(app).apply {
         this.hint = hint
         inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         setSingleLine()
     }
 
-    private fun boxed(app: MainActivity, vararg views: android.view.View) = LinearLayout(app).apply {
+    internal fun boxed(app: MainActivity, vararg views: android.view.View) = LinearLayout(app).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(48, 24, 48, 0)
         views.forEach { addView(it) }

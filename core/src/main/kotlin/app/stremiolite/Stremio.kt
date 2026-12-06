@@ -193,7 +193,7 @@ object Stremio {
         return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(Addon::from) }
     }
 
-    private fun call(method: String, body: JSONObject): JSONObject =
+    internal fun call(method: String, body: JSONObject): JSONObject =
         unwrap(JSONObject(Http.postJson(API + method, body.toString())))
 
     private fun unwrap(json: JSONObject): JSONObject {
