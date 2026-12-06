@@ -417,3 +417,12 @@ fun Modifier.onMenuKey(run: () -> Unit): Modifier = this.onPreviewKeyEvent {
         true
     } else false
 }
+
+/** The remote's Play button (▶‖) on whatever has focus: on Browse, it puts the title in Checkout (as Classic). */
+fun Modifier.onPlayKey(run: () -> Unit): Modifier = this.onPreviewKeyEvent {
+    val k = it.key
+    if (k == androidx.compose.ui.input.key.Key.MediaPlayPause || k == androidx.compose.ui.input.key.Key.MediaPlay) {
+        if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) run()
+        true
+    } else false
+}

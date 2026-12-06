@@ -119,6 +119,15 @@ fun PinOnTv(tv: Boolean, lead: Dp, content: @Composable () -> Unit) {
 /** The poster the remote is on, on Browse (a TV shows its details in [InfoBand]). */
 object BrowseFocus {
     var meta by mutableStateOf<Meta?>(null)
+    /** What the remote's Play button just did ("✓ In Checkout"), shown in the band for the lit title. */
+    var flash by mutableStateOf("")
+
+    /** The remote's Play button on a poster: into Checkout (its streams are checked), or out again. */
+    fun checkout(m: Meta) {
+        val was = MyQueue.inBasket(m.id)
+        MyQueue.toggleBasket(m.id, m.type, m.name, m.year)
+        flash = if (was) "Taken off Checkout" else "✓ In Checkout: its streams are being checked"
+    }
 }
 
 /**
@@ -132,6 +141,7 @@ private fun InfoBand(marks: Map<String, String>) {
     val m = BrowseFocus.meta
     var backdrop by remember { mutableStateOf("") }
     LaunchedEffect(m?.id) {
+        BrowseFocus.flash = ""
         kotlinx.coroutines.delay(350)
         backdrop = m?.let { x -> x.background.ifEmpty { if (x.id.startsWith("tt")) "https://images.metahub.space/background/medium/${x.id}/img" else "" } }.orEmpty()
     }
@@ -160,8 +170,10 @@ private fun InfoBand(marks: Map<String, String>) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(bits.joinToString("  ·  "), fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
-                if (mark.isNotEmpty()) Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
+                if (mark.isNotEmpty() && BrowseFocus.flash.isEmpty()) Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
             }
+            if (BrowseFocus.flash.isNotEmpty()) Text(BrowseFocus.flash, fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
+            else if (mark.isEmpty()) Text("▶‖ Play button: put it in Checkout", fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
             if (m.description.isNotEmpty()) Text(m.description, fontFamily = Body, fontSize = T.label, lineHeight = 21.sp, color = Ink.text,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
@@ -289,7 +301,8 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
                 items(metas, key = { it.id }) { m ->
                     // No names under the posters (Stremio's): the TV's band says it, and posters carry their own titles.
                     Poster(m, tv, mark = marks[m.id] ?: "", showName = false,
-                        modifier = if (tv) Modifier.spotItem(spot, m.id, first = m.id == first, screen = "browse", key = "browse:" + row.key) else Modifier,
+                        modifier = if (tv) Modifier.onPlayKey { BrowseFocus.checkout(m) }
+                            .spotItem(spot, m.id, first = m.id == first, screen = "browse", key = "browse:" + row.key) else Modifier,
                         onFocus = if (tv) ({ BrowseFocus.meta = m }) else null) { onOpen(m) }
                 }
                 if (tv) item(key = "all") { AllTile(row.title) { all() } }

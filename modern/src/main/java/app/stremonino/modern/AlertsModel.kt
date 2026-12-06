@@ -100,7 +100,7 @@ object AlertsModel {
     fun clear() = AccountLibrary.put(Account.authKey, Alerts.record(AccountLibrary.raw(Alerts.ID), Alerts.cleared(AccountLibrary.raw(Alerts.ID))))
 
     private val place = mapOf(
-        WFolder.NEXT to "Next watch", WFolder.READY to "Ready", WFolder.WAITING to "Waiting", WFolder.CHECKOUT to "Check out",
+        WFolder.NEXT to "Next watch", WFolder.READY to "Ready", WFolder.WAITING to "Waiting", WFolder.CHECKOUT to "Checkout",
     )
 
     /**

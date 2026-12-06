@@ -54,11 +54,11 @@ object WatchlistSync {
             val add = WatchlistSeen.toAdd(raw, list) { id -> id in inQueue || Library.info(id)?.let { it.filmWatched || it.continuing || it.timesWatched > 0 } == true }
             add.forEach { m ->
                 AccountLibrary.put(key, Queue.withBasket(AccountLibrary.raw(Basket.ID), NextWatch.Entry(m.id, m.type, m.name, m.year)))
-                AlertsModel.add("watchlist", m.id, m.type, m.name, "added from your watchlist: in Check out")
+                AlertsModel.add("watchlist", m.id, m.type, m.name, "added from your watchlist: in Checkout")
             }
             AccountLibrary.put(key, WatchlistSeen.record(raw, list.map { it.id }))
             status = when {
-                raw == null -> "Watchlist: first look, ${list.size} titles noted; what you add from now goes to Check out"
+                raw == null -> "Watchlist: first look, ${list.size} titles noted; what you add from now goes to Checkout"
                 add.isEmpty() -> "Watchlist: nothing new"
                 else -> "Watchlist: added " + add.joinToString(", ") { it.name }
             }

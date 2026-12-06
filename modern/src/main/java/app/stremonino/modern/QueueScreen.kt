@@ -336,7 +336,7 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     READY("Ready", Icons.Outlined.CheckCircle, Queue.Folder.READY),
     WAITING("Waiting", Icons.Outlined.Schedule, Queue.Folder.WAITING),
     /** What you've added to the basket: each checked in the background, then you choose where it goes. */
-    CHECKOUT("Check out", Icons.Outlined.ShoppingBasket),
+    CHECKOUT("Checkout", Icons.Outlined.ShoppingBasket),
     /** Everything on its way, together: Continue, Next watch, Ready, Waiting and Check out, in sections. */
     ALL("All", Icons.Outlined.Inventory2),
     CALENDAR("Calendar", Icons.Outlined.CalendarMonth),
@@ -355,7 +355,7 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
         fun emptyNote(f: WFolder) = when (f) {
             PINNED -> "Nothing pinned: pin a title from any folder to keep it at the top."
             CONTINUE -> "Nothing part-watched. Titles you stop part-way come here."
-            NEXT -> "Nothing to play next. Titles ready to play now come here from Check out."
+            NEXT -> "Nothing to play next. Titles ready to play now come here from Checkout."
             READY -> "Nothing ready. Titles move here once a good stream is found."
             WAITING -> "Nothing waiting. Titles out without a good stream yet wait here."
             CHECKOUT -> "Your basket is empty: add titles from their page."
@@ -600,7 +600,7 @@ private fun status(f: WFolder, items: List<Queue.Item>): String = when (f) {
         if (g.count == 0) "empty" else listOfNotNull(g.films.takeIf { it > 0 }?.let { "$it film" + if (it == 1) "" else "s" },
             shows.takeIf { it > 0 }?.let { "$it show" + if (it == 1) "" else "s" }).joinToString(" · ")
     }
-    WFolder.CHECKOUT -> if (items.isEmpty()) "empty: add titles with Check out on their page" else {
+    WFolder.CHECKOUT -> if (items.isEmpty()) "empty: add titles with Checkout on their page" else {
         val checking = items.count { NextStatus.of(it.id) == null }
         val ok = items.count { CheckOut.playable(it.id) }
         listOfNotNull(ok.takeIf { it > 0 }?.let { "$it play now" }, (items.size - checking - ok).takeIf { it > 0 }?.let { "$it to wait for" },
