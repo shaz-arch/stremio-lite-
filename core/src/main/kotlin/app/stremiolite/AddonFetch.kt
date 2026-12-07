@@ -26,6 +26,26 @@ object TitleDetails {
     private val cache = Recent<Full>(12, 24 * 60 * 60_000L)
 
     /** Blocking: asks the add-on the title came from first ([from], if it can describe it), then any other that can. */
+    /** Cinemeta's stories, kept for a few hours (see [cinemetaStory]). */
+    private val stories = Recent<String>(60, 6 * 60 * 60_000L)
+
+    /**
+     * Cinemeta's (Stremio's own) story for an IMDb title, which is often shorter than other add-ons';
+     * null when it has none. The TV's title page uses the shorter of the two.
+     */
+    fun cinemetaStory(addons: List<Addon>, type: String, id: String): String? {
+        if (!id.startsWith("tt")) return null
+        val key = "$type/$id"
+        stories.get(key)?.let { return it.ifEmpty { null } }
+        val base = addons.firstOrNull { it.id == "com.linvo.cinemeta" }?.base ?: "https://v3-cinemeta.strem.io"
+        val text = runCatching {
+            JSONObject(Http.get(base + "/meta/" + enc(type) + "/" + enc(id.substringBefore(':')) + ".json"))
+                .optJSONObject("meta")?.optString("description")?.trim().orEmpty()
+        }.getOrNull() ?: return null
+        stories.put(key, text)
+        return text.ifEmpty { null }
+    }
+
     fun load(addons: List<Addon>, from: Addon?, type: String, id: String): Full {
         val key = "$type/$id"
         cache.get(key)?.let { return it }

@@ -136,6 +136,8 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         Library.pull()
         val done = Perf.start("Title page: details")
         // Your AIOMetadata first (as Classic: its details follow your country), then any other add-on.
+        // On a TV, Cinemeta's story too: the page uses the shorter one (more room on one screen).
+        if (tv) ModernPlatform.async({ TitleDetails.cinemetaStory(HomeModel.addonsNow(), m.type, m.id) }) { r -> r.getOrNull()?.let { TitleTv.story[m.id] = it } }
         ModernPlatform.async({ HomeModel.addonsNow().let { all -> TitleDetails.load(all, HomeModel.metaSource(all, m.type, m.id), m.type, m.id) } }) { r ->
             done()
             r.onSuccess { full = it }.onFailure { error = "Couldn't load this title: " + Http.describe(it) }
@@ -406,7 +408,9 @@ private fun Heads(
             f?.certification.orEmpty(),
         ).filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
         Text(facts.ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        val story = f?.description?.ifBlank { null } ?: m.description
+        val long = f?.description?.ifBlank { null } ?: m.description
+        val alt = if (tv) TitleTv.story[m.id] else null
+        val story = if (!alt.isNullOrBlank() && (long.isBlank() || alt.length < long.length)) alt else long
         // The story, once: on a phone, tap it for all of it (its last line fades while there's more).
         var whole by remember(m.id) { mutableStateOf(false) }
         var cut by remember(m.id) { mutableStateOf(false) }
@@ -487,6 +491,9 @@ private fun playLabel(f: Full, t: WatchState.Target, item: LibraryItems.Info?): 
         else -> "Play best$ep"
     }
 }
+
+/** The TV title page's shorter story (Cinemeta's), by title id. */
+object TitleTv { val story = androidx.compose.runtime.mutableStateMapOf<String, String>() }
 
 /** The stream line's "still finding" (shown as [FindingLine]). */
 private const val FINDING = "\u0000finding"
