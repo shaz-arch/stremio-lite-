@@ -60,7 +60,7 @@ import app.stremiolite.MetaParse
 /** A page opened on top of the tabs: an Index folder, or a whole catalogue. Back closes it. */
 abstract class Page {
     /** The tile it was opened from (its centre on screen): it grows out of it and shrinks back into it. */
-    var from: androidx.compose.ui.geometry.Offset? = null
+    var grewFrom: androidx.compose.ui.geometry.Offset? = null
     /** Where this page was scrolled to: kept with the page, so Back from a title lands where you were. */
     val list = androidx.compose.foundation.lazy.LazyListState()
     val grid = androidx.compose.foundation.lazy.grid.LazyGridState()
@@ -104,7 +104,7 @@ object PageMotion {
 
     /** Opens [p] from the tile [key] on the page [at]. */
     fun open(at: String, key: String, p: Page) {
-        came[at] = key; p.from = spots[key]
+        came[at] = key; p.grewFrom = spots[key]
         Pages.open(p)
     }
 }
