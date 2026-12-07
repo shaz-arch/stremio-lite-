@@ -240,6 +240,8 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             if (setupLeft) urgent("Finish setting up", "Get started", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Start) }
             line("Your streams", "AIOStreams ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Streams) }
             line("Is everything working?", StreamWatch.line() + " ›", tv) { Pages.open(HealthPage()) }
+            @Suppress("UNUSED_VARIABLE") val pv = Picture.version
+            line("Picture", Picture.modeNames[Picture.mode] + " · " + Picture.summary() + " ›", tv) { Pages.open(PicturePage) }
             line("Stream speed", Speed.summary() + " ›", tv) { HomeModel.loadOnce(); Pages.open(SpeedPage) }
             choice("Look when a title opens", PlaySettings.titleLookNames[PlaySettings.titleLook], tv) { PlaySettings.nextTitleLook() }
         },
@@ -321,6 +323,46 @@ fun PlayerScreen(tv: Boolean) {
                 else -> "Takes subtitles only as a file on this device, so it needs All files access (Android Settings › Apps › VLC › Permissions)."
             })
         }
+    }
+}
+
+/** You › Streams › Picture: what this device shows and plays, and what Play best goes for. */
+@Composable
+fun PictureScreen(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = Picture.version
+    val f = Picture.found
+    fun yes(b: Boolean) = if (b) "yes" else "no"
+    YouList(tv, PicturePage.list) {
+        item { ScreenTop("Picture", tv, back = { Pages.back() }, line = "What this " + (if (tv) "TV" else "device") + " plays") }
+        note("Play best picks the best stream this device shows properly: " + Picture.summary() + ".")
+        choice("Picture", Picture.modeNames[Picture.mode], tv) { Picture.nextMode() }
+        note(when (Picture.mode) {
+            Picture.UP_TO_1080 -> "Held at 1080p: smaller files, kinder to a slow connection."
+            Picture.UP_TO_4K -> "4K let through even if this device didn't say it can."
+            else -> "Auto: from what this device says below, and your speed test."
+        })
+        if (f == null) note("Couldn't read this device, so Play best uses the 1080p rules.") else {
+            head("Screen")
+            line("Picture size", if (f.screenHeight >= 2160) "4K" else "${f.screenHeight}p", tv) {}
+            line("HDR10", yes(f.hdr10Screen), tv) {}
+            line("Dolby Vision", yes(f.dvScreen), tv) {}
+            head("Plays in hardware")
+            line("4K (HEVC)", yes(f.hevc4k), tv) {}
+            line("10-bit HEVC (HDR)", yes(f.hevc10), tv) {}
+            line("AV1", yes(f.av1), tv) {}
+            line("Dolby Vision decoding", yes(f.dvDecoder), tv) {}
+            head("Sound to the TV or soundbar")
+            if (!f.soundKnown) note("Not said here (phone speakers or Bluetooth): Play best prefers ordinary Dolby sound.")
+            else {
+                line("Dolby Digital Plus", yes("EAC3" in f.sound), tv) {}
+                line("Dolby Atmos", yes("ATMOS" in f.sound), tv) {}
+                line("DTS", yes("DTS" in f.sound), tv) {}
+                line("Dolby TrueHD", yes("TRUEHD" in f.sound), tv) {}
+            }
+            head("Connection")
+            line("Speed test", Speed.summary() + " ›", tv) { HomeModel.loadOnce(); Pages.open(SpeedPage) }
+        }
+        note("For 4K and HDR streams to come through at all, your AIOStreams mustn't be capped at 1080p: remove the cap on its settings page.")
     }
 }
 

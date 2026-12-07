@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
         ModernPlatform.install(this)
         Perf.watch(this)
         Setup.init(this)
+        Picture.init(this)
         SearchModel.init(this)
         // Waiting is checked in the background on a phone; a notification opens Ready.
         WaitingCheck.schedule(this)

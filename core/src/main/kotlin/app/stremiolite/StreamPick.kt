@@ -282,6 +282,33 @@ object StreamParse {
  * a good source, English (or multi-language) audio, and a bitrate Wi-Fi carries comfortably.
  */
 object Best {
+    /**
+     * What this device can show and play. Classic and anything that hasn't looked: [Device.OLD_STICK]
+     * (a 1080p stick on Wi-Fi, the rules Play best always had). Modern reads its TV and sets this.
+     */
+    class Device(
+        /** It has looked (otherwise the old stick's rules, unchanged). */
+        val known: Boolean = false,
+        /** A 4K screen and a hardware decoder that plays 4K HEVC. */
+        val fourK: Boolean = false,
+        /** The screen shows HDR10 (and 10-bit HEVC decodes in hardware). */
+        val hdr10: Boolean = false,
+        /** The screen and the decoder both do Dolby Vision. */
+        val dolbyVision: Boolean = false,
+        /** 10-bit HEVC in hardware. */
+        val hevc10: Boolean = false,
+        /** AV1 in hardware. */
+        val av1: Boolean = false,
+        /** Sound formats the TV or soundbar takes as they are: "AC3", "EAC3", "ATMOS", "DTS", "TRUEHD". */
+        val passthrough: Set<String> = emptySet(),
+    ) {
+        companion object { val OLD_STICK = Device() }
+    }
+    @Volatile var device: Device = Device.OLD_STICK
+
+    /** 4K is in play: the device shows it and the connection (if measured) carries it. */
+    private fun fourKOk(): Boolean = device.fourK && (linkMbps?.let { it >= 25.0 } ?: true)
+
     // Bitrate for an old 1080p stick on Wi-Fi: 6-15 Mbps looks as good as it gets on its screen and
     // streams comfortably; above 15 is marked down progressively, above 25 heavily.
     private const val SWEET_LOW = 6.0
@@ -320,7 +347,8 @@ object Best {
     fun whyOut(s: Stream): String = when {
         isCam(s.text) -> "cam copy"
         s.cached == false -> "not cached yet"
-        s.rank >= 4 -> "4K: above this device"
+        s.rank >= 4 && !device.fourK -> "4K: above this device"
+        s.rank >= 4 && !fourKOk() -> "4K: needs a faster connection (speed test)"
         Regex("""\bHI10P?\b""").containsMatchIn(s.text) -> "10-bit H.264"
         else -> "left out"
     }
@@ -343,10 +371,11 @@ object Best {
         val up = s.text
         if (isCam(up)) return null
         if (s.cached == false) return null                            // debrid file not ready yet
-        if (s.rank >= 4) return null                                  // 4K: above a 1080p stick
+        if (s.rank >= 4 && !fourKOk()) return null                    // 4K: above this device (or its connection)
         if (Regex("""\bHI10P?\b""").containsMatchIn(up)) return null  // 10-bit H.264: no hardware decoder
 
-        var sc = when (s.rank) { 3 -> 300.0; 2 -> 200.0; 1 -> 80.0; else -> 160.0 }
+        var sc = when (s.rank) { 4 -> 380.0; 3 -> 300.0; 2 -> 200.0; 1 -> 80.0; else -> 160.0 }
+        val d = device
         sc += when {
             "REMUX" in s.tags -> 10.0          // best source, but huge files for no visible gain on this stick
             "BluRay" in s.tags -> 24.0
@@ -354,11 +383,21 @@ object Best {
             "HDTV" in s.tags -> 4.0
             else -> 0.0
         }
-        if ("DV" in s.tags) sc -= if ("HDR" in s.tags) 20.0 else 60.0   // Dolby Vision-only files show wrong colours
-        else if ("HDR" in s.tags) sc -= 10.0                             // tone-mapped on an SDR screen
-        if (Regex("""\bAV1\b""").containsMatchIn(up)) sc -= 200.0
+        when {
+            // Dolby Vision: right on a screen that does it; elsewhere a DV-only file shows wrong colours.
+            "DV" in s.tags && d.dolbyVision -> sc += 8.0
+            "DV" in s.tags -> sc -= if ("HDR" in s.tags && d.hdr10) 0.0 else if ("HDR" in s.tags) 20.0 else 60.0
+            // HDR10: a gain on an HDR screen (more so in 4K); tone-mapped on an SDR one.
+            "HDR" in s.tags && d.hdr10 -> sc += if (s.rank >= 4) 12.0 else 4.0
+            "HDR" in s.tags -> sc -= 10.0
+        }
+        // 10-bit HEVC (most HDR) needs the decoder for it, once the device has said what it has.
+        if (d.known && !d.hevc10 && "HEVC" in s.tags && ("HDR" in s.tags || Regex("""\b10[ -]?BIT\b""").containsMatchIn(up))) sc -= 80.0
+        if (Regex("""\bAV1\b""").containsMatchIn(up) && !d.av1) sc -= 200.0
         sc += when {
-            "TRUEHD" in up || Regex("""\bDTS""").containsMatchIn(up) -> -20.0
+            "TRUEHD" in up -> if ("TRUEHD" in d.passthrough) 16.0 else -20.0
+            Regex("""\bDTS""").containsMatchIn(up) -> if ("DTS" in d.passthrough) 10.0 else -20.0
+            ("EAC3" in up || "DDP" in up || "DD+" in up) && "ATMOS" in up && "ATMOS" in d.passthrough -> 18.0
             "EAC3" in up || "DDP" in up || "DD+" in up -> 14.0
             "AC3" in up || Regex("""\bDD\b""").containsMatchIn(up) -> 12.0
             "AAC" in up -> 8.0
@@ -378,11 +417,15 @@ object Best {
         if (s.cached == true) sc += 10.0
         if (s.sizeMb > 0) {
             val mbps = s.sizeMb * 8 / (minutes * 60)
+            // 4K's sweet spot sits higher (15-40 Mbps, heavy past 60); everything else as for the stick.
+            val low = if (s.rank >= 4) 15.0 else SWEET_LOW
+            val high = if (s.rank >= 4) 40.0 else SWEET_HIGH
+            val heavy = if (s.rank >= 4) 60.0 else HEAVY
             sc += when {
-                mbps < SWEET_LOW -> mbps / SWEET_LOW * 14            // small files: a little softer
-                mbps <= SWEET_HIGH -> 14.0 + (mbps - SWEET_LOW) / (SWEET_HIGH - SWEET_LOW) * 6  // the sweet spot
-                mbps <= HEAVY -> 20.0 - (mbps - SWEET_HIGH) * 3      // 15-25: fading out
-                else -> -10.0 - (mbps - HEAVY) * 6                    // over 25: likely to buffer
+                mbps < low -> mbps / low * 14                          // small files: a little softer
+                mbps <= high -> 14.0 + (mbps - low) / (high - low) * 6  // the sweet spot
+                mbps <= heavy -> 20.0 - (mbps - high) * 3              // fading out
+                else -> -10.0 - (mbps - heavy) * 6                     // likely to buffer
             }
             linkMbps?.let { limit -> if (mbps > limit) sc -= 30.0 + (mbps - limit) * 8 }   // more than your connection keeps up with
         }

@@ -214,6 +214,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is StremioProfilesPage -> StremioProfilesScreen(page, tv)
                 is PlayerPage -> PlayerScreen(tv)
                 is SleepPage -> SleepScreen(tv)
+                is PicturePage -> PictureScreen(tv)
                 is WhatsNewPage -> WhatsNewScreen(tv)
                 is HealthPage -> HealthScreen(page, tv)
                 is RatingsPage -> RatingsScreen(tv)
