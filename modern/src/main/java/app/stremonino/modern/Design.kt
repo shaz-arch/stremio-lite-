@@ -3,6 +3,7 @@ package app.stremonino.modern
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.drawOutline
 import kotlinx.coroutines.launch
@@ -265,8 +266,9 @@ fun Modifier.focusLook(
     var at by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     this
         .then(if (grow && tv) Modifier.graphicsLayer { scaleX = scale; scaleY = scale } else Modifier)
-        .then(if (glide != null) Modifier.onGloballyPositioned { c -> at = c; if (f.on) glide.moveTo(f, c, shape) } else Modifier)
+        .then(if (glide != null) Modifier.onGloballyPositioned { c -> if (f.on) glide.moveTo(f, c, shape) } else Modifier)
         .border(if (lit && glide == null) 3.dp else if (rest == Color.Transparent) 0.dp else restWidth, if (lit && glide == null) Ink.text else rest, shape)
+        .then(if (tv) Modifier.onGloballyPositioned { c -> at = c; if (f.on && c.isAttached) { Fly.lit = c.boundsInWindow(); Fly.touch = null } } else Modifier)
         .onFocusChanged { f.on = it.isFocused; if (it.isFocused && glide != null) at?.let { c -> glide.moveTo(f, c, shape) } }
 }
 

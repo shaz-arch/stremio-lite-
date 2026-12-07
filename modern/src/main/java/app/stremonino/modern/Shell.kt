@@ -125,7 +125,10 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         // The title page rises over it and settles away on Back; it's only there while a title is open
         // (nothing sits over the screen otherwise). Another title fades across.
         var shown by remember { mutableStateOf<Meta?>(null) }
-        if (title != null && shown?.id != title.id) shown = title
+        // The poster it was opened from flies in; on Back it flies home ([Fly]).
+        val flyScope = androidx.compose.runtime.rememberCoroutineScope()
+        if (title != null && shown?.id != title.id) { Fly.start(title.id); shown = title }
+        LaunchedEffect(title == null) { if (title == null) shown?.let { Fly.back(it.id, flyScope) } }
         androidx.compose.animation.AnimatedVisibility(
             title != null, Modifier.fillMaxSize(),
             enter = androidx.compose.animation.fadeIn(Motion.fade(300)) + androidx.compose.animation.slideInVertically(Motion.glide(420)) { it / 12 },
@@ -145,6 +148,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 }
             }
         }
+        FlyLayer()
     }
 }
 

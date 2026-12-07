@@ -70,7 +70,7 @@ fun PosterImage(id: String, type: String, url: String, modifier: Modifier, backg
     if (own.isEmpty()) androidx.compose.runtime.LaunchedEffect(id) { Posters.missing(id, type) }
     if (shown.isEmpty()) return
     coil.compose.AsyncImage(
-        model = shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier,
+        model = shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.flySource(id, shown),
         onError = { if (shown == own) Posters.missing(id, type) },
     )
 }

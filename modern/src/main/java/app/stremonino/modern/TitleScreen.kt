@@ -270,7 +270,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                     Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Column(Modifier.widthIn(max = 760.dp).animateContentSize(Motion.glide(320)), verticalArrangement = Arrangement.spacedBy(10.dp)) { head() }
+                    Column(Modifier.widthIn(max = 620.dp).animateContentSize(Motion.glide(320)), verticalArrangement = Arrangement.spacedBy(10.dp)) { head() }
                     if (f != null && episodes.isNotEmpty() && !collection) {
                         HintLine(if (inEpisodes) "OK Pick it  ·  Menu: play it  ·  Up: back to Play best" else "▶‖ Play best  ·  Down: episodes  ·  Back Leave")
                         @Suppress("UNUSED_VARIABLE") val sc = seasonScores
@@ -310,7 +310,6 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                         }) { pickEpisode(v) }
                     }
                 }
-                item(key = "details") { Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) { details() } }
             }
         }
 
@@ -332,19 +331,27 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
 @Composable
 private fun Backdrop(url: String?, tv: Boolean, page: Color = Ink.ground) {
     if (url.isNullOrEmpty()) return
-    val h = if (tv) 720.dp else 340.dp
-    Box(Modifier.fillMaxWidth().height(h)) {
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        // Fades in when it arrives, rather than popping in.
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // A slow drift (a few percent over twenty seconds), so the picture feels alive without moving anything else.
+    val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
+    val k by drift.animateFloat(1f, 1.06f, androidx.compose.animation.core.infiniteRepeatable(
+        androidx.compose.animation.core.tween(20_000, easing = androidx.compose.animation.core.LinearEasing),
+        androidx.compose.animation.core.RepeatMode.Reverse), label = "k")
+    val pic: @Composable () -> Unit = {
         AsyncImage(model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(Motion.ms(450)).build() },
-            contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(
-            Modifier.fillMaxSize().background(
-                if (tv) Brush.horizontalGradient(0f to Ink.groundAt(0.95f), 0.55f to Ink.groundAt(0.8f), 1f to Ink.groundAt(0.4f))
-                else Brush.verticalGradient(0f to Ink.groundAt(0.4f), 0.6f to Ink.groundAt(0.7f), 1f to page),
-            ),
-        )
-        if (tv) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Ink.ground)))
+            contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = k; scaleY = k })
+    }
+    if (tv) Box(Modifier.fillMaxSize()) {
+        // The right of the screen only: the left stays clear for the words.
+        Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.82f).clipToBounds()) {
+            pic()
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Ink.ground, 0.35f to Ink.groundAt(0.35f), 1f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Ink.ground)))
+        }
+    } else Box(Modifier.fillMaxWidth().height(260.dp).clipToBounds()) {
+        pic()
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.groundAt(0.35f), 0.55f to Ink.groundAt(0.25f), 1f to page)))
     }
 }
 
@@ -370,12 +377,31 @@ private fun Heads(
     onPart: (Meta) -> Unit = {}, onStoryCut: (Boolean) -> Unit = {}, onPlayFocus: () -> Unit = {},
 ) {
     BackLine(tv, close)
-    if (!tv) Spacer(Modifier.height(110.dp))
-    // The badge's place is kept while the details load (so the name doesn't move down when it comes).
-    if (target == null) Box(Modifier.graphicsLayer { alpha = 0f }) { Badge("FILM") }
-    else Badge(if (picked) "PICKED" + (target.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, target))
-    Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.display,
-        lineHeight = if (tv) 50.sp else 36.sp, color = Ink.text, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
+    // A phone: the backdrop is a band across the top; the poster sits on its lower edge.
+    if (!tv) Spacer(Modifier.height(150.dp))
+    // The poster (the one you opened it from flies here) beside the badge, the name and the facts.
+    Row(Modifier.rise(0), horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 14.dp), verticalAlignment = Alignment.Bottom) {
+        val pw = if (tv) 112.dp else 96.dp
+        Box(Modifier.size(pw, pw * 1.5f).clip(RoundedCornerShape(10.dp)).background(Ink.raised).flyTarget(m.id)) {
+            val pic = Posters.of(m.id, m.poster.takeUnless { Posters.standIn(it) }.orEmpty()).ifEmpty { f?.poster.orEmpty() }
+            if (pic.isNotEmpty()) AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // The badge's place is kept while the details load (so the name doesn't move down when it comes).
+            if (target == null) Box(Modifier.graphicsLayer { alpha = 0f }) { Badge("FILM") }
+            else Badge(if (picked) "PICKED" + (target.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, target))
+            Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = if (tv) T.display else T.screen,
+                lineHeight = if (tv) 50.sp else 32.sp, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val facts = listOf(
+                f?.year ?: m.year,
+                (f?.runtime ?: m.runtime).takeIf { it.isNotBlank() }?.let { hoursMinutes(it) }.orEmpty(),
+                (f?.genres ?: m.genres).take(if (tv) 3 else 2).joinToString(", "),
+                (f?.rating ?: m.rating).takeIf { it.isNotBlank() }?.let { "★\u00A0$it" }.orEmpty(),
+                f?.certification.orEmpty(),
+            ).filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
+            Text(facts.ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
     if (error.isNotEmpty()) Text(error, fontFamily = Body, fontSize = T.body, color = Ink.amber)
 
     // A film collection: each part is a film of its own, in release order, with its watched mark (as Classic).
@@ -400,14 +426,6 @@ private fun Heads(
     } else {
         // What the row already knew, until the details come: the facts and the story keep their places
         // (no line arriving later and pushing Play best down).
-        val facts = listOf(
-            f?.year ?: m.year,
-            (f?.runtime ?: m.runtime).takeIf { it.isNotBlank() }?.let { hoursMinutes(it) }.orEmpty(),
-            (f?.genres ?: m.genres).take(3).joinToString(", "),
-            (f?.rating ?: m.rating).takeIf { it.isNotBlank() }?.let { "★\u00A0$it" }.orEmpty(),
-            f?.certification.orEmpty(),
-        ).filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
-        Text(facts.ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val long = f?.description?.ifBlank { null } ?: m.description
         val alt = if (tv) TitleTv.story[m.id] else null
         val story = if (!alt.isNullOrBlank() && (long.isBlank() || alt.length < long.length)) alt else long
@@ -420,15 +438,12 @@ private fun Heads(
             color = Ink.text, maxLines = if (whole) Int.MAX_VALUE else lines, minLines = if (f == null) lines else 1,
             overflow = if (fade) TextOverflow.Clip else TextOverflow.Ellipsis,
             onTextLayout = { if (!whole) { cut = it.hasVisualOverflow; onStoryCut(it.hasVisualOverflow) } },
-            modifier = (if (tv) Modifier else Modifier.clickable { whole = !whole }).then(
+            modifier = Modifier.rise(1).then(if (tv) Modifier else Modifier.clickable { whole = !whole }).then(
                 if (fade) Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
                         drawRect(Brush.verticalGradient(0.62f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                     } else Modifier))
-        val cast = f?.cast.orEmpty()
-        if (tv) Text(if (cast.isEmpty()) " " else "With " + cast.take(4).joinToString(", "), fontFamily = Body, fontSize = T.label,
-            color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     // In the episodes (TV): only the show and the lit episode at the top; Up brings the rest back.
     if (compact) return
@@ -436,7 +451,7 @@ private fun Heads(
     val look = Playback.lookOf(w?.videoId)
     // Not looked yet: the last check's result, if there's a fresh one (from any of your devices).
     val known = w?.let { NextStatus.of(it.videoId) } ?: NextStatus.of(m.id)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.rise(2), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Not highlighted once this page has found nothing that opens (waiting for a stream is the step then).
         Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item),
             Modifier.then(if (tv) Modifier.widthIn(min = 300.dp) else Modifier.fillMaxWidth()).focusRequester(play)
@@ -465,7 +480,9 @@ private fun Heads(
             color = if (w != null) Ink.amber else Ink.dim,
             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = w != null, onClick = onStreams).padding(vertical = 6.dp))
     }
-    TitleActions(m, f, item, w, tv, target?.kind == WatchState.Kind.RESUME, onFromStart, onCheck)
+    Column(Modifier.rise(3), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TitleActions(m, f, item, w, tv, target?.kind == WatchState.Kind.RESUME, onFromStart, onCheck)
+    }
     if (!tv && f != null && f.type != "movie" && WatchState.episodes(f).isNotEmpty()) {
         Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
             modifier = Modifier.padding(top = 6.dp))
@@ -962,7 +979,17 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
     if (nudge) Text("Nothing plays yet: Follow, and it moves to Ready when a stream turns up.", fontFamily = Body, fontSize = T.meta, color = Ink.amber)
     // A download under way or done (phone) shows here; starting one is in More.
     if (!tv && w != null && Offline.item(w.videoId) != null) DownloadButtons(w, f)
-    if (type == "movie") wait?.let { Text(Queue.waitingLine(it).substringAfter(' '), fontFamily = Mono, fontSize = T.meta, color = Ink.dim) }
+    // Where it already sits in your watching, at a glance (no panel to open to find out).
+    val sits = buildList {
+        if (ready.isNotEmpty()) add("In $ready")
+        if (pinned && ready != "Pinned") add("Pinned")
+        if (basket) add("In Checkout")
+        MyListsModel.all().filter { MyListsModel.has(it, id) }.forEach { add(it.name) }
+        if (!Kids.locked()) SharedModel.mine().forEach { sl -> SharedModel.views[sl.list]?.let { v -> if (v.items.any { it.title == id }) add(v.name) } }
+        if (type == "movie") wait?.let { add(Queue.waitingLine(it).substringAfter(' ')) }
+        else if (followed && mode.isNotEmpty()) add(if (mode.contains("season")) "Following new seasons" else "Following new episodes")
+    }
+    if (sits.isNotEmpty()) Text(sits.joinToString("  ·  "), fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
     // What a press just did ("Added to Next watch"), as the app's one short message at the bottom.
     LaunchedEffect(note) { if (note.isNotEmpty()) { Say.it(note); note = "" } }
 
