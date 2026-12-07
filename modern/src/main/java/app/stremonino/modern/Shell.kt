@@ -54,6 +54,8 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Settings
 import app.stremiolite.Meta
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.animation.togetherWith
 
@@ -111,9 +113,16 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
             repeat(2) { androidx.compose.runtime.withFrameNanos { } }
             runCatching { beneath.requestFocus() }
         }
+        // With a title open, the screen beneath sinks back a little: blurred where the phone can (Android 12
+        // and later), dimmed and slightly smaller everywhere. It comes forward again as the title goes.
+        val depth by androidx.compose.animation.core.animateFloatAsState(if (open != null) 1f else 0f,
+            if (open != null) Motion.glide(420) else Motion.leave(380), label = "depth")
         @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-        Box(Modifier.fillMaxSize().focusRequester(beneath).focusRestorer()) {
+        Box(Modifier.fillMaxSize().focusRequester(beneath).focusRestorer()
+            .graphicsLayer { val k = 1f - 0.035f * depth; scaleX = k; scaleY = k }
+            .then(if (depth > 0.01f && CAN_BLUR) Modifier.blur((22 * depth).dp) else Modifier)) {
             Beneath(tab, { tab = it }, tv, { open = it }, onSignOut)
+            if (depth > 0.01f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f * depth)))
         }
         // The title page rises over it, and settles away on Back (another title fades across).
         androidx.compose.animation.AnimatedContent(
@@ -122,10 +131,11 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 val into = initialState == null
                 val away = targetState == null
                 when {
-                    into -> (androidx.compose.animation.fadeIn(Motion.fade(240)) + androidx.compose.animation.slideInVertically(Motion.glide(380)) { it / 14 }) togetherWith
+                    into -> (androidx.compose.animation.fadeIn(Motion.fade(300)) + androidx.compose.animation.slideInVertically(Motion.glide(420)) { it / 12 }) togetherWith
                         androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                    // Out as it came in: the same distance, and as long, eased in and out so it isn't a cut.
                     away -> androidx.compose.animation.EnterTransition.None togetherWith
-                        (androidx.compose.animation.fadeOut(Motion.fade(220)) + androidx.compose.animation.slideOutVertically(Motion.glide(320)) { it / 18 })
+                        (androidx.compose.animation.fadeOut(Motion.leave(380)) + androidx.compose.animation.slideOutVertically(Motion.leave(400)) { it / 12 })
                     else -> androidx.compose.animation.fadeIn(Motion.fade(260)) togetherWith androidx.compose.animation.fadeOut(Motion.fade(200))
                 }
             },
@@ -142,6 +152,9 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         }
     }
 }
+
+/** Live blur (the screen beneath a title): Android 12 and later; Fire OS (Android 11) dims instead. */
+val CAN_BLUR = android.os.Build.VERSION.SDK_INT >= 31
 
 /** Whatever is under a title page: a page over the tabs, or a tab. */
 @Composable

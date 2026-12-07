@@ -310,6 +310,19 @@ object Playback {
         return ((if (doneAt > 0) doneAt else System.currentTimeMillis()) - f.started) / 1000
     }
 
+    /** Where the look for streams for [vid] is, on this visit (the title page's line and Play best's colour). */
+    enum class Look { IDLE, FINDING, FOUND, NONE }
+    fun lookOf(vid: String?): Look {
+        @Suppress("UNUSED_VARIABLE") val s = status
+        val f = fetch ?: return Look.IDLE
+        if (vid == null || videoId != vid) return Look.IDLE
+        if (!f.done || verified == 1) return Look.FINDING
+        return if (Best.pick(f.found.filter { it.url !in bad }, minutes, prefer) != null) Look.FOUND else Look.NONE
+    }
+    /** The streams found so far for the current look, and what Play best would play ("1080p H.264 WEB-DL"). */
+    fun foundCount() = fetch?.found?.size ?: 0
+    fun bestSummary(): String = fetch?.let { f -> Best.pick(f.found.filter { it.url !in bad }, minutes, prefer)?.summary }.orEmpty()
+
     /** This page's search for [vid] is done and tested, and nothing Play best would pick opens. */
     fun noneOpens(vid: String?): Boolean {
         val f = fetch ?: return false

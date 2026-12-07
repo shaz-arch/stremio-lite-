@@ -226,11 +226,13 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     // so the band and the row are on screen together (Stremio's way).
     LaunchedEffect(inEpisodes) { if (tv && inEpisodes) page.animateScrollTo(0) }
 
-    Box(Modifier.fillMaxSize().background(Ink.ground)) {
+    val glass = CAN_BLUR && !tv
+    val pageColor = if (glass) Ink.ground.copy(alpha = 0.84f) else Ink.ground
+    Box(Modifier.fillMaxSize().background(pageColor)) {
         // One backdrop for the whole visit: the wide picture known from the start (no poster first, then a swap).
         var bg by remember(m.id) { mutableStateOf(m.background.ifEmpty { if (m.id.startsWith("tt")) "https://images.metahub.space/background/medium/${m.id.substringBefore(':')}/img" else "" }) }
         LaunchedEffect(f) { if (bg.isEmpty() && f != null) bg = f.background.ifEmpty { f.poster } }
-        Backdrop(bg, tv)
+        Backdrop(bg, tv, pageColor)
 
         val head: @Composable () -> Unit = {
             Heads(m, f, item, target, pick != null, error, tv, play, targetWatch, if (tv && inEpisodes) lit else null, compact = tv && inEpisodes,
@@ -384,7 +386,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
 
 /** The backdrop, fading into the page so text over it stays readable. */
 @Composable
-private fun Backdrop(url: String?, tv: Boolean) {
+private fun Backdrop(url: String?, tv: Boolean, page: Color = Ink.ground) {
     if (url.isNullOrEmpty()) return
     val h = if (tv) 720.dp else 340.dp
     Box(Modifier.fillMaxWidth().height(h)) {
@@ -395,7 +397,7 @@ private fun Backdrop(url: String?, tv: Boolean) {
         Box(
             Modifier.fillMaxSize().background(
                 if (tv) Brush.horizontalGradient(0f to Ink.groundAt(0.95f), 0.55f to Ink.groundAt(0.8f), 1f to Ink.groundAt(0.4f))
-                else Brush.verticalGradient(0f to Ink.groundAt(0.4f), 0.6f to Ink.groundAt(0.7f), 1f to Ink.ground),
+                else Brush.verticalGradient(0f to Ink.groundAt(0.4f), 0.6f to Ink.groundAt(0.7f), 1f to page),
             ),
         )
         if (tv) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Ink.ground)))
@@ -425,7 +427,9 @@ private fun Heads(
 ) {
     BackLine(tv, close)
     if (!tv) Spacer(Modifier.height(110.dp))
-    target?.let { t -> Badge(if (picked) "PICKED" + (t.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, t)) }
+    // The badge's place is kept while the details load (so the name doesn't move down when it comes).
+    if (target == null) Box(Modifier.graphicsLayer { alpha = 0f }) { Badge("FILM") }
+    else Badge(if (picked) "PICKED" + (target.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, target))
     Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.display,
         lineHeight = if (tv) 50.sp else 36.sp, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
     if (error.isNotEmpty()) Text(error, fontFamily = Body, fontSize = T.body, color = Ink.amber)
@@ -483,25 +487,37 @@ private fun Heads(
     // In the episodes (TV): only the show and the lit episode at the top; Up brings the rest back.
     if (compact) return
     // Play best: what it will play, and under it how the look for streams is going.
+    val look = Playback.lookOf(w?.videoId)
+    // Not looked yet: the last check's result, if there's a fresh one (from any of your devices).
+    val known = w?.let { NextStatus.of(it.videoId) } ?: NextStatus.of(m.id)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Not highlighted once this page has found nothing that opens (waiting for a stream is the step then).
         Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item),
             Modifier.then(if (tv) Modifier.widthIn(min = 300.dp) else Modifier.fillMaxWidth()).focusRequester(play)
                 .onFocusChanged { if (it.isFocused) onPlayFocus() },
-            primary = !Playback.noneOpens(w?.videoId), icon = Icons.Outlined.PlayArrow) {
+            primary = look == Playback.Look.FOUND || (look == Playback.Look.IDLE && known?.group == NextStatus.Group.READY),
+            icon = Icons.Outlined.PlayArrow) {
             if (f != null) onPlay()
         }
-        // What's happening with this title (finding, playing, "Watched ✓"), even once Play best has moved on to the next episode.
-        val mine = Playback.titleId == m.id && Playback.status.isNotEmpty()
-        val playing = w != null && Playback.videoId == w.videoId
-        // Not looked yet: the last check's result, if there's a fresh one (from any of your devices).
-        val known = if (mine) null else (w?.let { NextStatus.of(it.videoId) } ?: NextStatus.of(m.id))
-        val line = if (mine) Playback.status + (if (playing) Playback.picked?.let { "  ·  " + it.summary } ?: "" else "")
-            else known?.let { s -> "Last check: " + if (s.group == NextStatus.Group.READY) "plays" + s.found.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty() else s.detail }.orEmpty()
-        if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
-        // On a phone the other streams are a link here; on a TV they're the row further down.
-        if (!tv && w != null) Text("Other streams ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.amber,
-            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onStreams).padding(vertical = 6.dp))
+        // The line under Play best: always there, always the same height, so nothing below it moves.
+        // Finding (with soft dots), then found (Play best lights up) or not found; playing news once it plays.
+        val words = streamLine(m, w, look, known)
+        Box(Modifier.fillMaxWidth()) {
+            androidx.compose.animation.AnimatedContent(words, label = "streamLine",
+                transitionSpec = {
+                    (androidx.compose.animation.fadeIn(Motion.fade(260)) + androidx.compose.animation.slideInVertically(Motion.glide(320)) { -it / 3 }) togetherWith
+                        androidx.compose.animation.fadeOut(Motion.fade(140))
+                },
+            ) { t ->
+                if (t == FINDING) FindingLine(tv)
+                else Text(t.ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = if (t.startsWith("✓")) Ink.text else Ink.dim,
+                    minLines = if (tv) 1 else 2, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        // On a phone the other streams are a link here (always in its place; quiet until there's a look to show).
+        if (!tv) Text("Other streams ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label,
+            color = if (w != null) Ink.amber else Ink.dim,
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = w != null, onClick = onStreams).padding(vertical = 6.dp))
     }
     TitleActions(m, f, item, w, tv, target?.kind == WatchState.Kind.RESUME, onFromStart, onCheck)
     if (!tv && f != null && f.type != "movie" && WatchState.episodes(f).isNotEmpty()) {
@@ -528,6 +544,37 @@ private fun playLabel(f: Full, t: WatchState.Target, item: LibraryItems.Info?): 
         WatchState.Kind.WATCHED -> "Play again$ep"
         else -> "Play best$ep"
     }
+}
+
+/** The stream line's "still finding" (shown as [FindingLine]). */
+private const val FINDING = "\u0000finding"
+
+/** What the line under Play best says now (see [Heads]). */
+private fun streamLine(m: Meta, w: Watch?, look: Playback.Look, known: NextStatus.Status?): String {
+    val mine = Playback.titleId == m.id && Playback.status.isNotEmpty()
+    val playing = w != null && Playback.videoId == w.videoId
+    val st = Playback.status
+    return when {
+        // Playing, or back from the player: its news ("Watched ✓", "Opening in VLC…").
+        mine && playing && Playback.picked != null && look != Playback.Look.FINDING -> st + (Playback.picked?.let { "  ·  " + it.summary } ?: "")
+        look == Playback.Look.FINDING -> FINDING
+        look == Playback.Look.FOUND -> "✓ ${Playback.foundCount()} streams  ·  Play best: " + Playback.bestSummary()
+        look == Playback.Look.NONE -> if (Playback.foundCount() == 0) "No stream yet  ·  Follow it to be told" else "${Playback.foundCount()} found, none that plays yet"
+        mine && !playing -> st
+        known != null -> "Last check: " + if (known.group == NextStatus.Group.READY) "plays" + known.found.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty() else known.detail
+        else -> FINDING
+    }
+}
+
+/** "Finding streams" with three soft dots coming and going (monospaced, so nothing shifts). */
+@Composable
+private fun FindingLine(tv: Boolean) {
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "finding")
+    val n by pulse.animateFloat(0f, 4f, androidx.compose.animation.core.infiniteRepeatable(
+        androidx.compose.animation.core.tween(1600, easing = androidx.compose.animation.core.LinearEasing)), label = "dots")
+    val dots = n.toInt().coerceIn(0, 3)
+    Text("Finding streams " + "·".repeat(dots).padEnd(3, ' '), fontFamily = Mono, fontSize = T.meta, color = Ink.dim,
+        minLines = if (tv) 1 else 2, maxLines = if (tv) 1 else 2, modifier = Modifier.fillMaxWidth())
 }
 
 @Composable

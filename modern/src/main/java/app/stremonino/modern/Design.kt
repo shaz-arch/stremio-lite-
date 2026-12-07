@@ -160,6 +160,9 @@ object Motion {
     fun <T> fade(base: Int = 200) = tween<T>(ms(base), easing = Ease)
     /** A row's scroll. */
     fun <T> row(base: Int = 330) = tween<T>(ms(base), easing = Row)
+    /** Leaving (a page closing): eased in and out, so it doesn't read as a cut (cubic-bezier(.4,0,.2,1)). */
+    val Out = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+    fun <T> leave(base: Int = 340) = tween<T>(ms(base), easing = Out)
     /** How long the remote must rest on something before the big picture follows it. */
     val REST = ms(220).toLong()
 }
@@ -296,12 +299,15 @@ fun Button(
     val f = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     val main = kind == Kind.Main
-    val color = if (main) Ink.onAmber else Ink.text
+    // A button that lights up (Play best once a stream is found) eases into its colours.
+    val color by androidx.compose.animation.animateColorAsState(if (main) Ink.onAmber else Ink.text, Motion.fade(360), label = "btnText")
+    val fill by androidx.compose.animation.animateColorAsState(if (main) Ink.amber else if (f.on) Ink.raised else Ink.ground.copy(alpha = 0f), Motion.fade(360), label = "btnFill")
+    val edge by androidx.compose.animation.animateColorAsState(if (kind == Kind.Second) Ink.line else Ink.line.copy(alpha = 0f), Motion.fade(360), label = "btnEdge")
     Row(
         modifier.heightIn(min = buttonHeight(tv))
-            .focusLook(f, shape, rest = if (kind == Kind.Second) Ink.line else Color.Transparent)
+            .focusLook(f, shape, rest = edge)
             .clip(shape)
-            .background(if (main) Ink.amber else if (f.on) Ink.raised else Color.Transparent)
+            .background(fill)
             .clickable(onClick = click)
             .padding(horizontal = if (tv) 16.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
