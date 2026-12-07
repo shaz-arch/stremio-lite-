@@ -91,7 +91,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
             androidx.compose.runtime.withFrameNanos { }
             // The exact spot first; once the old page has gone, whatever is nearest it.
             val r = FocusSpots.nearest(to, railEdge, near = if (n < 30) 24f else null)
-            if (r != null && runCatching { r.requestFocus() }.isSuccess && n >= 6) return@LaunchedEffect
+            if (r != null && runCatching { r.requestFocus() }.isSuccess && n >= 24) return@LaunchedEffect
         }
     }
     val askedTitle = TabNav.title
