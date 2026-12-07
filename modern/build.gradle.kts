@@ -70,5 +70,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // Posters and backdrops: loading, resizing and caching on disk.
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.palette:palette:1.0.0")
     implementation("com.google.zxing:core:3.3.3")
 }

@@ -504,7 +504,22 @@ class Action(val label: String, val main: Boolean = false, val run: () -> Unit)
  * Used for a title's actions (Menu key) and Check out's choices.
  */
 @Composable
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 fun ActionPanel(title: String, line: String = "", actions: List<Action>, onClose: () -> Unit) {
+    if (!LocalTv.current) {
+        // A phone: a sheet from the bottom, within thumb reach; pull it down (or tap beside it) to close.
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = Ink.raised, contentColor = Ink.text,
+            scrimColor = Color.Black.copy(alpha = 0.5f)) {
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                actions.forEach { a ->
+                    Button(a.label, Modifier.fillMaxWidth(), kind = if (a.main) Kind.Main else Kind.Second) { onClose(); a.run() }
+                }
+            }
+        }
+        return
+    }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         val first = remember { androidx.compose.ui.focus.FocusRequester() }
         val pick = actions.indexOfFirst { it.main }.coerceAtLeast(0)

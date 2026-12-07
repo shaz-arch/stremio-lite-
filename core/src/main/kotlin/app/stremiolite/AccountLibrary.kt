@@ -162,6 +162,10 @@ object AccountLibrary {
         videoIds = videoIds, alsoDone = alsoDone, nextVideoId = nextVideoId, now = now,
     ))
 
+    /** Marks one episode watched ([videoIds]: the show's episodes in Stremio's order). */
+    fun markWatched(authKey: String?, id: String, type: String, name: String, videoId: String, videoIds: List<String>) =
+        put(authKey, LibraryItems.markWatched(get(id), id, type, name, videoId, videoIds))
+
     /** Takes a film or an episode off the watched marks ([videoIds]: a show's episodes in Stremio's order). */
     fun unwatch(authKey: String?, id: String, type: String, videoId: String, videoIds: List<String>) {
         val item = get(id) ?: return

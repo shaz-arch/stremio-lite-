@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -31,10 +32,14 @@ object Ink {
     val text get() = if (light) Color(0xFF221B11) else Color(0xFFF4EBDD)
     val dim get() = if (light) Color(0xFF6B5E4A) else Color(0xFFB3A58E)
     val green get() = if (light) Color(0xFF2E7D32) else Color(0xFF7BC67E)
-    val amber get() = if (light) Color(0xFF9A6410) else Color(0xFFF2B53F)
-    val onAmber get() = if (light) Color(0xFFFFFFFF) else Color(0xFF1A1206)
+    /** A title page's own accent, taken from its picture (O12); null everywhere else. */
+    var titleAccent by androidx.compose.runtime.mutableStateOf<Color?>(null)
+    val amber get() = titleAccent ?: if (light) Color(0xFF9A6410) else Color(0xFFF2B53F)
+    val onAmber get() = titleAccent?.let { if (it.luminance() > 0.45f) Color(0xFF1A1206) else Color(0xFFFFFFFF) }
+        ?: if (light) Color(0xFFFFFFFF) else Color(0xFF1A1206)
     /** A soft amber wash behind a lit card, the picked stream or the episode you're on. */
-    val amberTint get() = if (light) Color(0xFFF6E6C4) else Color(0xFF2A1F0C)
+    val amberTint get() = titleAccent?.let { androidx.compose.ui.graphics.lerp(ground, it, if (light) 0.22f else 0.16f) }
+        ?: if (light) Color(0xFFF6E6C4) else Color(0xFF2A1F0C)
     /** The page colour, see-through by [alpha]: for fading a backdrop picture into the page. */
     fun groundAt(alpha: Float) = ground.copy(alpha = alpha)
     /** Marks laid over a picture (a poster's badge) stay dark with light text in both looks. */

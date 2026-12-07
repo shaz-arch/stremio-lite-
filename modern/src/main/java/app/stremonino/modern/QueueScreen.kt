@@ -1691,7 +1691,7 @@ private fun Tonight(f: WFolder, i: Queue.Item, pad: androidx.compose.ui.unit.Dp,
         Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(label, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber,
                 modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 6.dp, vertical = 2.dp))
-            Text(i.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TitleLogo(i.titleId, i.name, "", maxHeight = 56.dp, maxWidth = 240.dp, fontSize = T.heading, color = Ink.onScrim, lines = 1)
             val line = badgeFor(f, i).ifEmpty { i.line.substringBefore(" · ") }
             if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Button("Play best", primary = true, icon = Icons.Outlined.PlayArrow) { TitleAuto.play = i.titleId; onOpen(meta) }

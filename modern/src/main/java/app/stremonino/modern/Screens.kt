@@ -196,8 +196,7 @@ private fun InfoBand(marks: Map<String, String>) {
                 Text("Browse", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text)
                 return@Column
             }
-            Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TitleLogo(m.id, m.name, "", maxHeight = 64.dp, maxWidth = 360.dp, fontSize = T.screen, color = Ink.text, onLight = Ink.light, lines = 1)
             val mark = marks[m.id].orEmpty()
             val bits = listOfNotNull(
                 m.year.ifEmpty { null }, if (m.type == "movie") "Film" else if (m.type == "series") "Show" else null,
@@ -251,7 +250,7 @@ private fun Hero(onOpen: (Meta) -> Unit) {
         Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber,
                 modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 6.dp, vertical = 2.dp))
-            Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TitleLogo(id, name, "", maxHeight = 56.dp, maxWidth = 240.dp, fontSize = T.heading, color = Ink.onScrim, lines = 1)
             if (picks.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 picks.indices.forEach { k ->
                     Box(Modifier.size(if (k == at % picks.size) 14.dp else 6.dp, 6.dp).clip(RoundedCornerShape(3.dp))

@@ -35,6 +35,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
@@ -139,6 +141,8 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     val item = remember(version, m.id) { Library.info(m.id) }
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
     val f = full
+    // The page's accent comes from its own poster (O12).
+    AccentFrom(f?.poster?.ifEmpty { null } ?: m.poster, m.id)
     val watched = f?.let { WatchState.watched(it, item) } ?: emptySet()
     val episodes = f?.let { WatchState.episodes(it) } ?: emptyList()
     val collection = f != null && f.videos.isNotEmpty() && f.videos.none { it.season > 0 || it.episode > 0 }
@@ -304,7 +308,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                                 val pic = f.background.ifEmpty { m.background }
                                 if (pic.isNotEmpty()) AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)))
-                                Text(f.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                TitleLogo(m.id, f.name, f.logo, maxHeight = 72.dp, maxWidth = 280.dp, fontSize = T.heading, color = Ink.text, onLight = Ink.light)
                                 val facts = listOf(f.year, f.runtime.takeIf { it.isNotBlank() }?.let { hoursMinutes(it) }.orEmpty(), f.genres.take(3).joinToString(", "))
                                     .filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
                                 if (facts.isNotEmpty()) Text(facts, fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
@@ -342,7 +346,11 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                     }
                     items(episodes.filter { it.season == shown }, key = { it.id }) { v ->
                         @Suppress("UNUSED_VARIABLE") val sc = seasonScores
-                        EpisodeRow(v, tv, today, watched, item, target?.video?.id == v.id) { pickEpisode(v) }
+                        EpisodeRow(v, tv, today, watched, item, target?.video?.id == v.id, toggleSeen = {
+                            val order = MetaParse.stremioOrder(f)
+                            if (v.id in watched) app.stremiolite.AccountLibrary.unwatch(Account.authKey, f.id, f.type, v.id, order)
+                            else app.stremiolite.AccountLibrary.markWatched(Account.authKey, f.id, f.type, f.name, v.id, order)
+                        }) { pickEpisode(v) }
                     }
                 }
                 item(key = "details") { Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) { details() } }
@@ -404,8 +412,8 @@ private fun Heads(
     BackLine(tv, close)
     if (!tv) Spacer(Modifier.height(110.dp))
     target?.let { t -> Badge(if (picked) "PICKED" + (t.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, t)) }
-    Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.display,
-        lineHeight = if (tv) 50.sp else 36.sp, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    TitleLogo(m.id, f?.name ?: m.name, f?.logo.orEmpty(), maxHeight = if (tv) 110.dp else 84.dp, maxWidth = if (tv) 420.dp else 300.dp,
+        fontSize = T.display, color = Ink.text, onLight = Ink.light)
     if (error.isNotEmpty()) Text(error, fontFamily = Body, fontSize = T.body, color = Ink.amber)
 
     // A film collection: each part is a film of its own, in release order, with its watched mark (as Classic).
@@ -439,10 +447,18 @@ private fun Heads(
             if (facts.isNotEmpty()) Text(facts, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
             // The story, once: on a phone, tap it for all of it; on a TV, all of it is in the details when it's cut here.
             var whole by remember(f.id) { mutableStateOf(false) }
+            var cut by remember(f.id) { mutableStateOf(false) }
+            // On a phone a long story's last line fades away (O13); a tap opens the rest.
+            val fade = !tv && cut && !whole
             if (f.description.isNotBlank()) Text(f.description, fontFamily = Body, fontSize = T.body, lineHeight = if (tv) 24.sp else 22.sp,
-                color = Ink.text, maxLines = if (whole) Int.MAX_VALUE else if (tv) 5 else 4, overflow = TextOverflow.Ellipsis,
-                onTextLayout = { if (!whole) onStoryCut(it.hasVisualOverflow) },
-                modifier = if (tv) Modifier else Modifier.clickable { whole = !whole })
+                color = Ink.text, maxLines = if (whole) Int.MAX_VALUE else if (tv) 5 else 4, overflow = if (fade) TextOverflow.Clip else TextOverflow.Ellipsis,
+                onTextLayout = { if (!whole) { cut = it.hasVisualOverflow; onStoryCut(it.hasVisualOverflow) } },
+                modifier = (if (tv) Modifier else Modifier.clickable { whole = !whole }).then(
+                    if (fade) Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(Brush.verticalGradient(0.62f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                        } else Modifier))
             if (tv && f.cast.isNotEmpty()) Text("With " + f.cast.take(4).joinToString(", "), fontFamily = Body, fontSize = T.label,
                 color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -504,7 +520,8 @@ private fun Badge(text: String) {
 }
 
 @Composable
-private fun EpisodeRow(v: Video, tv: Boolean, today: String, watched: Set<String>, item: LibraryItems.Info?, isTarget: Boolean, click: () -> Unit) {
+private fun EpisodeRow(v: Video, tv: Boolean, today: String, watched: Set<String>, item: LibraryItems.Info?, isTarget: Boolean,
+                       toggleSeen: (() -> Unit)? = null, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     val aired = WatchState.aired(v, today)
@@ -539,7 +556,15 @@ private fun EpisodeRow(v: Video, tv: Boolean, today: String, watched: Set<String
                 }
             }
         }
-        Text(mark, fontFamily = Mono, fontSize = T.label, color = Ink.amber, modifier = Modifier.width(22.dp))
+        // On a phone the mark is its own button (O15): a tap marks the episode watched, or takes the mark off.
+        if (!tv && aired && toggleSeen != null) {
+            val circle = RoundedCornerShape(50)
+            Box(Modifier.size(34.dp).clip(circle).border(1.5.dp, if (seen) Ink.amber else Ink.line, circle)
+                .background(if (seen) Ink.amber else Color.Transparent).clickable(onClick = toggleSeen),
+                contentAlignment = Alignment.Center) {
+                Glyph(Icons.Outlined.Check, if (seen) Ink.onAmber else Ink.dim, IconSize.tiny)
+            }
+        } else Text(mark, fontFamily = Mono, fontSize = T.label, color = Ink.amber, modifier = Modifier.width(22.dp))
     }
 }
 

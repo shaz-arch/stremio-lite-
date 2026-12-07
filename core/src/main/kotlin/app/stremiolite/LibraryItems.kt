@@ -108,6 +108,17 @@ object LibraryItems {
         return item
     }
 
+    /** Puts [videoId] (an episode) on the show's watched marks, without touching where you stopped. */
+    fun markWatched(existing: JSONObject?, id: String, type: String, name: String, videoId: String, videoIds: List<String>,
+                    now: Long = System.currentTimeMillis()): JSONObject {
+        val item = existing ?: Sync.newItem(id, type, name)
+        val st = item.optJSONObject("state") ?: JSONObject().also { item.put("state", it) }
+        val marked = Sync.decodeWatched(st.optString("watched"), videoIds) + videoId
+        st.put("watched", Sync.encodeWatched(marked, videoIds))
+        item.put("_mtime", Sync.iso(now))
+        return item
+    }
+
     /**
      * Takes [videoId] off the watched list: a film loses its watched count; an episode comes out
      * of the show's watched marks ([videoIds]: the show's episodes in Stremio's order).
