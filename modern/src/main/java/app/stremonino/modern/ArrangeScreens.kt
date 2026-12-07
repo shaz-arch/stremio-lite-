@@ -1,5 +1,7 @@
 package app.stremonino.modern
 
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material.icons.outlined.DragHandle
@@ -137,6 +139,7 @@ private fun ArrangeColumn(tv: Boolean, title: String, sub: String = "", body: an
  * A line you can move. TV: OK picks it up (it turns amber), ▲ ▼ move it, OK or Back puts it down; › opens
  * it. Phone: drag the handle on the left up or down; tap the line to open it.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun MoveLine(label: String, detail: String, tv: Boolean, up: () -> Unit, down: () -> Unit, open: () -> Unit) {
     val ring = rememberFocus()

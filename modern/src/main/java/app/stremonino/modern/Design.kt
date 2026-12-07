@@ -568,7 +568,7 @@ fun PanelShell(title: String, line: String, onClose: () -> Unit, focus: androidx
 }
 
 /** The remote's Menu key (≡) on whatever has focus. */
-fun Modifier.onMenuKey(run: () -> Unit, click: (() -> Unit)? = null): Modifier = androidx.compose.ui.composed {
+fun Modifier.onMenuKey(run: () -> Unit, click: (() -> Unit)? = null): Modifier = composed {
     // With [click]: OK is taken here too, so holding OK opens the menu (and a short press still clicks).
     val held = remember { booleanArrayOf(false, false) }   // OK down; menu already opened by holding
     this.onPreviewKeyEvent {
