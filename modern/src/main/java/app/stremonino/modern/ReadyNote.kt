@@ -31,6 +31,8 @@ import kotlinx.coroutines.delay
 /** Asks the tabs to switch (from outside the Shell): the Ready pop-up's Open. */
 object TabNav {
     var request by mutableStateOf<Tab?>(null)
+    /** A title page to open from anywhere (After watching's Back to the show). */
+    var title by mutableStateOf<app.stremiolite.Meta?>(null)
 }
 
 /**

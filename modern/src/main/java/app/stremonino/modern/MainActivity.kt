@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
                                 signedIn = false
                             }
                             UpNextBar(tv)
+                            AfterWatchBar(tv)
                             ReadyBar(tv)
                             UpdatePill(tv)
                         }

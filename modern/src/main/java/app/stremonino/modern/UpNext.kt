@@ -42,3 +42,38 @@ fun UpNextBar(tv: Boolean) {
         }
     }
 }
+
+/** What just finished, and what's next: kept until you choose (Play next, Back to the show, Done). */
+object AfterWatch {
+    var done by androidx.compose.runtime.mutableStateOf<Watch?>(null)
+        private set
+    var next by androidx.compose.runtime.mutableStateOf<Watch?>(null)
+        private set
+    fun show(w: Watch, n: Watch?) { done = w; next = n }
+    fun clear() { done = null; next = null }
+}
+
+/**
+ * After watching, in Up next's place and look (bottom, the same buttons in the same order every time):
+ * Play the next episode first, then Back to the show (or the film), then Done. Back closes it.
+ */
+@Composable
+fun AfterWatchBar(tv: Boolean) {
+    val w = AfterWatch.done ?: return
+    if (Autoplay.next != null) return
+    val n = AfterWatch.next
+    val focus = remember { FocusRequester() }
+    PopCard(top = false, takesRemote = true, onDismiss = { AfterWatch.clear() }) {
+        LaunchedEffect(w.videoId) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } }
+        Text("Watched ✓", fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
+        Text(w.name + (if (w.label.isNotBlank()) " · " + w.label else ""), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (n != null) Button("Play " + n.label, Modifier.focusRequester(focus), primary = true) { AfterWatch.clear(); Playback.playBest(n, 0) }
+            Button(if (w.type == "series") "Back to the show" else "Back to the film", if (n == null) Modifier.focusRequester(focus) else Modifier) {
+                AfterWatch.clear()
+                TabNav.title = app.stremiolite.Meta(w.id, w.type, w.name, "", "", "", emptyList(), "", poster = Library.poster(w.id))
+            }
+            Button("Done") { AfterWatch.clear() }
+        }
+    }
+}

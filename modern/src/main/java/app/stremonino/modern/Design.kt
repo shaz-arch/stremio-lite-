@@ -568,11 +568,25 @@ fun PanelShell(title: String, line: String, onClose: () -> Unit, focus: androidx
 }
 
 /** The remote's Menu key (≡) on whatever has focus. */
-fun Modifier.onMenuKey(run: () -> Unit): Modifier = this.onPreviewKeyEvent {
-    if (it.key == androidx.compose.ui.input.key.Key.Menu) {
-        if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) run()
+fun Modifier.onMenuKey(run: () -> Unit, click: (() -> Unit)? = null): Modifier = androidx.compose.ui.composed {
+    // With [click]: OK is taken here too, so holding OK opens the menu (and a short press still clicks).
+    val held = remember { booleanArrayOf(false, false) }   // OK down; menu already opened by holding
+    this.onPreviewKeyEvent {
+        val k = it.key
+        if (k == androidx.compose.ui.input.key.Key.Menu) {
+            if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) run()
+            return@onPreviewKeyEvent true
+        }
+        val ok = k == androidx.compose.ui.input.key.Key.DirectionCenter || k == androidx.compose.ui.input.key.Key.Enter || k == androidx.compose.ui.input.key.Key.NumPadEnter
+        if (click == null || !ok) return@onPreviewKeyEvent false
+        when (it.type) {
+            androidx.compose.ui.input.key.KeyEventType.KeyDown ->
+                if (it.nativeKeyEvent.repeatCount == 0) { held[0] = true; held[1] = false }
+                else if (held[0] && !held[1]) { held[1] = true; run() }
+            androidx.compose.ui.input.key.KeyEventType.KeyUp -> { if (held[0] && !held[1]) click(); held[0] = false; held[1] = false }
+        }
         true
-    } else false
+    }
 }
 
 /** The remote's Play button (▶‖) on whatever has focus: on Browse, it puts the title in Checkout (as Classic). */

@@ -1031,7 +1031,7 @@ internal fun ListRow(
     val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Row(
-        modifier.fillMaxWidth().then(if (onMenu != null) Modifier.onMenuKey(onMenu) else Modifier).focusLook(ring, shape, rest = if (hot) Ink.amber else Ink.line, restWidth = if (hot) 2.dp else 1.dp).clip(shape).background(if (ring.on) Ink.raised else if (hot) Ink.amber.copy(alpha = 0.10f) else Color.Transparent)
+        modifier.fillMaxWidth().then(if (onMenu != null) Modifier.onMenuKey(onMenu, click) else Modifier).focusLook(ring, shape, rest = if (hot) Ink.amber else Ink.line, restWidth = if (hot) 2.dp else 1.dp).clip(shape).background(if (ring.on) Ink.raised else if (hot) Ink.amber.copy(alpha = 0.10f) else Color.Transparent)
             .then(if (onMore != null) Modifier.combinedClickable(onClick = click, onLongClick = onMore) else Modifier.clickable(onClick = click))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1756,7 +1756,7 @@ private fun BasketPoster(i: Queue.Item, badge: String, click: () -> Unit, hold: 
     val loud = badge == "plays" || badge == "checking…" || badge.endsWith("left")
     val prog = if (badge.endsWith("left")) Library.info(i.titleId)?.let { x -> if (x.duration > 0 && x.offset > 1) (x.offset.toFloat() / x.duration).coerceIn(0f, 1f) else null } else null
     Box(modifier.size(w, w * 1.5f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised)
-        .then(if (tv) Modifier.onMenuKey(hold).onPlayKey { MyQueue.toggleBasket(i.titleId.ifEmpty { i.id }, i.type, i.name, i.year); Say.it("${i.name}: Checkout") } else Modifier)
+        .then(if (tv) Modifier.onMenuKey(hold, click).onPlayKey { MyQueue.toggleBasket(i.titleId.ifEmpty { i.id }, i.type, i.name, i.year); Say.it("${i.name}: Checkout") } else Modifier)
         .combinedClickable(onClick = click, onLongClick = hold)) {
         PosterImage(i.titleId, i.type, Library.poster(i.titleId), Modifier.fillMaxSize())
         if (badge.isNotEmpty()) Text(badge, fontFamily = Mono, fontSize = T.small, color = if (loud) Ink.onAmber else Ink.onScrim, maxLines = 1,

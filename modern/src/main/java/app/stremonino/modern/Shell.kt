@@ -72,6 +72,8 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
     // The Ready pop-up's Open (and anything else outside asking for a tab).
     val asked = TabNav.request
     LaunchedEffect(asked) { if (asked != null) { open = null; Pages.stack.clear(); tab = asked; TabNav.request = null } }
+    val askedTitle = TabNav.title
+    LaunchedEffect(askedTitle) { if (askedTitle != null) { if (open?.id != askedTitle.id) open = askedTitle; TabNav.title = null } }
     // Newly Ready titles, said once (a pop-up: a TV has no notifications), as the library changes.
     ReadyWatch()
     BackHandler(enabled = open != null) { open = null }

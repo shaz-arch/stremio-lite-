@@ -112,7 +112,7 @@ private fun ProfileTile(name: String, tags: String, here: Boolean, tv: Boolean, 
             modifier.size(d).focusLook(ring, shape, rest = if (here) Ink.amber else Ink.line, restWidth = if (here) 2.dp else 1.dp, grow = true)
                 .clip(shape)
                 .background(if (here) Ink.amberTint else if (ring.on) Ink.raised else Ink.ground)
-                .onMenuKey(onMenu)
+                .onMenuKey(onMenu, click)
                 .combinedClickable(onClick = click, onLongClick = onMenu),
             contentAlignment = Alignment.Center,
         ) {

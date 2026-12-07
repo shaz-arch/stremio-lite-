@@ -1,5 +1,20 @@
 package app.stremonino.modern
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.UnfoldMore
+import androidx.compose.material.icons.outlined.DragHandle
+import androidx.compose.foundation.layout.Box
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -118,16 +133,66 @@ private fun ArrangeColumn(tv: Boolean, title: String, sub: String = "", body: an
     }
 }
 
-/** A line you can move: its name, ↑ ↓, and what it opens. */
+/**
+ * A line you can move. TV: OK picks it up (it turns amber), ▲ ▼ move it, OK or Back puts it down; › opens
+ * it. Phone: drag the handle on the left up or down; tap the line to open it.
+ */
 @Composable
 private fun MoveLine(label: String, detail: String, tv: Boolean, up: () -> Unit, down: () -> Unit, open: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(12.dp)
+    var moving by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val upNow by androidx.compose.runtime.rememberUpdatedState(up)
+    val downNow by androidx.compose.runtime.rememberUpdatedState(down)
+    val seen = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun keepInView() = scope.launch { androidx.compose.runtime.withFrameNanos { }; seen.bringIntoView() }
+    if (tv) androidx.activity.compose.BackHandler(enabled = moving) { moving = false }
+    val step = with(androidx.compose.ui.platform.LocalDensity.current) { 60.dp.toPx() }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(label, fontFamily = Body, fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (detail.isNotEmpty()) Text(detail, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1)
+        Row(
+            Modifier.weight(1f).heightIn(min = if (tv) 56.dp else 52.dp)
+                .then(Modifier.bringIntoViewRequester(seen))
+                .focusLook(ring, shape, rest = if (moving) Ink.amber else Ink.line, restWidth = if (moving) 2.dp else 1.dp).clip(shape)
+                .background(if (moving) Ink.amberTint else if (ring.on) Ink.raised else androidx.compose.ui.graphics.Color.Transparent)
+                .then(if (tv) Modifier
+                    .onFocusChanged { if (!it.isFocused) moving = false }
+                    .onPreviewKeyEvent { e ->
+                        if (!moving) return@onPreviewKeyEvent false
+                        val down = e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown
+                        when (e.key) {
+                            androidx.compose.ui.input.key.Key.DirectionUp -> { if (down) { upNow(); keepInView() }; true }
+                            androidx.compose.ui.input.key.Key.DirectionDown -> { if (down) { downNow(); keepInView() }; true }
+                            androidx.compose.ui.input.key.Key.DirectionLeft, androidx.compose.ui.input.key.Key.DirectionRight -> true
+                            else -> false
+                        }
+                    } else Modifier)
+                .clickable { if (tv) moving = !moving else open() }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // The handle: dragged on a phone; on a TV it shows the line is picked up.
+            Box(if (tv) Modifier else Modifier.pointerInput(Unit) {
+                var acc = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { moving = true; acc = 0f },
+                    onDragEnd = { moving = false }, onDragCancel = { moving = false },
+                ) { change, dy ->
+                    change.consume()
+                    acc += dy
+                    if (acc > step) { downNow(); acc -= step } else if (acc < -step) { upNow(); acc += step }
+                }
+            }.padding(vertical = 10.dp, horizontal = 2.dp)) {
+                Glyph(if (moving && tv) androidx.compose.material.icons.Icons.Outlined.UnfoldMore else androidx.compose.material.icons.Icons.Outlined.DragHandle,
+                    if (moving) Ink.amber else Ink.dim, IconSize.inline)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(label, fontFamily = Body, fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = if (moving && tv) "▲ ▼ to move  ·  OK to put down" else detail
+                if (sub.isNotEmpty()) Text(sub, fontFamily = if (moving && tv) Mono else Body, fontSize = T.meta, color = if (moving) Ink.amber else Ink.dim, maxLines = 1)
+            }
         }
-        Button("↑", click = up)
-        Button("↓", click = down)
         Button("›", click = open)
     }
 }

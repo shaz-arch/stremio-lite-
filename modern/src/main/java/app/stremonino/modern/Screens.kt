@@ -2,6 +2,7 @@
 
 package app.stremonino.modern
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.horizontalScroll
@@ -427,10 +428,17 @@ private fun AllTile(title: String, click: () -> Unit) {
 
 /** A poster tile; the highlighted one gets the focus look (and grows a little on a TV). */
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun Poster(
     m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mark: String = "",
     showName: Boolean = true, modifier: Modifier = Modifier, onFocus: (() -> Unit)? = null, click: () -> Unit,
 ) {
+    // Hold OK (or Menu) on a TV, a long press on a phone: Open, and in or out of Checkout.
+    var menu by remember { mutableStateOf(false) }
+    if (menu) ActionPanel(m.name, actions = listOf(
+        Action("Open", main = true) { click() },
+        Action(if (MyQueue.inBasket(m.id)) "Take off Checkout" else "Into Checkout") { BrowseFocus.checkout(m) },
+    )) { menu = false }
     val w = if (tv) 150.dp else 110.dp
     val shape = RoundedCornerShape(if (tv) 10.dp else 8.dp)
     val ring = rememberFocus()
@@ -438,7 +446,8 @@ fun Poster(
     Column(Modifier.width(w), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             modifier.size(w, w * 1.5f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised)
-                .clickable(onClick = click),
+                .then(if (tv) Modifier.onMenuKey({ menu = true }, click) else Modifier)
+                .combinedClickable(onClick = click, onLongClick = { menu = true }),
             contentAlignment = Alignment.BottomStart,
         ) {
             // The name shows until (or instead of) the picture.

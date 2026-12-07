@@ -422,11 +422,11 @@ fun genreLine(m: Meta): String {
 
 /** A title as a line: small poster, name (with its queue mark), and the detail line. */
 @Composable
-fun MetaLine(m: Meta, mark: String, tv: Boolean, extra: String = "", click: () -> Unit) {
+fun MetaLine(m: Meta, mark: String, tv: Boolean, extra: String = "", modifier: Modifier = Modifier, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Row(
-        Modifier.fillMaxWidth().focusLook(ring, shape, rest = Ink.line).clip(shape).background(if (ring.on) Ink.raised else Color.Transparent)
+        modifier.fillMaxWidth().focusLook(ring, shape, rest = Ink.line).clip(shape).background(if (ring.on) Ink.raised else Color.Transparent)
             .clickable(onClick = click).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -470,6 +470,19 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
     @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
     val sort = p.sort
     val sorted = app.stremiolite.MetaSort.apply(shown, sort) { it }
+    // The lines rise in as the titles arrive (going in only); on a TV the remote lands on the first.
+    val born = remember(p) { longArrayOf(0L) }
+    if (born[0] == 0L && sorted.isNotEmpty()) born[0] = android.os.SystemClock.uptimeMillis()
+    val first = remember(p) { androidx.compose.ui.focus.FocusRequester() }
+    val firstLit = remember(p) { booleanArrayOf(false) }
+    if (tv) LaunchedEffect(p, sorted.isNotEmpty()) {
+        if (!PageMotion.forward || sorted.isEmpty() || list.firstVisibleItemIndex > 1) return@LaunchedEffect
+        repeat(20) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (firstLit[0]) return@LaunchedEffect
+            runCatching { first.requestFocus() }
+        }
+    }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = list,
@@ -488,7 +501,10 @@ private fun CatalogueList(p: Page.Catalogue, state: CatalogueState, shown: List<
                 if (tv) ColumnHeads()
             }
         }
-        items(sorted, key = { it.id }) { m -> MetaLine(m, marks[m.id] ?: "", tv) { onOpen(m) } }
+        itemsIndexed(sorted, key = { _, m -> m.id }) { i, m ->
+            MetaLine(m, marks[m.id] ?: "", tv, modifier = Modifier.wave(i, born[0])
+                .then(if (i == 0) Modifier.focusRequester(first).onFocusChanged { if (it.isFocused) firstLit[0] = true } else Modifier)) { onOpen(m) }
+        }
         item {
             val note = when {
                 state.error != null -> "Couldn't load more: ${state.error}"

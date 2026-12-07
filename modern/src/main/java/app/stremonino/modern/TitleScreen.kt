@@ -957,7 +957,7 @@ private fun EpisodeCard(
                 .focusLook(ring, shape, rest = if (isTarget) Ink.amber else Color.Transparent, restWidth = 2.dp, grow = true)
                 .clip(shape).background(Ink.raised)
                 .onFocusChanged { if (it.isFocused) onLit() }
-                .onMenuKey(menu)
+                .onMenuKey(menu) { if (aired) click() }
                 .clickable { if (aired) click() },
         ) {
             if (v.thumbnail.isNotBlank()) AsyncImage(model = v.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,

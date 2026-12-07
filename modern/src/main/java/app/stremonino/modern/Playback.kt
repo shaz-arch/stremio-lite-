@@ -572,6 +572,8 @@ object Playback {
                 PlaySettings.autoplay -> { status = "Watched ✓"; Autoplay.begin(nw); return }
             }
         }
+        // Watched to the end (and nothing counting down): After watching, with the next episode if there is one.
+        if (ended && !o.slept) AfterWatch.show(w, if (w.type == "series") Autoplay.nextOf(w) else null)
         status = when {
             o.slept -> "Sleep timer: stopped at " + PlayOutcome.clock(o.position ?: 0)
             ended -> "Watched ✓"
