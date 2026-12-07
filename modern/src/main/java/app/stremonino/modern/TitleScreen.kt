@@ -35,6 +35,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.graphics.graphicsLayer
@@ -242,7 +244,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 onStreams = { targetWatch?.let { Playback.look(it); panel = true } },
                 onCheck = { targetWatch?.let { Playback.look(it, fresh = true) } },
                 close = close, onPart = openTitle, onStoryCut = { storyCut = it },
-                onPlayFocus = { if (tv) scope.launch { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; page.animateScrollTo(0) } })
+                onPlayFocus = {})
         }
         // The full story shows in the details only on a TV, and only when the top had to cut it.
         // On a TV the story is whole at the top (up to six lines); the details below don't repeat it.
@@ -256,85 +258,24 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         }
 
         if (tv) {
-            // Two pages, as Stremio's own TV app: the top (and a show's episodes), then Down past the end
-            // slides up a second page with the streams and the details. Up at its top, or Back, slides it away.
-            var deep by remember(m.id) { mutableStateOf(false) }
-            var wasDeep by remember(m.id) { mutableStateOf(false) }
-            val deepPlay = remember { FocusRequester() }
-            BackHandler(enabled = deep) { deep = false }
-            LaunchedEffect(deep) {
-                if (deep) wasDeep = true
-                if (deep || wasDeep) {
-                    repeat(3) { androidx.compose.runtime.withFrameNanos { } }
-                    runCatching { if (deep) deepPlay.requestFocus() else play.requestFocus() }
-                }
-            }
-            val playKey = Modifier.onPlayKey { targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) } }
-            androidx.compose.animation.AnimatedContent(
-                deep, Modifier.fillMaxSize(), label = "titlePages",
-                transitionSpec = {
-                    (androidx.compose.animation.slideInVertically(Motion.glide(420)) { if (targetState) it else -it } + androidx.compose.animation.fadeIn(Motion.fade(260))) togetherWith
-                        (androidx.compose.animation.slideOutVertically(Motion.glide(420)) { if (targetState) -it else it } + androidx.compose.animation.fadeOut(Motion.fade(200)))
-                },
-            ) { onDeep ->
-                if (!onDeep) Column(
-                    Modifier.fillMaxSize().then(playKey).verticalScroll(page)
-                        .padding(start = Space.side(true), end = Space.side(true), top = 36.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+            // One screen, nothing to scroll (a TV): the title, its facts and story, Play best and the round
+            // buttons; a show's seasons and episodes run sideways along the bottom. Down into the episodes,
+            // the top shrinks to the show and the lit episode, so the row comes up into view; Up goes back.
+            Box(Modifier.fillMaxSize().clipToBounds()
+                .onPlayKey { targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) } }
+                .padding(start = Space.side(true), end = Space.side(true), top = 30.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Column(Modifier.widthIn(max = 760.dp).animateContentSize(Motion.glide(320)), verticalArrangement = Arrangement.spacedBy(10.dp)) { head() }
-                    HintLine(when {
-                        inEpisodes -> "OK Pick it  ·  Menu: play it  ·  Up: back to Play best"
-                        episodes.isNotEmpty() && !collection -> "▶‖ Play best  ·  OK on an episode: pick it  ·  Down: streams & details"
-                        else -> "▶‖ Play best  ·  OK Choose  ·  Down: streams & details  ·  Back Leave"
-                    })
                     if (f != null && episodes.isNotEmpty() && !collection) {
+                        HintLine(if (inEpisodes) "OK Pick it  ·  Menu: play it  ·  Up: back to Play best" else "▶‖ Play best  ·  Down: episodes  ·  Back Leave")
                         @Suppress("UNUSED_VARIABLE") val sc = seasonScores
                         EpisodeStrip(episodes, shown, target?.video, today, watched, item,
                             pickSeason = { season = it }, onLit = { lit = it }, onInside = { if (it) inEpisodes = true },
                             onUp = toPlay, click = pickEpisode, menu = { episodeMenu = it })
-                    }
-                    if (f != null) PageArrow(if (collection) "Details" else "Streams & details") { deep = true }
-                } else if (f != null) Box(Modifier.fillMaxSize().background(Ink.ground.copy(alpha = 0.72f))) {
-                    Column(
-                        Modifier.fillMaxSize().then(playKey).verticalScroll(rememberScrollState())
-                            .padding(start = Space.side(true), end = Space.side(true), top = 28.dp, bottom = 40.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
-                    ) {
-                        // The way back up, and Play best, at the top of this page too.
-                        Row(
-                            Modifier.onPreviewKeyEvent { e ->
-                                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionUp) { deep = false; true } else false
-                            },
-                            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Button(if (target == null) "Loading…" else playLabel(f, target, item), Modifier.focusRequester(deepPlay),
-                                primary = !Playback.noneOpens(targetWatch?.videoId), icon = Icons.Outlined.PlayArrow) {
-                                targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) }
-                            }
-                            Button("Back to the top", icon = Icons.Outlined.KeyboardArrowUp, kind = Kind.Quiet) { deep = false }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                            // Left: the title at a glance, its whole story and who's in it.
-                            Column(Modifier.width(300.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                val pic = f.background.ifEmpty { m.background }
-                                if (pic.isNotEmpty()) AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)))
-                                Text(f.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                val facts = listOf(f.year, f.runtime.takeIf { it.isNotBlank() }?.let { hoursMinutes(it) }.orEmpty(), f.genres.take(3).joinToString(", "))
-                                    .filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
-                                if (facts.isNotEmpty()) Text(facts, fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
-                                if (f.description.isNotBlank()) Text(f.description, fontFamily = Body, fontSize = T.label, lineHeight = 21.sp, color = Ink.text)
-                                if (f.cast.isNotEmpty()) Text("With " + f.cast.take(6).joinToString(", "), fontFamily = Body, fontSize = T.small, color = Ink.dim)
-                            }
-                            // Right: the streams, then the details.
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (targetWatch != null && !collection) StreamStrip(targetWatch, target?.resumeAt ?: 0)
-                                DetailsSection(f, item, tv, openTitle, part = "info")
-                            }
-                        }
-                        DetailsSection(f, item, tv, openTitle, part = "more")
-                    }
+                    } else HintLine("▶‖ Play best  ·  OK Choose  ·  Menu: more  ·  Back Leave")
                 }
             }
         } else {
@@ -432,7 +373,7 @@ private fun Heads(
     if (target == null) Box(Modifier.graphicsLayer { alpha = 0f }) { Badge("FILM") }
     else Badge(if (picked) "PICKED" + (target.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, target))
     Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.display,
-        lineHeight = if (tv) 50.sp else 36.sp, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        lineHeight = if (tv) 50.sp else 36.sp, color = Ink.text, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
     if (error.isNotEmpty()) Text(error, fontFamily = Body, fontSize = T.body, color = Ink.amber)
 
     // A film collection: each part is a film of its own, in release order, with its watched mark (as Classic).
@@ -470,7 +411,7 @@ private fun Heads(
         var whole by remember(m.id) { mutableStateOf(false) }
         var cut by remember(m.id) { mutableStateOf(false) }
         val fade = !tv && cut && !whole
-        val lines = if (tv) 5 else 4
+        val lines = if (tv) (if (f != null && f.type != "movie") 3 else 5) else 4
         if (story.isNotBlank() || f == null) Text(story.ifBlank { " " }, fontFamily = Body, fontSize = T.body, lineHeight = if (tv) 24.sp else 22.sp,
             color = Ink.text, maxLines = if (whole) Int.MAX_VALUE else lines, minLines = if (f == null) lines else 1,
             overflow = if (fade) TextOverflow.Clip else TextOverflow.Ellipsis,
@@ -762,7 +703,7 @@ private fun EpisodeCard(
     val loud = isTarget || fresh
     val cfg = Ratings.Config(Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null }), Shared.flag("ratingsVotes"), Shared.flag("ratingsPercent"))
     val score = Ratings.episodeShort(v.id, cfg)
-    Column(Modifier.width(272.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.width(240.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .focusLook(ring, shape, rest = if (isTarget) Ink.amber else Color.Transparent, restWidth = 2.dp, grow = true)
@@ -786,7 +727,6 @@ private fun EpisodeCard(
             fontSize = T.body, color = if (aired) Ink.text else Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val line = listOf(if (v.released.length >= 10) MetaParse.niceDate(v.released) else "", score).filter { it.isNotEmpty() }.joinToString("   ")
         if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
-        if (v.overview.isNotBlank()) Text(v.overview, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

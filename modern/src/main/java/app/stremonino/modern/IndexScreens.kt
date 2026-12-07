@@ -1,5 +1,9 @@
 package app.stremonino.modern
 
+import androidx.compose.ui.focus.focusRequester
+
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -132,11 +136,11 @@ fun IndexScreen(tv: Boolean) {
 
 /** A folder or a row as a TV tile: its icon, its name, and how many rows (or where it's from). */
 @Composable
-private fun IndexTile(name: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, click: () -> Unit) {
+private fun IndexTile(name: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(14.dp)
     Column(
-        Modifier.fillMaxWidth().heightIn(min = 112.dp).focusLook(ring, shape, rest = Ink.line, grow = true).clip(shape)
+        modifier.fillMaxWidth().heightIn(min = 112.dp).focusLook(ring, shape, rest = Ink.line, grow = true).clip(shape)
             .background(if (ring.on) Ink.raised else Ink.groundAt(0.6f)).clickable(onClick = click).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -182,6 +186,14 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
     val line = listOfNotNull(if (folders.isNotEmpty()) "${folders.size} folders" else null, "${rows.size} rows").joinToString(" · ")
     val toolbar: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = { ToolChip("Sort: " + if (az) "A–Z" else "your order") { FolderSort.byName[n.path] = !az } }
     if (tv) {
+        // Opening a folder: the remote lands on its first tile (not back on the menu).
+        val first = remember(n.path) { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(n.path) {
+            repeat(10) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (runCatching { first.requestFocus(); true }.getOrDefault(false)) return@LaunchedEffect
+            }
+        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             state = p.grid,
@@ -193,9 +205,13 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                 ScreenTop(title, tv, back = { Pages.back() }, line = line, toolbar = toolbar)
             }
-            items(folders, key = { "f:" + it.path }) { f -> IndexTile(f.name, "${f.count} rows", Icons.Outlined.Folder) { Pages.open(Page.Folder(f)) } }
-            items(rows, key = { "r:" + it.key }) { row ->
-                IndexTile(row.title, row.tag, Icons.AutoMirrored.Outlined.ViewList) { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) }
+            itemsIndexed(folders, key = { _, f -> "f:" + f.path }) { i, f ->
+                IndexTile(f.name, "${f.count} rows", Icons.Outlined.Folder, if (i == 0) Modifier.focusRequester(first) else Modifier) { Pages.open(Page.Folder(f)) }
+            }
+            itemsIndexed(rows, key = { _, row -> "r:" + row.key }) { i, row ->
+                IndexTile(row.title, row.tag, Icons.AutoMirrored.Outlined.ViewList, if (i == 0 && folders.isEmpty()) Modifier.focusRequester(first) else Modifier) {
+                    Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true))
+                }
             }
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { HintLine("OK Open  ·  Back Up a folder") }
         }
