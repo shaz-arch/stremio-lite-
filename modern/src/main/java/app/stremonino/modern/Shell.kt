@@ -80,6 +80,20 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         val known = HomeModel.addons
         if (!SetupNudge.shown && SetupNudge.wanted(known)) { SetupNudge.shown = true; Pages.open(SetupPage.Start) }
     }
+    // Back from a page (a TV): the remote goes back to what opened it, as soon as that's on screen again,
+    // rather than falling onto the menu while the page leaves.
+    val backs = FocusSpots.returns
+    val railEdge = with(androidx.compose.ui.platform.LocalDensity.current) { 100.dp.toPx() }
+    LaunchedEffect(backs) {
+        val to = FocusSpots.returnTo ?: return@LaunchedEffect
+        if (!tv || backs == 0) return@LaunchedEffect
+        repeat(45) { n ->
+            androidx.compose.runtime.withFrameNanos { }
+            // The exact spot first; once the old page has gone, whatever is nearest it.
+            val r = FocusSpots.nearest(to, railEdge, near = if (n < 30) 24f else null)
+            if (r != null && runCatching { r.requestFocus() }.isSuccess && n >= 6) return@LaunchedEffect
+        }
+    }
     val askedTitle = TabNav.title
     LaunchedEffect(askedTitle) { if (askedTitle != null) { if (open?.id != askedTitle.id) open = askedTitle; TabNav.title = null } }
     // Newly Ready titles, said once (a pop-up: a TV has no notifications), as the library changes.

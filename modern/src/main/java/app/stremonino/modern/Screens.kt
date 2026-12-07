@@ -414,7 +414,7 @@ private fun AllTile(title: String, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Box(
-        Modifier.size(150.dp, 225.dp).focusLook(ring, shape, rest = Ink.line, grow = true).clip(shape)
+        Modifier.size(130.dp, 195.dp).focusLook(ring, shape, rest = Ink.line, grow = true).clip(shape)
             .background(if (ring.on) Ink.raised else Color.Transparent).clickable(onClick = click).padding(14.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -439,7 +439,7 @@ fun Poster(
         Action("Open", main = true) { click() },
         Action(if (MyQueue.inBasket(m.id)) "Take off Checkout" else "Into Checkout") { BrowseFocus.checkout(m) },
     )) { menu = false }
-    val w = if (tv) 150.dp else 110.dp
+    val w = if (tv) 130.dp else 110.dp
     val shape = RoundedCornerShape(if (tv) 10.dp else 8.dp)
     val ring = rememberFocus()
     if (onFocus != null) LaunchedEffect(ring.on) { if (ring.on) onFocus() }

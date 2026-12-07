@@ -93,11 +93,11 @@ private fun SettingLine(label: String, tv: Boolean, click: () -> Unit, hot: Bool
     val ring = rememberFocus()
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
     // At rest each tile is a soft card (on a TV's panel, a shade darker than the panel); lit, it lifts.
-    val rest = if (hot) Ink.amberTint else if (tv) Ink.groundAt(0.45f) else Ink.raised
+    val rest = if (hot) Ink.amberTint else Ink.tile
     androidx.compose.foundation.layout.Row(
         Modifier.fillMaxWidth().heightIn(min = if (tv) 56.dp else 54.dp)
             .focusLook(ring, shape, rest = if (hot) Ink.amber else androidx.compose.ui.graphics.Color.Transparent).clip(shape)
-            .background(if (ring.on && !hot) Ink.line else rest)
+            .background(if (ring.on && !hot) Ink.tileLit else rest)
             .clickable(onClick = click).padding(start = 16.dp, end = 12.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -115,7 +115,7 @@ private fun ProfileCard(tv: Boolean) {
     val name = me?.name?.ifBlank { null } ?: "You"
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
     androidx.compose.foundation.layout.Row(
-        Modifier.fillMaxWidth().clip(shape).background(if (tv) Ink.groundAt(0.45f) else Ink.raised).padding(14.dp),
+        Modifier.fillMaxWidth().clip(shape).background(Ink.tile).padding(14.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {

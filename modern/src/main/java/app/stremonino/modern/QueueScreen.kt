@@ -1736,7 +1736,7 @@ private fun ShelfRow(
                 if (tv) item(key = "seeall") {
                     val ring = rememberFocus()
                     val sh = RoundedCornerShape(10.dp)
-                    Box(Modifier.size(120.dp, 180.dp).focusLook(ring, sh, rest = Ink.line, grow = true).clip(sh)
+                    Box(Modifier.size(130.dp, 195.dp).focusLook(ring, sh, rest = Ink.line, grow = true).clip(sh)
                         .background(if (ring.on) Ink.raised else Ink.groundAt(0.6f)).clickable(onClick = open), contentAlignment = Alignment.Center) {
                         Text("See all ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.amber)
                     }
@@ -1750,7 +1750,7 @@ private fun ShelfRow(
 @Composable
 private fun BasketPoster(i: Queue.Item, badge: String, click: () -> Unit, hold: () -> Unit, modifier: Modifier = Modifier) {
     val tv = LocalTv.current
-    val w = if (tv) 120.dp else 110.dp
+    val w = if (tv) 130.dp else 110.dp
     val shape = RoundedCornerShape(10.dp)
     val ring = rememberFocus()
     val loud = badge == "plays" || badge == "checking…" || badge.endsWith("left")

@@ -1,5 +1,6 @@
 package app.stremonino.modern
 
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.ui.focus.focusRequester
 
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -59,6 +60,8 @@ import app.stremiolite.MetaParse
 
 /** A page opened on top of the tabs: an Index folder, or a whole catalogue. Back closes it. */
 abstract class Page {
+    /** Where the remote was when this page was opened (a TV): Back returns it there. */
+    var openedAt: androidx.compose.ui.geometry.Offset? = null
     /** The tile it was opened from (its centre on screen): it grows out of it and shrinks back into it. */
     var grewFrom: androidx.compose.ui.geometry.Offset? = null
     /** Where this page was scrolled to: kept with the page, so Back from a title lands where you were. */
@@ -81,8 +84,14 @@ abstract class Page {
 /** The pages open, most recent last (a title opened from one goes on top of all of them). */
 object Pages {
     val stack = mutableStateListOf<Page>()
-    fun open(p: Page) { PageMotion.forward = true; stack += p }
-    fun back() { if (stack.isNotEmpty()) { PageMotion.forward = false; stack.removeAt(stack.lastIndex) } }
+    fun open(p: Page) { PageMotion.forward = true; if (p.openedAt == null) p.openedAt = FocusSpots.last; stack += p }
+    fun back() {
+        if (stack.isEmpty()) return
+        PageMotion.forward = false
+        val gone = stack.removeAt(stack.lastIndex)
+        FocusSpots.returnTo = gone.openedAt; gone.openedAt = null
+        FocusSpots.returns++
+    }
 }
 
 /**
@@ -216,8 +225,8 @@ private fun FolderLine(n: Layout.Node, tv: Boolean, modifier: Modifier = Modifie
     val ring = rememberFocus()
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier.fillMaxWidth().heightIn(min = if (tv) 60.dp else 54.dp).focusLook(ring, shape, rest = Ink.line).clip(shape)
-            .background(if (ring.on) Ink.raised else Color.Transparent)
+        modifier.fillMaxWidth().heightIn(min = if (tv) 60.dp else 56.dp).focusLook(ring, shape).clip(shape)
+            .background(if (ring.on) Ink.tileLit else Ink.tile)
             .clickable(onClick = click)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -308,19 +317,22 @@ fun ListLine(label: String, detail: String, tv: Boolean, click: () -> Unit) = Li
 @Composable
 fun ListLine(label: String, detail: String, tv: Boolean, modifier: Modifier, click: () -> Unit) {
     val ring = rememberFocus()
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(12.dp)
+    val opens = detail.trimEnd().endsWith("›")
+    val shown = detail.trimEnd().removeSuffix("›").trimEnd()
     Row(
-        modifier.fillMaxWidth().heightIn(min = if (tv) 50.dp else 46.dp).focusLook(ring, shape).clip(shape)
-            .background(if (ring.on) Ink.raised else Color.Transparent)
+        modifier.fillMaxWidth().heightIn(min = if (tv) 56.dp else 54.dp).focusLook(ring, shape).clip(shape)
+            .background(if (ring.on) Ink.tileLit else Ink.tile)
             .clickable(onClick = click)
-            .padding(horizontal = 16.dp),
+            .padding(start = 16.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(label, fontFamily = Body, fontSize = T.body, color = Ink.text,
+        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = Ink.text,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (detail.isNotEmpty()) Text(detail, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 2,
+        if (shown.isNotEmpty()) Text(shown, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 2,
             textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.widthIn(max = 360.dp))
+        if (opens) Glyph(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, Ink.dim, IconSize.inline)
     }
 }
 
@@ -534,7 +546,7 @@ fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
     val shown = Kids.visible(if (hideWatched) state.items.filter { marks[it.id] != app.stremiolite.Marks.WATCHED } else state.items)
     if (p.asList) { CatalogueList(p, state, shown, marks, hideWatched, tv, onOpen); return }
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(if (tv) 150.dp else 110.dp),
+        columns = GridCells.Adaptive(if (tv) 130.dp else 110.dp),
         state = grid,
         modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),

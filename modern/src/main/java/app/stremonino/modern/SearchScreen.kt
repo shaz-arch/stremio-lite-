@@ -282,7 +282,7 @@ private fun SeeAllTile(title: String, click: () -> Unit) {
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
     val tv = LocalTv.current
     androidx.compose.foundation.layout.Box(
-        Modifier.size(if (tv) 150.dp else 110.dp, if (tv) 225.dp else 165.dp).focusLook(ring, shape, rest = Ink.line, grow = true).clip(shape)
+        Modifier.size(if (tv) 130.dp else 110.dp, if (tv) 195.dp else 165.dp).focusLook(ring, shape, rest = Ink.line, grow = true).clip(shape)
             .background(if (ring.on) Ink.raised else androidx.compose.ui.graphics.Color.Transparent).clickable(onClick = click).padding(12.dp),
         contentAlignment = Alignment.Center,
     ) {

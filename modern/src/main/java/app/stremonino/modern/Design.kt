@@ -264,12 +264,39 @@ fun Modifier.focusLook(
     // In a gliding list the host draws the ring, moving it here.
     val glide = if (tv) LocalGlide.current else null
     var at by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    // Every focusable thing on a TV says where it is, so Back can put the remote back on what opened a page.
+    val back = if (tv) remember { androidx.compose.ui.focus.FocusRequester() } else null
+    if (back != null) androidx.compose.runtime.DisposableEffect(back) { onDispose { FocusSpots.live.remove(back) } }
     this
+        .then(if (back != null) Modifier.focusRequester(back).onGloballyPositioned { c -> if (c.isAttached) FocusSpots.live[back] = c.boundsInWindow().center } else Modifier)
         .then(if (grow && tv) Modifier.graphicsLayer { scaleX = scale; scaleY = scale } else Modifier)
         .then(if (glide != null) Modifier.onGloballyPositioned { c -> if (f.on) glide.moveTo(f, c, shape) } else Modifier)
         .border(if (lit && glide == null) 3.dp else if (rest == Color.Transparent) 0.dp else restWidth, if (lit && glide == null) Ink.text else rest, shape)
         .then(if (tv) Modifier.onGloballyPositioned { c -> at = c; if (f.on && c.isAttached) { Fly.lit = c.boundsInWindow(); Fly.touch = null } } else Modifier)
-        .onFocusChanged { f.on = it.isFocused; if (it.isFocused && glide != null) at?.let { c -> glide.moveTo(f, c, shape) } }
+        .onFocusChanged {
+            f.on = it.isFocused
+            if (it.isFocused && glide != null) at?.let { c -> glide.moveTo(f, c, shape) }
+            if (it.isFocused && back != null) FocusSpots.last = FocusSpots.live[back]
+        }
+}
+
+/**
+ * Where focusable things are on a TV screen (their centres), and where the remote last was. A page
+ * opened keeps the spot it was opened from; Back puts the remote on whatever is there again (the same
+ * tile or line, rebuilt), not on the menu.
+ */
+object FocusSpots {
+    val live = java.util.concurrent.ConcurrentHashMap<androidx.compose.ui.focus.FocusRequester, androidx.compose.ui.geometry.Offset>()
+    var last: androidx.compose.ui.geometry.Offset? = null
+    /** Asked for by Back: the spot to return to, and a count that changes each time. */
+    var returnTo: androidx.compose.ui.geometry.Offset? = null
+    var returns by androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** The thing nearest [p] (off the menu, which sits at the left edge), within [near] if given. */
+    fun nearest(p: androidx.compose.ui.geometry.Offset, leftEdge: Float, near: Float? = null): androidx.compose.ui.focus.FocusRequester? =
+        live.entries.filter { it.value.x > leftEdge }
+            .minByOrNull { (it.value - p).getDistance() }
+            ?.takeIf { near == null || (it.value - p).getDistance() <= near }?.key
 }
 
 // ── F4: buttons ───────────────────────────────────────────────────────

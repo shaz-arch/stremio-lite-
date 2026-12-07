@@ -138,8 +138,11 @@ private fun Form(tv: Boolean, title: String, sub: String = "", body: LazyListSco
     }
 }
 
-private fun LazyListScope.section(text: String) = item { Text(text, fontFamily = Display, fontSize = T.body, color = Ink.dim, modifier = Modifier.fillMaxWidth()) }
-private fun LazyListScope.note(text: String) = item { Text(text, fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+private fun LazyListScope.section(text: String) = item {
+    Text(text.uppercase(), fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp,
+        modifier = Modifier.fillMaxWidth().padding(start = 6.dp, top = 18.dp, bottom = 2.dp))
+}
+private fun LazyListScope.note(text: String) = item { Text(text, fontFamily = Body, fontSize = T.meta, color = Ink.dim, modifier = Modifier.padding(horizontal = 6.dp)) }
 private fun LazyListScope.line(label: String, detail: String, tv: Boolean, click: () -> Unit) = item { ListLine(label, detail, tv, click) }
 
 /** Asks for text: a key (hidden while typed), a password, or a link. */
