@@ -37,6 +37,10 @@ object Ink {
     val amberTint get() = if (light) Color(0xFFF6E6C4) else Color(0xFF2A1F0C)
     /** The page colour, see-through by [alpha]: for fading a backdrop picture into the page. */
     fun groundAt(alpha: Float) = ground.copy(alpha = alpha)
+    /** A settings or list tile at rest: a faint lift that reads on the page and on a panel alike. */
+    val tile get() = text.copy(alpha = if (light) 0.05f else 0.06f)
+    /** The same tile with the remote on it. */
+    val tileLit get() = text.copy(alpha = if (light) 0.10f else 0.13f)
     /** Marks laid over a picture (a poster's badge) stay dark with light text in both looks. */
     val scrim = Color(0xE60E0B07)
     val onScrim = Color(0xFFF4EBDD)
