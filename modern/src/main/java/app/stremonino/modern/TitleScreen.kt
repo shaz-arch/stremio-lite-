@@ -35,6 +35,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.withStyle
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.focus.focusProperties
@@ -459,12 +461,19 @@ private fun Heads(
                     (f?.genres ?: m.genres).take(if (tv) 3 else 2).joinToString(", "),
                 ).filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
                 Text(facts.ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // Always its own line: the rating and the age rating.
+                // Always its own line: Film or Show (in amber), the rating, the age rating, and for a show whether it's ended or returning.
+                val kind = when ((f?.type ?: m.type)) { "movie" -> "Film"; "series" -> "Show"; else -> "" }
                 val rated = listOf(
                     (f?.rating ?: m.rating).takeIf { it.isNotBlank() }?.let { "★\u00A0$it" }.orEmpty(),
                     f?.certification.orEmpty(),
-                ).filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
-                Text(rated.ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1)
+                    if ((f?.type ?: m.type) == "series") f?.statusText.orEmpty() else "",
+                ).filter { it.isNotBlank() }
+                val amber = Ink.amber
+                Text(androidx.compose.ui.text.buildAnnotatedString {
+                    if (kind.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = amber, fontWeight = FontWeight.Bold)) { append(kind) }
+                    rated.forEach { r -> if (length > 0) append("\u00A0 ·  "); append(r) }
+                    if (length == 0) append(" ")
+                }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Who made it and who's in it (kept in place while the details load).
                 val people = listOfNotNull(
                     f?.director?.take(2)?.takeIf { it.isNotEmpty() }?.let { "Dir. " + it.joinToString(", ") },
@@ -797,19 +806,43 @@ private fun EpisodeStrip(
         Modifier.padding(top = 8.dp).onFocusChanged { onInside(it.hasFocus); if (!it.hasFocus) onLit(null) },
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (seasons.size > 1) LazyRow(up, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(seasons) { s ->
-                ToolChip("Season $s", on = s == shown, modifier = if (entry != null) Modifier.focusProperties { down = entry } else Modifier) { pickSeason(s) }
+        // The remote's moves are wired here, not left to the nearest-thing search (which lost its way on the
+        // stick): along the chips with Left and Right, Down to the season's episodes, Up back to Play best;
+        // from an episode, Up to its season's chip.
+        val chipReqs = remember(seasons) { seasons.map { FocusRequester() } }
+        var chipAt by remember(seasons) { mutableStateOf(seasons.indexOf(shown).coerceAtLeast(0)) }
+        fun chip(i: Int) = runCatching { chipReqs[i.coerceIn(0, chipReqs.lastIndex)].requestFocus() }.isSuccess
+        if (seasons.size > 1) Row(
+            Modifier.horizontalScroll(rememberScrollState()).onPreviewKeyEvent { e ->
+                if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.key) {
+                    androidx.compose.ui.input.key.Key.DirectionUp -> { onUp(); true }
+                    androidx.compose.ui.input.key.Key.DirectionDown -> { entry?.let { runCatching { it.requestFocus() } }; true }
+                    androidx.compose.ui.input.key.Key.DirectionLeft -> { if (chipAt > 0) chip(chipAt - 1); true }
+                    androidx.compose.ui.input.key.Key.DirectionRight -> { if (chipAt < seasons.lastIndex) chip(chipAt + 1); true }
+                    else -> false
+                }
+            },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            seasons.forEachIndexed { i, s ->
+                ToolChip("Season $s", on = s == shown, modifier = Modifier.focusRequester(chipReqs[i]).onFocusChanged { if (it.isFocused) chipAt = i }) { pickSeason(s) }
             }
         }
         else Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
         // The lit episode stays at the left edge (as Browse's rows).
         PinOnTv(true, 0.dp) {
         val down = Modifier.onPreviewKeyEvent { e ->
-            if (onDown != null && e.key == androidx.compose.ui.input.key.Key.DirectionDown && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) { onDown(); true } else false
+            if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (e.key) {
+                androidx.compose.ui.input.key.Key.DirectionDown -> { onDown?.invoke(); true }
+                // Up: to this season's chip (or, with one season, back to Play best).
+                androidx.compose.ui.input.key.Key.DirectionUp -> { if (seasons.size > 1) chip(seasons.indexOf(shown)) else onUp(); true }
+                else -> false
+            }
         }
         val entryId = (these.firstOrNull { it.id == target?.id } ?: these.firstOrNull())?.id
-        LazyRow((if (seasons.size > 1) Modifier else up).then(down), state = row, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+        LazyRow(down, state = row, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
             items(these, key = { it.id }) { v ->
                 EpisodeCard(v, today, weekAgo, watched, item, v.id == target?.id, onLit = { onLit(v) }, menu = { menu(v) },
                     modifier = if (entry != null && v.id == entryId) Modifier.focusRequester(entry) else Modifier) { click(v) }

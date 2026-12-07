@@ -46,6 +46,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,9 +75,10 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     }
     Column(Modifier.fillMaxSize()) {
     if (tv) InfoBand(marks)
-    // On a TV the lit row moves up under the band, and the lit poster stays at the left edge (as Stremio).
+    // On a TV the lit row moves up under the band (its name still showing above it), and the lit poster
+    // stays at the left edge (as Stremio).
     Box(Modifier.weight(1f).fillMaxWidth()) {
-    PinOnTv(tv, 0.dp) {
+    PinOnTv(tv, 46.dp) {
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = HomeModel.scroll,
@@ -205,7 +207,15 @@ private fun InfoBand(marks: Map<String, String>) {
                 m.genres.take(3).joinToString(", ").ifEmpty { null },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(bits.joinToString("  ·  "), fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                // Film or Show stands out in amber.
+                val amber = Ink.amber
+                val line = androidx.compose.ui.text.buildAnnotatedString {
+                    bits.forEachIndexed { k, b ->
+                        if (k > 0) append("  ·  ")
+                        if (b == "Film" || b == "Show") withStyle(androidx.compose.ui.text.SpanStyle(color = amber, fontWeight = FontWeight.Bold)) { append(b) } else append(b)
+                    }
+                }
+                Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
             }
             if (BrowseFocus.flash.isNotEmpty()) Text(BrowseFocus.flash, fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)

@@ -109,9 +109,10 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         LaunchedEffect(open == null) {
             if (open != null) { hadTitle = true; return@LaunchedEffect }
             if (!hadTitle || !tv) return@LaunchedEffect
-            repeat(10) {
-                androidx.compose.runtime.withFrameNanos { }
+            // Straight away, while the title is still fading out (so the menu never gets the remote in between).
+            repeat(40) {
                 if ((cameFrom ?: Spots.lastAnywhere())?.focus() == true) return@LaunchedEffect
+                androidx.compose.runtime.withFrameNanos { }
             }
         }
         // With a title open, the screen beneath sinks back a little: blurred where the phone can (Android 12
@@ -148,7 +149,10 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 BackHandler(enabled = title != null) { open = null }
                 // The remote stays on the title page (it never wanders onto the screen beneath).
                 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-                Box(Modifier.fillMaxSize().focusGroup().focusProperties { exit = { androidx.compose.ui.focus.FocusRequester.Cancel } }) {
+                // (Only while it's open: as it closes, the remote must be free to go back to the poster.)
+                Box(Modifier.fillMaxSize().focusGroup().focusProperties {
+                    exit = { if (open != null) androidx.compose.ui.focus.FocusRequester.Cancel else androidx.compose.ui.focus.FocusRequester.Default }
+                }) {
                     TitleScreen(m, tv, close = { open = null }, openTitle = { open = it })
                 }
             }
