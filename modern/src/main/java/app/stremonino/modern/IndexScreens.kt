@@ -33,6 +33,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,9 +79,63 @@ abstract class Page {
 /** The pages open, most recent last (a title opened from one goes on top of all of them). */
 object Pages {
     val stack = mutableStateListOf<Page>()
-    fun open(p: Page) { stack += p }
-    fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    fun open(p: Page) { PageMotion.forward = true; stack += p }
+    fun back() { if (stack.isNotEmpty()) { PageMotion.forward = false; stack.removeAt(stack.lastIndex) } }
 }
+
+/**
+ * How pages move: a page grows out of the tile (or line) it was opened from and shrinks back into it on
+ * Back; the remote goes back to that tile. Tiles and lines report where they are and which one opened
+ * what, by a key ("f:" a folder's path, "r:" a row's key).
+ */
+object PageMotion {
+    /** The last move was into a page (not Back). */
+    var forward = true
+    /** Where each tile or line is on screen (its centre), by key. */
+    val spots = HashMap<String, androidx.compose.ui.geometry.Offset>()
+    /** The tile or line each page was opened from, by the opening page ("" the Index itself). */
+    val came = HashMap<String, String>()
+    /** The tile the next page grows from. */
+    var from: androidx.compose.ui.geometry.Offset? = null
+    /** What it shrinks back into on Back (the tile it came from, if it's known). */
+    var backTo: androidx.compose.ui.geometry.Offset? = null
+    private val reqs = HashMap<String, androidx.compose.ui.focus.FocusRequester>()
+    fun req(key: String) = reqs.getOrPut(key) { androidx.compose.ui.focus.FocusRequester() }
+    /** The tile with the remote (as the tiles report it). */
+    var lit = ""
+
+    /** Opens [p] from the tile [key] on the page [at]. */
+    fun open(at: String, key: String, p: Page) {
+        came[at] = key; from = spots[key]; backTo = spots[key]
+        Pages.open(p)
+    }
+}
+
+/** A tile or line that opens a page: reports where it is, and (TV) takes the remote back on return. */
+@Composable
+private fun Modifier.opens(key: String, tv: Boolean): Modifier =
+    this.onGloballyPositioned { PageMotion.spots[key] = it.boundsInRoot().center }
+        .then(if (tv) Modifier.focusRequester(PageMotion.req(key)).onFocusChanged { if (it.isFocused) PageMotion.lit = key } else Modifier)
+
+/** Coming back to the page [at]: the remote goes to the tile its page was opened from. */
+@Composable
+private fun ReturnTo(at: String, tv: Boolean, orElse: (suspend () -> Unit)? = null) {
+    LaunchedEffect(at) {
+        val k = PageMotion.came[at]
+        if (!tv) return@LaunchedEffect
+        if (PageMotion.forward || k == null) { orElse?.invoke(); return@LaunchedEffect }
+        repeat(40) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (PageMotion.lit == k) return@LaunchedEffect
+            runCatching { PageMotion.req(k).requestFocus() }
+        }
+    }
+}
+
+/** Tiles rise in one after another as a page opens (only going in, and only at first). */
+@Composable
+private fun Modifier.wave(order: Int, born: Long): Modifier =
+    if (PageMotion.forward && order < 9 && android.os.SystemClock.uptimeMillis() - born < 700) this.rise(order) else this
 
 private fun pad(tv: Boolean) = Space.side(tv)
 
@@ -106,6 +163,8 @@ fun IndexScreen(tv: Boolean) {
             tree.folders.isEmpty() -> Notice("No folders: every row is on Browse. Add folders in You › Rows › Arrange your rows.")
         }
     }
+    val born = remember { android.os.SystemClock.uptimeMillis() }
+    ReturnTo("", tv)
     if (tv) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
@@ -118,7 +177,9 @@ fun IndexScreen(tv: Boolean) {
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ScreenTop("Index", tv, line = line); state() }
             }
-            items(tree?.folders.orEmpty(), key = { it.path }) { n -> IndexTile(n.name, "${n.count} rows", Icons.Outlined.Folder) { Pages.open(Page.Folder(n)) } }
+            itemsIndexed(tree?.folders.orEmpty(), key = { _, n -> n.path }) { i, n ->
+                IndexTile(n.name, "${n.count} rows", Icons.Outlined.Folder, Modifier.wave(i / 4 + i % 4, born).opens("f:" + n.path, tv)) { PageMotion.open("", "f:" + n.path, Page.Folder(n)) }
+            }
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { HintLine("OK Open  ·  Back Menu") }
         }
         return
@@ -130,7 +191,9 @@ fun IndexScreen(tv: Boolean) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ScreenTop("Index", tv, line = line); state() } }
-        items(tree?.folders.orEmpty(), key = { it.path }) { n -> FolderLine(n, tv) { Pages.open(Page.Folder(n)) } }
+        itemsIndexed(tree?.folders.orEmpty(), key = { _, n -> n.path }) { i, n ->
+            FolderLine(n, tv, Modifier.wave(i, born).opens("f:" + n.path, tv)) { PageMotion.open("", "f:" + n.path, Page.Folder(n)) }
+        }
     }
 }
 
@@ -151,11 +214,11 @@ private fun IndexTile(name: String, detail: String, icon: androidx.compose.ui.gr
 }
 
 @Composable
-private fun FolderLine(n: Layout.Node, tv: Boolean, click: () -> Unit) {
+private fun FolderLine(n: Layout.Node, tv: Boolean, modifier: Modifier = Modifier, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(12.dp)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (tv) 60.dp else 54.dp).focusLook(ring, shape, rest = Ink.line).clip(shape)
+        modifier.fillMaxWidth().heightIn(min = if (tv) 60.dp else 54.dp).focusLook(ring, shape, rest = Ink.line).clip(shape)
             .background(if (ring.on) Ink.raised else Color.Transparent)
             .clickable(onClick = click)
             .padding(horizontal = 16.dp),
@@ -185,18 +248,18 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
     val title = Layout.parts(n.path).joinToString(" › ")
     val line = listOfNotNull(if (folders.isNotEmpty()) "${folders.size} folders" else null, "${rows.size} rows").joinToString(" · ")
     val toolbar: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = { ToolChip("Sort: " + if (az) "A–Z" else "your order") { FolderSort.byName[n.path] = !az } }
-    if (tv) {
-        // Opening a folder: the remote lands on its first tile (not back on the menu).
-        val first = remember(n.path) { androidx.compose.ui.focus.FocusRequester() }
-        var firstLit by remember(n.path) { androidx.compose.runtime.mutableStateOf(false) }
-        LaunchedEffect(n.path) {
-            // Tried as the grid lays out (a few frames), until the tile has taken it.
-            repeat(12) {
-                androidx.compose.runtime.withFrameNanos { }
-                if (firstLit) return@LaunchedEffect
-                runCatching { first.requestFocus() }
-            }
+    val born = remember(n.path) { android.os.SystemClock.uptimeMillis() }
+    // Opening a folder: the remote lands on its first tile (not back on the menu); coming back to it,
+    // on the tile you went in from.
+    val firstKey = folders.firstOrNull()?.let { "f:" + it.path } ?: rows.firstOrNull()?.let { "r:" + it.key }
+    ReturnTo(n.path, tv) {
+        if (firstKey != null) repeat(20) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (PageMotion.lit == firstKey) return@ReturnTo
+            runCatching { PageMotion.req(firstKey).requestFocus() }
         }
+    }
+    if (tv) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             state = p.grid,
@@ -209,11 +272,12 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
                 ScreenTop(title, tv, back = { Pages.back() }, line = line, toolbar = toolbar)
             }
             itemsIndexed(folders, key = { _, f -> "f:" + f.path }) { i, f ->
-                IndexTile(f.name, "${f.count} rows", Icons.Outlined.Folder, if (i == 0) Modifier.focusRequester(first).onFocusChanged { if (it.isFocused) firstLit = true } else Modifier) { Pages.open(Page.Folder(f)) }
+                IndexTile(f.name, "${f.count} rows", Icons.Outlined.Folder, Modifier.wave(i / 4 + i % 4, born).opens("f:" + f.path, tv)) { PageMotion.open(n.path, "f:" + f.path, Page.Folder(f)) }
             }
             itemsIndexed(rows, key = { _, row -> "r:" + row.key }) { i, row ->
-                IndexTile(row.title, row.tag, Icons.AutoMirrored.Outlined.ViewList, if (i == 0 && folders.isEmpty()) Modifier.focusRequester(first).onFocusChanged { if (it.isFocused) firstLit = true } else Modifier) {
-                    Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true))
+                val k = folders.size + i
+                IndexTile(row.title, row.tag, Icons.AutoMirrored.Outlined.ViewList, Modifier.wave(k / 4 + k % 4, born).opens("r:" + row.key, tv)) {
+                    PageMotion.open(n.path, "r:" + row.key, Page.Catalogue(row.addon, row.catalog, row.title, asList = true))
                 }
             }
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { HintLine("OK Open  ·  Back Up a folder") }
@@ -227,20 +291,24 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { ScreenTop(title, tv, back = { Pages.back() }, line = line, toolbar = toolbar) }
-        items(folders, key = { "f:" + it.path }) { f -> FolderLine(f, tv) { Pages.open(Page.Folder(f)) } }
-        items(rows, key = { "r:" + it.key }) { row ->
-            ListLine(row.title, row.tag + " ›", tv) { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) }
+        itemsIndexed(folders, key = { _, f -> "f:" + f.path }) { i, f ->
+            FolderLine(f, tv, Modifier.wave(i, born).opens("f:" + f.path, tv)) { PageMotion.open(n.path, "f:" + f.path, Page.Folder(f)) }
+        }
+        itemsIndexed(rows, key = { _, row -> "r:" + row.key }) { i, row ->
+            ListLine(row.title, row.tag + " ›", tv, Modifier.wave(folders.size + i, born).opens("r:" + row.key, tv)) {
+                PageMotion.open(n.path, "r:" + row.key, Page.Catalogue(row.addon, row.catalog, row.title, asList = true))
+            }
         }
     }
 }
 
 /** One line of a list: a name, a dim detail on the right; the remote's highlight when focused. */
 @Composable
-fun ListLine(label: String, detail: String, tv: Boolean, click: () -> Unit) {
+fun ListLine(label: String, detail: String, tv: Boolean, modifier: Modifier = Modifier, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (tv) 50.dp else 46.dp).focusLook(ring, shape).clip(shape)
+        modifier.fillMaxWidth().heightIn(min = if (tv) 50.dp else 46.dp).focusLook(ring, shape).clip(shape)
             .background(if (ring.on) Ink.raised else Color.Transparent)
             .clickable(onClick = click)
             .padding(horizontal = 16.dp),

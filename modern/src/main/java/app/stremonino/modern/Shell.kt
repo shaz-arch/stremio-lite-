@@ -38,6 +38,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -172,8 +174,7 @@ val CAN_BLUR = android.os.Build.VERSION.SDK_INT >= 31
 private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Meta) -> Unit, onSignOut: () -> Unit) {
     // A folder or a whole catalogue, over the tabs (on a TV the menu stays beside it).
     val page = Pages.stack.lastOrNull()
-    if (page != null) {
-        val body: @Composable () -> Unit = {
+    val pageBody: (Page) -> @Composable () -> Unit = { page -> {
             when (page) {
                 is Page.Folder -> FolderScreen(page, tv) { openTitle(it) }
                 is Page.Catalogue -> if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv, page.list) { openTitle(it) }
@@ -206,30 +207,57 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { openTitle(it) }
                 else -> {}
             }
-        }
-        if (tv) TvFrame(tab, atRoot = false, pick = { if (it == Tab.Search) SearchModel.fresh(); Pages.stack.clear(); setTab(it) }) { body() }
-        else Column(Modifier.fillMaxSize().background(Ink.ground)) {
-            Box(Modifier.weight(1f).fillMaxWidth()) { body() }
-            BottomTabs(tab) { if (it == Tab.Search) SearchModel.fresh(); Pages.stack.clear(); setTab(it) }
-        }
-        return
-    }
-    if (tv) {
-        TvFrame(tab, atRoot = true, pick = { if (it == Tab.Search) SearchModel.fresh(); setTab(it) }) {
-            Content(tab, tv, openTitle, onSignOut)
-        }
-    } else {
-        Column(Modifier.fillMaxSize().background(Ink.ground)) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                Content(tab, tv, openTitle, onSignOut)
+    } }
+    // Pages grow out of the tile they were opened from and shrink back into it (PageMotion); the tab
+    // under them fades back. One menu (TV) or tab bar (phone) stays put throughout.
+    val pick: (Tab) -> Unit = { if (it == Tab.Search) SearchModel.fresh(); PageMotion.forward = true; Pages.stack.clear(); setTab(it) }
+    val moving: @Composable () -> Unit = {
+        var box by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+        fun origin(o: Offset?): androidx.compose.ui.graphics.TransformOrigin =
+            if (o == null || box.width <= 0f || box.height <= 0f) androidx.compose.ui.graphics.TransformOrigin.Center
+            else androidx.compose.ui.graphics.TransformOrigin(((o.x - box.left) / box.width).coerceIn(0f, 1f), ((o.y - box.top) / box.height).coerceIn(0f, 1f))
+        androidx.compose.animation.AnimatedContent(
+            Shown(tab, page, Pages.stack.size),
+            Modifier.fillMaxSize().then(Modifier.onGloballyPositioned { box = it.boundsInRoot() }),
+            contentKey = { it.page ?: it.tab },
+            label = "page",
+            transitionSpec = {
+                val a = initialState; val b = targetState
+                when {
+                    // Another tab: a plain cross-fade.
+                    a.page == null && b.page == null || a.tab != b.tab && b.page == null && a.page == null ->
+                        androidx.compose.animation.fadeIn(Motion.fade(220)) togetherWith androidx.compose.animation.fadeOut(Motion.fade(140))
+                    // In: the page grows out of its tile; what's behind eases back and fades.
+                    b.depth > a.depth -> (androidx.compose.animation.fadeIn(Motion.fade(240)) +
+                        androidx.compose.animation.scaleIn(Motion.glide(420), initialScale = 0.9f, transformOrigin = origin(PageMotion.from))) togetherWith
+                        (androidx.compose.animation.fadeOut(Motion.fade(200)) + androidx.compose.animation.scaleOut(Motion.glide(420), targetScale = 1.04f))
+                    // Back: the page shrinks into the tile it came from; what's behind comes forward again.
+                    else -> (androidx.compose.animation.fadeIn(Motion.fade(260)) +
+                        androidx.compose.animation.scaleIn(Motion.glide(420), initialScale = 1.04f)) togetherWith
+                        (androidx.compose.animation.fadeOut(Motion.leave(240)) +
+                            androidx.compose.animation.scaleOut(Motion.leave(340), targetScale = 0.9f, transformOrigin = origin(PageMotion.backTo)))
+                }
+            },
+        ) { shown ->
+            val pg = shown.page
+            if (pg != null) Box(Modifier.fillMaxSize().background(Ink.ground)) { pageBody(pg)() }
+            else Box(Modifier.fillMaxSize().background(Ink.ground)) {
+                Content(shown.tab, tv, openTitle, onSignOut)
                 // The clock (You › Look), beside each tab's heading (not over a Basket folder's buttons).
-                if (QueueNav.folder == null || tab != Tab.Basket)
+                if (!tv && (QueueNav.folder == null || shown.tab != Tab.Basket))
                     Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 26.dp, end = 20.dp)) { ClockText(tv = false) }
             }
-            BottomTabs(tab) { if (it == Tab.Search) SearchModel.fresh(); setTab(it) }
         }
     }
+    if (tv) TvFrame(tab, atRoot = page == null, pick = pick) { moving() }
+    else Column(Modifier.fillMaxSize().background(Ink.ground)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) { moving() }
+        BottomTabs(tab) { pick(it) }
+    }
 }
+
+/** What the screen shows: a tab, or a page over it (and how deep the pages go). */
+private data class Shown(val tab: Tab, val page: Page?, val depth: Int)
 
 /**
  * "Build 297 is ready", as a small pill at the top middle of every tab (it pushes nothing around).
