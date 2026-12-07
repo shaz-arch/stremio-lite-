@@ -150,10 +150,13 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 // The remote stays on the title page (it never wanders onto the screen beneath).
                 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
                 // (Only while it's open: as it closes, the remote must be free to go back to the poster.)
-                Box(Modifier.fillMaxSize().focusGroup().focusProperties {
-                    exit = { if (open != null) androidx.compose.ui.focus.FocusRequester.Cancel else androidx.compose.ui.focus.FocusRequester.Default }
-                }) {
-                    TitleScreen(m, tv, close = { open = null }, openTitle = { open = it })
+                // (The rule goes before the group so it's the group's own: after it, it lands on every row
+                // inside the page instead, and a row then never lets the remote go.) Arrow moves off the page
+                // are stopped; the page's own moves (and the next title's) always go through.
+                Box(Modifier.fillMaxSize().focusProperties {
+                    exit = { d -> if (open != null && d != androidx.compose.ui.focus.FocusDirection.Enter) androidx.compose.ui.focus.FocusRequester.Cancel else androidx.compose.ui.focus.FocusRequester.Default }
+                }.focusGroup()) {
+                    TitleScreen(m, tv, close = { open = null }, openTitle = { open = it }, showing = { open?.id == m.id })
                 }
             }
         }
@@ -325,14 +328,9 @@ private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content:
                 .padding(horizontal = 12.dp, vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Who's watching: the profile's name when open, its initial when shut.
+            // Who's watching: the profile's name when open, its initial when shut; OK goes to Who's watching.
             val who = Profiles.current()?.name?.ifBlank { null } ?: "Stremonino"
-            Box(Modifier.padding(start = 16.dp, bottom = 20.dp).height(36.dp), contentAlignment = Alignment.CenterStart) {
-                androidx.compose.animation.Crossfade(opened, animationSpec = Motion.fade(220), label = "who") { o ->
-                    Text(if (o) who else who.take(1).uppercase(), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading,
-                        color = if (o) Ink.text else Ink.amber, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
-            }
+            WhoItem(who, opened) { WhoNav.ask() }
             tabs.forEach { t ->
                 RailItem(t, t == current, opened, needsYou(t), if (t == current) Modifier.focusRequester(here) else Modifier) { pick(t) }
             }
@@ -342,6 +340,28 @@ private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content:
                 // Shut, only the time fits (no date cut in half).
                 Box(Modifier.padding(start = if (opened) 16.dp else 0.dp)) { ClockText(tv = true, short = !opened) }
             }
+        }
+    }
+}
+
+/** The top of the TV menu: who's watching (the name, or its initial when shut); OK changes profile. */
+@Composable
+private fun WhoItem(who: String, opened: Boolean, click: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier.padding(bottom = 14.dp).fillMaxWidth().heightIn(min = 56.dp).focusLook(ring, shape).clip(shape)
+            .background(if (ring.on) Ink.raised else Color.Transparent)
+            .clickable { click() }
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        androidx.compose.animation.Crossfade(opened, animationSpec = Motion.fade(220), label = "who") { o ->
+            if (o) Column {
+                Text(who, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text("Switch profile", fontFamily = Body, fontSize = T.small, color = if (ring.on) Ink.amber else Ink.dim, maxLines = 1)
+            } else Text(who.take(1).uppercase(), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.amber, maxLines = 1)
         }
     }
 }

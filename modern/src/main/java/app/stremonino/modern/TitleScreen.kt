@@ -55,6 +55,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,7 +129,7 @@ import java.util.Locale
  * (on a phone, "Other streams ›" opens them). Details are below.
  */
 @Composable
-fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Unit = {}) {
+fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Unit = {}, showing: () -> Boolean = { true }) {
     var full by remember(m.id) { mutableStateOf<Full?>(null) }
     var error by remember(m.id) { mutableStateOf("") }
     var panel by remember(m.id) { mutableStateOf(false) }
@@ -208,12 +209,6 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     val play = remember { FocusRequester() }
     // A TV: the page's rows top to bottom and the place in each; every arrow press is decided from this.
     val nav = remember(m.id) { TitleNav() }
-    // A TV: the remote starts on Play best as soon as the page is up, and again once the details are in
-    // (if it hasn't been moved by then).
-    LaunchedEffect(f != null) {
-        if (!tv || nav.at != Zone.PLAY) return@LaunchedEffect
-        repeat(30) { if (runCatching { play.requestFocus() }.isSuccess) return@LaunchedEffect; androidx.compose.runtime.withFrameNanos { } }
-    }
     // Basket's Tonight: Play best was pressed there, so play as soon as the page knows what that is.
     LaunchedEffect(targetWatch?.videoId) {
         val w = targetWatch ?: return@LaunchedEffect
@@ -227,13 +222,8 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     var storyCut by remember(m.id) { mutableStateOf(false) }
     // Back up to the full top, the remote on Play best (it's hidden while you're in the episodes).
     val toPlay: () -> Unit = {
-        nav.job?.cancel()
-        nav.at = Zone.PLAY
         lit = null
-        nav.job = scope.launch {
-            // Play best comes back as the top grows again: tried until it has the remote.
-            repeat(20) { androidx.compose.runtime.withFrameNanos { }; if (runCatching { play.requestFocus() }.isSuccess) return@launch }
-        }
+        nav.go?.invoke(Zone.PLAY)
     }
     val pickEpisode: (Video) -> Unit = { v ->
         // Picks it: Play best (at the top) now says this episode. Press it to play.
@@ -259,7 +249,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 onStreams = { targetWatch?.let { Playback.look(it); panel = true } },
                 onCheck = { targetWatch?.let { Playback.look(it, fresh = true) } },
                 close = close, onPart = openTitle, onStoryCut = { storyCut = it },
-                onPlayFocus = { if (tv) nav.at = Zone.PLAY })
+                onPlayFocus = { on -> if (tv) { nav.held("play", on); if (on) nav.at = Zone.PLAY } })
         }
         // The full story shows in the details only on a TV, and only when the top had to cut it.
         // On a TV the story is whole at the top (up to six lines); the details below don't repeat it.
@@ -300,28 +290,30 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
             LaunchedEffect(shown, target?.video?.id) { if (nav.at != Zone.EPISODES) nav.ep = startOf(shown) }
             // Puts the remote on the place the map says, as soon as it's on screen (the top may be
             // changing size, a row may be coming in): tried each frame for a moment.
-            fun land(z: Zone) {
+            fun land(z: Zone, tries: Int = 30) {
                 nav.job?.cancel()
                 nav.job = scope.launch {
-                    repeat(20) {
-                        val ok = when (z) {
-                            Zone.PLAY -> runCatching { play.requestFocus() }.isSuccess
-                            Zone.ACTIONS -> runCatching { nav.acts[nav.act.coerceIn(0, nav.acts.lastIndex)].requestFocus() }.isSuccess
-                            Zone.CHIPS -> runCatching { nav.chipReq(nav.chip).requestFocus() }.isSuccess
+                    repeat(tries) {
+                        // Asks for the place, then checks the place itself reports having the remote.
+                        val want: String = when (z) {
+                            Zone.PLAY -> { runCatching { play.requestFocus() }; "play" }
+                            Zone.ACTIONS -> { val i = nav.act.coerceIn(0, nav.acts.lastIndex); runCatching { nav.acts[i].requestFocus() }; "act$i" }
+                            Zone.CHIPS -> { runCatching { nav.chipReq(nav.chip).requestFocus() }; "chip${nav.chip}" }
                             Zone.EPISODES -> {
                                 val list = episodes.filter { it.season == shown }
                                 val k = nav.ep.coerceIn(0, (list.size - 1).coerceAtLeast(0))
-                                val v = list.getOrNull(k)
-                                v != null && shown != null && nav.lazyFocus(rowOf(shown), k, nav.epReq(v.id))
+                                val v = list.getOrNull(k) ?: return@launch
+                                nav.lazyFocus(rowOf(shown ?: return@launch), k, nav.epReq(v.id)); "ep:" + v.id
                             }
                             Zone.LIKES -> {
                                 val k = nav.like.coerceIn(0, (likes.size - 1).coerceAtLeast(0))
-                                val p = likes.getOrNull(k)
-                                p != null && nav.lazyFocus(nav.likeRow, k, nav.likeReq(p.id))
+                                val p = likes.getOrNull(k) ?: return@launch
+                                nav.lazyFocus(nav.likeRow, k, nav.likeReq(p.id)); "like:" + p.id
                             }
                         }
-                        if (ok) return@launch
+                        if (nav.holder == want) return@launch
                         androidx.compose.runtime.withFrameNanos { }
+                        if (nav.holder == want) return@launch
                     }
                 }
             }
@@ -331,6 +323,10 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 nav.at = z
                 land(z)
             }
+            SideEffect { nav.go = { z -> goTo(z) } }
+            // The remote starts on Play best as soon as the page is up, and again once the details are in
+            // (if it hasn't been moved by then). Longer tries: the page it came from may still be leaving.
+            LaunchedEffect(f != null) { if (nav.at == Zone.PLAY) land(Zone.PLAY, tries = 90) }
             fun step(key: androidx.compose.ui.input.key.Key): Boolean {
                 val here = order.indexOf(nav.at).let { if (it < 0) 0 else it }
                 when (key) {
@@ -374,6 +370,18 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 }
                 .onKeyEvent { e ->
                     if (e.key == androidx.compose.ui.input.key.Key.Menu && e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) { TitleTv.menu++; true } else false
+                }
+                .onFocusChanged {
+                    nav.inside = it.hasFocus
+                    if (!it.hasFocus) {
+                        nav.holder = ""
+                        // The remote dropped off the page while it's open (what it was on went away):
+                        // back where the map says, unless a move is already on its way.
+                        if (showing()) scope.launch {
+                            androidx.compose.runtime.withFrameNanos { }
+                            if (showing() && !nav.inside && nav.job?.isActive != true) land(nav.at)
+                        }
+                    }
                 }
                 .padding(start = Space.side(true), end = Space.side(true), top = 24.dp)) {
                 Column(
@@ -499,7 +507,7 @@ private fun Heads(
     m: Meta, f: Full?, item: LibraryItems.Info?, target: WatchState.Target?, picked: Boolean, error: String, tv: Boolean,
     play: FocusRequester, w: Watch?, lit: Video?, compact: Boolean = false, nav: TitleNav? = null, line: String = "",
     onPlay: () -> Unit, onFromStart: () -> Unit, onStreams: () -> Unit, onCheck: () -> Unit, close: () -> Unit,
-    onPart: (Meta) -> Unit = {}, onStoryCut: (Boolean) -> Unit = {}, onPlayFocus: () -> Unit = {},
+    onPart: (Meta) -> Unit = {}, onStoryCut: (Boolean) -> Unit = {}, onPlayFocus: (Boolean) -> Unit = {},
 ) {
     BackLine(tv, close)
     // A phone: the backdrop is a band across the top; the poster sits on its lower edge.
@@ -604,7 +612,7 @@ private fun Heads(
         // Not highlighted once this page has found nothing that opens (waiting for a stream is the step then).
         Button(if (f == null || target == null) "Loading…" else playLabel(f, target, item),
             Modifier.then(if (tv) Modifier.widthIn(min = 300.dp) else Modifier.fillMaxWidth()).focusRequester(play)
-                .onFocusChanged { if (it.isFocused) onPlayFocus() },
+                .onFocusChanged { onPlayFocus(it.isFocused) },
             primary = look == Playback.Look.FOUND || (look == Playback.Look.IDLE && known?.group == NextStatus.Group.READY),
             icon = Icons.Outlined.PlayArrow) {
             if (f != null) onPlay()
@@ -828,7 +836,7 @@ private fun SeasonChips(seasons: List<Int>, shown: Int?, nav: TitleNav, pick: (I
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         seasons.forEachIndexed { i, s ->
             ToolChip("Season $s", on = s == shown,
-                modifier = Modifier.focusRequester(nav.chipReq(i)).onFocusChanged { if (it.isFocused) { nav.at = Zone.CHIPS; nav.chip = i } }) { pick(s) }
+                modifier = Modifier.focusRequester(nav.chipReq(i)).onFocusChanged { nav.held("chip$i", it.isFocused); if (it.isFocused) { nav.at = Zone.CHIPS; nav.chip = i } }) { pick(s) }
         }
     }
 }
@@ -845,7 +853,7 @@ private fun EpisodeCards(
         LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
             itemsIndexed(these, key = { _, v -> v.id }) { k, v ->
                 EpisodeCard(v, today, weekAgo, watched, item, v.id == target?.id, onLit = { onLit(v) }, menu = { menu(v) },
-                    modifier = Modifier.focusRequester(nav.epReq(v.id)).onFocusChanged { if (it.isFocused) { nav.at = Zone.EPISODES; nav.ep = k } }) { click(v) }
+                    modifier = Modifier.focusRequester(nav.epReq(v.id)).onFocusChanged { nav.held("ep:" + v.id, it.isFocused); if (it.isFocused) { nav.at = Zone.EPISODES; nav.ep = k } }) { click(v) }
             }
         }
     }
@@ -869,7 +877,7 @@ private fun LikeRow(likes: List<ForYou.Pick>, nav: TitleNav, open: (ForYou.Pick)
             LazyRow(state = nav.likeRow, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
                 itemsIndexed(likes, key = { _, p -> p.id }) { k, p ->
                     val mm = Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id))
-                    Box(Modifier.focusRequester(nav.likeReq(p.id)).onFocusChanged { if (it.hasFocus) { nav.at = Zone.LIKES; nav.like = k } }) {
+                    Box(Modifier.focusRequester(nav.likeReq(p.id)).onFocusChanged { nav.held("like:" + p.id, it.hasFocus); if (it.hasFocus) { nav.at = Zone.LIKES; nav.like = k } }) {
                         Poster(mm, true, showName = false) { open(p) }
                     }
                 }
@@ -892,6 +900,13 @@ internal class TitleNav {
     var chip by mutableStateOf(0)
     var ep by mutableStateOf(0)
     var like by mutableStateOf(0)
+    /** The place that has the remote, as the places themselves report it ("play", "act2", "ep:…"). */
+    var holder = ""
+    fun held(key: String, on: Boolean) { if (on) holder = key else if (holder == key) holder = "" }
+    /** Whether anything on the page has the remote. */
+    var inside = false
+    /** Moves the remote to a row (set by the TV page; Play best's Pick uses it). */
+    var go: ((Zone) -> Unit)? = null
     val acts = List(5) { FocusRequester() }
     private val chips = HashMap<Int, FocusRequester>()
     private val eps = HashMap<String, FocusRequester>()
@@ -1175,7 +1190,7 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
     ) {
         val each = if (tv) Modifier else Modifier.width(68.dp)
         // On a TV each button has its place on the page's map (Left and Right go along them).
-        fun at(i: Int): Modifier = if (nav == null) each else each.focusRequester(nav.acts[i]).onFocusChanged { if (it.hasFocus) { nav.at = Zone.ACTIONS; nav.act = i } }
+        fun at(i: Int): Modifier = if (nav == null) each else each.focusRequester(nav.acts[i]).onFocusChanged { nav.held("act$i", it.hasFocus); if (it.hasFocus) { nav.at = Zone.ACTIONS; nav.act = i } }
         RoundAction(Icons.Outlined.ShoppingBasket, if (ready.isEmpty()) "Basket" else "In $ready", ready.isNotEmpty(), tv, at(0)) { open = "basket" }
         RoundAction(Icons.Outlined.ShoppingCartCheckout, if (basket) "In Checkout" else "Checkout", basket, tv, at(1)) {
             MyQueue.toggleBasket(id, type, name, year)

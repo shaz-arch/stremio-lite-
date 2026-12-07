@@ -92,6 +92,13 @@ fun WhoScreen(tv: Boolean, done: () -> Unit) {
     }
 }
 
+/** Who's watching, asked for from the menu (the profile's name at the top of the stick's menu). */
+object WhoNav {
+    var open by mutableStateOf(false)
+    /** Opens it; a locked (kids) profile needs the parent PIN first (as at start, where it isn't asked). */
+    fun ask() { if (Kids.locked()) Pin.ask("Parent PIN") { open = true } else open = true }
+}
+
 /** A round tile on Who's watching: the first letter on a circle, the name under it, its marks under that. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable

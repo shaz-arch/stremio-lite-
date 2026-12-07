@@ -62,7 +62,11 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(Ink.ground)) {
                     when {
                         !signedIn -> SignInScreen(tv) { signedIn = true }
-                        choose -> WhoScreen(tv) { choose = false }
+                        choose || WhoNav.open -> {
+                            // Asked for from the menu (not at start): Back goes back to the app.
+                            androidx.activity.compose.BackHandler(enabled = WhoNav.open && !choose) { WhoNav.open = false }
+                            WhoScreen(tv) { choose = false; WhoNav.open = false }
+                        }
                         else -> {
                             Shell(tv) {
                                 Account.signOut()
