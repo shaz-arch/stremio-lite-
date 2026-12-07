@@ -198,7 +198,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             // What the check found, on a line of its own (as Classic: "You're on the latest build").
             if (Updates.status.isNotEmpty()) note(Updates.status)
             line("What's new", "›", tv) { Pages.open(WhatsNewPage) }
-            line("Set up Stremonino", "step by step ›", tv) { HomeModel.loadOnce(); SetupFlow.begin(); Pages.open(SetupPage.Overview) }
+            line("Get started", "debrid, streams and rows ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Start) }
             line("Your keys", "TMDB, debrid, MDBList, Gemini, country ›", tv) { Pages.open(SetupPage.Keys) }
             line("Share Stremonino", "links, Downloader codes ${app.stremiolite.AppLinks.MODERN_CODE} · ${app.stremiolite.AppLinks.DOWNLOADER_CODE} ›", tv) { Pages.open(SharePage()) }
             line(if (confirmOut) "Yes, sign out" else "Sign out of this profile", if (confirmOut) "press again" else "", tv) {

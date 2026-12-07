@@ -1,5 +1,13 @@
 package app.stremonino.modern
 
+import androidx.compose.ui.Alignment
+import app.stremiolite.Addon
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -84,6 +92,10 @@ object Setup {
 
 /** A setup page, opened over the tabs. */
 sealed class SetupPage : Page() {
+    /** Get started: the three things Stremonino needs (debrid, streams, rows), each set up from here. */
+    object Start : SetupPage()
+    /** Tailoring rows further on AIOMetadata's own site, and how Stremonino files what you add there. */
+    object Tailor : SetupPage()
     object Overview : SetupPage()
     class Step(val i: Int) : SetupPage()
     object Keys : SetupPage()
@@ -175,6 +187,8 @@ private fun openPage(c: Context, tv: Boolean, url: String, note: (String) -> Uni
 @Composable
 fun SetupScreen(p: SetupPage, tv: Boolean) {
     when (p) {
+        SetupPage.Start -> Start(tv)
+        SetupPage.Tailor -> Tailor(tv)
         SetupPage.Overview -> Overview(tv)
         is SetupPage.Step -> Step(p.i, tv)
         SetupPage.Keys -> Keys(tv)
@@ -186,6 +200,103 @@ fun SetupScreen(p: SetupPage, tv: Boolean) {
         SetupPage.Transfer -> Transfer(tv)
         SetupPage.Check -> Check(tv)
         is SetupPage.Progress -> Progress(p, tv)
+    }
+}
+
+// ── Get started ─────────────────────────────────────────────────────────
+
+/** Get started is offered once per start when the account can't play anything yet (or has only basic rows). */
+object SetupNudge {
+    var shown = false
+    fun wanted(addons: List<Addon>): Boolean =
+        addons.isNotEmpty() && !Shared.flag("setupNudgeOff") && !Kids.locked() &&
+            (!SetupFlow.hasStreams(addons) || SetupFlow.aioRows(addons).isEmpty())
+}
+
+/** One of Get started's three needs: what it is, why, whether it's done, and the one button for it. */
+private fun LazyListScope.need(tv: Boolean, n: Int, title: String, done: Boolean, status: String, why: String, button: String, main: Boolean, go: () -> Unit) = item(key = "need$n") {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().widthIn(max = 760.dp).clip(shape)
+            .background(if (done) Ink.groundAt(0.6f) else Ink.raised).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(if (done) "✓" else "$n", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.label,
+                color = if (done) Ink.onAmber else Ink.amber,
+                modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(if (done) Ink.amber else Ink.ground)
+                    .padding(horizontal = 9.dp, vertical = 3.dp))
+            Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, modifier = Modifier.weight(1f))
+            Text(status, fontFamily = Mono, fontSize = T.meta, color = if (done) Ink.dim else Ink.amber, maxLines = 1)
+        }
+        Text(why, fontFamily = Body, fontSize = T.label, color = Ink.dim)
+        Button(button, primary = main, click = go)
+    }
+}
+
+/**
+ * Get started: Stremio on its own only has a basic catalogue and nothing to play. Stremonino needs a
+ * debrid service (fast streams, and the background checks), AIOStreams (finds streams for each title,
+ * cached ones only) and AIOMetadata (Browse and the Index). The next one to do is the lit button.
+ */
+@Composable
+private fun Start(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = Setup.version
+    val addons = Setup.addons()
+    val keys = Setup.debrid()
+    val hasKey = keys.isNotEmpty()
+    val streams = SetupFlow.hasStreams(addons)
+    val rows = SetupFlow.aioRows(addons).isNotEmpty()
+    val next = when { !hasKey -> 1; !streams -> 2; !rows -> 3; else -> 0 }
+    Form(tv, "Get started", if (next == 0) "All set: everything Stremonino needs is in place." else "Three things, each set up here once. Your keys and rows stay on your Stremio account.") {
+        need(tv, 1, "A debrid service", hasKey, if (hasKey) StreamSetup.names(keys).joinToString(", ") else "needed",
+            "Fetches streams fast, and lets Stremonino check in the background which titles are ready to play. You get an account with one (Real-Debrid, TorBox, AllDebrid…) and add its key here.",
+            if (hasKey) "Your keys" else "Add my debrid key", next == 1) { Pages.open(SetupPage.Keys) }
+        need(tv, 2, "Somewhere to find streams", streams, if (streams) "AIOStreams" else "needed",
+            "AIOStreams looks for streams for each title through your debrid service. Stremonino makes yours: cached streams only, so what plays starts straight away.",
+            if (streams) "Your streams" else "Make my streams", next == 2) { Pages.open(SetupPage.Streams) }
+        need(tv, 3, "Rows to browse", rows, if (rows) "AIOMetadata" else "basic only",
+            "AIOMetadata gives you Browse and the Index: the main rows on Browse, everything else filed into Index folders. Pick a size and your services; tailor it later if you like.",
+            if (rows) "Your rows" else "Make my rows", next == 3) {
+            if (rows) Pages.open(SetupPage.Rows) else Pages.open(SetupPage.Checklist(RowSetup.defaults(), null, null))
+        }
+        line("Tailor your rows further", "on AIOMetadata's site ›", tv) { Pages.open(SetupPage.Tailor) }
+        line("Every setup step", "keys, rows, streams, extras, a full check ›", tv) { SetupFlow.begin(); Pages.open(SetupPage.Overview) }
+        if (next != 0) item(key = "later") {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button("Not now", kind = Kind.Quiet) { Pages.back() }
+                Button("Don't show this at start", kind = Kind.Quiet) { Shared.putFlag("setupNudgeOff", true); Shared.send(); Pages.back() }
+            }
+        }
+    }
+}
+
+/**
+ * Tailoring rows further: AIOMetadata's own site has every option. What Stremonino does with a row
+ * comes from its name ("Folder > Movies: Name" goes into the Index, in that folder; no ">" goes on
+ * Browse), or from Arrange your rows, which moves any row without renaming it.
+ */
+@Composable
+private fun Tailor(tv: Boolean) {
+    val list = SetupFlow.aioRows(Setup.addons())
+    val a = list.firstOrNull { it.stickRows } ?: list.firstOrNull()
+    val page = a?.transportUrl?.removeSuffix("/manifest.json")?.trimEnd('/')?.plus("/configure") ?: (RowSetup.SERVER + "/configure")
+    val id = a?.let { AioRows.install(it) }?.id
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var reload by remember { mutableStateOf("") }
+    Form(tv, "Tailor your rows", "Your starter rows cover most of it. For anything more, AIOMetadata's own site has every option.") {
+        section("How Stremonino files a row")
+        note("A name like \"Horror > Movies: Slashers\" goes into the Index, in a folder called Horror. A name with no \">\" goes on Browse.")
+        note("Or don't worry about names: add the row on the site, then move it with Arrange your rows, to Browse or any Index folder.")
+        section("On the site")
+        note("Sign in with your AIOMetadata ID" + (id?.let { " ($it)" } ?: "") + " and the password you chose. Save there, then reload your rows here.")
+        if (tv) { item(key = "qr") { LinkQr(page) }; note(page) }
+        else line("Open AIOMetadata's site", "›", tv) { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(page))) } }
+        line("Reload my rows", reload.ifEmpty { "after saving on the site ›" }, tv) {
+            reload = "Reloading…"
+            HomeModel.reload { reload = if (HomeModel.status.startsWith("Couldn't")) HomeModel.status else "Reloaded: ${HomeModel.rows.size} rows ✓"; Setup.changed() }
+        }
+        line("Arrange your rows", "›", tv) { ArrangeModel.start(); Pages.open(ArrangePage.Top) }
     }
 }
 
