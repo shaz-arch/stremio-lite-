@@ -515,44 +515,54 @@ class Action(val label: String, val main: Boolean = false, val run: () -> Unit)
  * Used for a title's actions (Menu key) and Check out's choices.
  */
 @Composable
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 fun ActionPanel(title: String, line: String = "", actions: List<Action>, onClose: () -> Unit) {
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    val pick = actions.indexOfFirst { it.main }.coerceAtLeast(0)
+    PanelShell(title, line, onClose, focus = first) {
+        actions.forEachIndexed { k, a ->
+            Button(a.label, Modifier.fillMaxWidth().then(if (k == pick) Modifier.focusRequester(first) else Modifier),
+                kind = if (a.main) Kind.Main else Kind.Second) { onClose(); a.run() }
+        }
+    }
+}
+
+/**
+ * Every pop-up's frame (choices, Lists, Follow, More…), so they all look and move the same: on a phone a
+ * sheet from the bottom you can pull down; on a TV a card in the middle with the gliding ring. [focus],
+ * on a TV, is where the remote starts.
+ */
+@Composable
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+fun PanelShell(title: String, line: String, onClose: () -> Unit, focus: androidx.compose.ui.focus.FocusRequester? = null,
+               content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     if (!LocalTv.current) {
-        // A phone: a sheet from the bottom, within thumb reach; pull it down (or tap beside it) to close.
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = Ink.raised, contentColor = Ink.text,
             scrimColor = Color.Black.copy(alpha = 0.5f)) {
-            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                actions.forEach { a ->
-                    Button(a.label, Modifier.fillMaxWidth(), kind = if (a.main) Kind.Main else Kind.Second) { onClose(); a.run() }
-                }
+                content()
             }
         }
         return
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
-        val first = remember { androidx.compose.ui.focus.FocusRequester() }
-        val pick = actions.indexOfFirst { it.main }.coerceAtLeast(0)
         val shape = RoundedCornerShape(16.dp)
         val shown = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
         androidx.compose.animation.AnimatedVisibility(shown,
             enter = androidx.compose.animation.fadeIn(Motion.fade(200)) + androidx.compose.animation.scaleIn(Motion.glide(260), initialScale = 0.94f)) {
-        GlideHost(Modifier.widthIn(min = 300.dp, max = 440.dp).clip(shape).background(Ink.raised).border(1.dp, Ink.line, shape)) {
-        Column(
-            Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            actions.forEachIndexed { k, a ->
-                Button(a.label, Modifier.fillMaxWidth().then(if (k == pick) Modifier.focusRequester(first) else Modifier),
-                    kind = if (a.main) Kind.Main else Kind.Second) { onClose(); a.run() }
+            GlideHost(Modifier.widthIn(min = 300.dp, max = 460.dp).heightIn(max = 600.dp).clip(shape).background(Ink.raised).border(1.dp, Ink.line, shape)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    content()
+                }
             }
         }
+        if (focus != null) androidx.compose.runtime.LaunchedEffect(Unit) {
+            repeat(4) { androidx.compose.runtime.withFrameNanos { }; if (runCatching { focus.requestFocus() }.isSuccess) return@LaunchedEffect }
         }
-        }
-        androidx.compose.runtime.LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { first.requestFocus() } }
     }
 }
 

@@ -35,6 +35,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.animation.core.animateFloat
@@ -137,7 +140,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         val done = Perf.start("Title page: details")
         // Your AIOMetadata first (as Classic: its details follow your country), then any other add-on.
         // On a TV, Cinemeta's story too: the page uses the shorter one (more room on one screen).
-        if (tv) ModernPlatform.async({ TitleDetails.cinemetaStory(HomeModel.addonsNow(), m.type, m.id) }) { r -> r.getOrNull()?.let { TitleTv.story[m.id] = it } }
+        ModernPlatform.async({ TitleDetails.cinemetaStory(HomeModel.addonsNow(), m.type, m.id) }) { r -> r.getOrNull()?.let { TitleTv.story[m.id] = it } }
         ModernPlatform.async({ HomeModel.addonsNow().let { all -> TitleDetails.load(all, HomeModel.metaSource(all, m.type, m.id), m.type, m.id) } }) { r ->
             done()
             r.onSuccess { full = it }.onFailure { error = "Couldn't load this title: " + Http.describe(it) }
@@ -217,6 +220,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     val toPlay: () -> Unit = {
         scope.launch {
             inEpisodes = false
+            lit = null
             androidx.compose.runtime.withFrameNanos { }; androidx.compose.runtime.withFrameNanos { }
             runCatching { play.requestFocus() }
             page.animateScrollTo(0)
@@ -263,21 +267,62 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
             // One screen, nothing to scroll (a TV): the title, its facts and story, Play best and the round
             // buttons; a show's seasons and episodes run sideways along the bottom. Down into the episodes,
             // the top shrinks to the show and the lit episode, so the row comes up into view; Up goes back.
+            val tmdbKey = Shared.text("tmdbKey")
+            var similar by remember(m.id) { mutableStateOf(ForYou.knownSimilar(m.id)) }
+            LaunchedEffect(m.id, tmdbKey, f != null) {
+                if (similar == null && f != null && tmdbKey.isNotBlank() && (f.type == "movie" || f.type == "series"))
+                    ModernPlatform.async({ ForYou.findSimilar(tmdbKey, f.type, f.id, f.name) }) { r -> similar = r.getOrNull() ?: emptyList() }
+            }
+            val likes = similar.orEmpty().distinctBy { it.id }
+            val shows = f != null && episodes.isNotEmpty() && !collection
+            // The shelf along the bottom: a show's episodes, and below them More like this; a film's More like this.
+            var shelf by remember(m.id) { mutableStateOf(0) } // 0 = episodes (a show), 1 = More like this
+            val epReq = remember { FocusRequester() }
+            val likeReq = remember { FocusRequester() }
+            fun swap(to: Int) = scope.launch {
+                shelf = to
+                repeat(6) { androidx.compose.runtime.withFrameNanos { }; if (runCatching { (if (to == 0) epReq else likeReq).requestFocus() }.isSuccess) return@launch }
+            }
+            // One screen, nothing to scroll (a TV). Down into the shelf, the top shrinks to the title (and the
+            // lit episode) so the shelf comes into view; Up from its top goes back to Play best.
             Box(Modifier.fillMaxSize().clipToBounds()
                 .onPlayKey { targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) } }
+                .onKeyEvent { e ->
+                    if (e.key == androidx.compose.ui.input.key.Key.Menu && e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) { TitleTv.menu++; true } else false
+                }
                 .padding(start = Space.side(true), end = Space.side(true), top = 30.dp)) {
                 Column(
                     Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Column(Modifier.widthIn(max = 620.dp).animateContentSize(Motion.glide(320)), verticalArrangement = Arrangement.spacedBy(10.dp)) { head() }
-                    if (f != null && episodes.isNotEmpty() && !collection) {
-                        HintLine(if (inEpisodes) "OK Pick it  ·  Menu: play it  ·  Up: back to Play best" else "▶‖ Play best  ·  Down: episodes  ·  Back Leave")
-                        @Suppress("UNUSED_VARIABLE") val sc = seasonScores
-                        EpisodeStrip(episodes, shown, target?.video, today, watched, item,
-                            pickSeason = { season = it }, onLit = { lit = it }, onInside = { if (it) inEpisodes = true },
-                            onUp = toPlay, click = pickEpisode, menu = { episodeMenu = it })
-                    } else HintLine("▶‖ Play best  ·  OK Choose  ·  Menu: more  ·  Back Leave")
+                    HintLine(when {
+                        inEpisodes && shelf == 0 && shows -> "OK Pick it  ·  Menu: play it  ·  Up: back to Play best" + if (likes.isNotEmpty()) "  ·  Down: more like this" else ""
+                        inEpisodes -> "OK Open  ·  Up: back" + if (shows) " to the episodes" else " to Play best"
+                        shows -> "▶‖ Play best  ·  Down: episodes  ·  Menu: more  ·  Back Leave"
+                        likes.isNotEmpty() -> "▶‖ Play best  ·  Down: more like this  ·  Menu: more  ·  Back Leave"
+                        else -> "▶‖ Play best  ·  OK Choose  ·  Menu: more  ·  Back Leave"
+                    })
+                    androidx.compose.animation.AnimatedContent(if (shows) shelf else 1, label = "shelf",
+                        transitionSpec = {
+                            val down = targetState > initialState
+                            (androidx.compose.animation.slideInVertically(Motion.glide(360)) { if (down) it / 3 else -it / 3 } + androidx.compose.animation.fadeIn(Motion.fade(240))) togetherWith
+                                (androidx.compose.animation.slideOutVertically(Motion.glide(300)) { if (down) -it / 3 else it / 3 } + androidx.compose.animation.fadeOut(Motion.fade(160)))
+                        },
+                    ) { which ->
+                        if (which == 0 && shows) {
+                            @Suppress("UNUSED_VARIABLE") val sc = seasonScores
+                            EpisodeStrip(episodes, shown, target?.video, today, watched, item,
+                                pickSeason = { season = it }, onLit = { lit = it }, onInside = { if (it) inEpisodes = true },
+                                onUp = toPlay, click = pickEpisode, menu = { episodeMenu = it },
+                                entry = epReq, onDown = if (likes.isNotEmpty()) ({ swap(1) }) else null)
+                        } else if (likes.isNotEmpty()) {
+                            LikeShelf(likes, likeReq, onInside = { if (it) inEpisodes = true },
+                                onUp = { if (shows) swap(0) else toPlay() }) { p ->
+                                openTitle(Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id)))
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -310,6 +355,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                         }) { pickEpisode(v) }
                     }
                 }
+                if (f != null) item(key = "like") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { DetailsSection(f, item, tv, openTitle, part = "more") } }
             }
         }
 
@@ -381,7 +427,7 @@ private fun Heads(
     if (!tv) Spacer(Modifier.height(150.dp))
     // The poster (the one you opened it from flies here) beside the badge, the name and the facts.
     Row(Modifier.rise(0), horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 14.dp), verticalAlignment = Alignment.Bottom) {
-        val pw = if (tv) 112.dp else 96.dp
+        val pw by androidx.compose.animation.core.animateDpAsState(if (tv) (if (compact) 72.dp else 112.dp) else 96.dp, Motion.glide(320), label = "poster")
         Box(Modifier.size(pw, pw * 1.5f).clip(RoundedCornerShape(10.dp)).background(Ink.raised).flyTarget(m.id)) {
             val pic = Posters.of(m.id, m.poster.takeUnless { Posters.standIn(it) }.orEmpty()).ifEmpty { f?.poster.orEmpty() }
             if (pic.isNotEmpty()) AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -400,6 +446,12 @@ private fun Heads(
                 f?.certification.orEmpty(),
             ).filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
             Text(facts.ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // Who made it and who's in it, in one line (kept in place while the details load).
+            val people = listOfNotNull(
+                f?.director?.take(2)?.takeIf { it.isNotEmpty() }?.let { "Dir. " + it.joinToString(", ") },
+                f?.cast?.take(3)?.takeIf { it.isNotEmpty() }?.joinToString(", "),
+            ).joinToString("  ·  ")
+            Text(people.ifEmpty { " " }, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
         }
     }
     if (error.isNotEmpty()) Text(error, fontFamily = Body, fontSize = T.body, color = Ink.amber)
@@ -427,10 +479,10 @@ private fun Heads(
         // What the row already knew, until the details come: the facts and the story keep their places
         // (no line arriving later and pushing Play best down).
         val long = f?.description?.ifBlank { null } ?: m.description
-        val alt = if (tv) TitleTv.story[m.id] else null
-        val story = if (!alt.isNullOrBlank() && (long.isBlank() || alt.length < long.length)) alt else long
-        // The story, once: on a phone, tap it for all of it (its last line fades while there's more).
+        val alt = TitleTv.story[m.id]
+        // The story, once: the shorter of the two (Cinemeta's is often tidier); on a phone, a tap opens the full one.
         var whole by remember(m.id) { mutableStateOf(false) }
+        val story = if (!whole && !alt.isNullOrBlank() && (long.isBlank() || alt.length < long.length)) alt else long
         var cut by remember(m.id) { mutableStateOf(false) }
         val fade = !tv && cut && !whole
         val lines = if (tv) (if (f != null && f.type != "movie") 3 else 5) else 4
@@ -481,7 +533,7 @@ private fun Heads(
             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = w != null, onClick = onStreams).padding(vertical = 6.dp))
     }
     Column(Modifier.rise(3), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TitleActions(m, f, item, w, tv, target?.kind == WatchState.Kind.RESUME, onFromStart, onCheck)
+        TitleActions(m, f, item, w, tv, target?.kind == WatchState.Kind.RESUME, onFromStart, onCheck, play)
     }
     if (!tv && f != null && f.type != "movie" && WatchState.episodes(f).isNotEmpty()) {
         Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
@@ -509,8 +561,31 @@ private fun playLabel(f: Full, t: WatchState.Target, item: LibraryItems.Info?): 
     }
 }
 
+/** More like this, as the TV title page's shelf: posters in a row (Up goes back). */
+@Composable
+private fun LikeShelf(likes: List<ForYou.Pick>, entry: FocusRequester, onInside: (Boolean) -> Unit, onUp: () -> Unit, open: (ForYou.Pick) -> Unit) {
+    val up = Modifier.onPreviewKeyEvent { e ->
+        if (e.key == androidx.compose.ui.input.key.Key.DirectionUp && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) { onUp(); true } else false
+    }
+    Column(Modifier.padding(top = 8.dp).onFocusChanged { onInside(it.hasFocus) }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("More like this", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        PinOnTv(true, 0.dp) {
+            LazyRow(up, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+                itemsIndexed(likes, key = { _, p -> p.id }) { i, p ->
+                    val mm = Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id))
+                    Box(if (i == 0) Modifier.focusRequester(entry) else Modifier) { Poster(mm, true, showName = false) { open(p) } }
+                }
+            }
+        }
+    }
+}
+
 /** The TV title page's shorter story (Cinemeta's), by title id. */
-object TitleTv { val story = androidx.compose.runtime.mutableStateMapOf<String, String>() }
+object TitleTv {
+    val story = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** Goes up with each press of the remote's Menu key on a title page (opens More). */
+    var menu by mutableStateOf(0)
+}
 
 /** The stream line's "still finding" (shown as [FindingLine]). */
 private const val FINDING = "\u0000finding"
@@ -673,6 +748,7 @@ private fun StreamRow(text: String, detail: String, picked: Boolean, click: () -
 private fun EpisodeStrip(
     episodes: List<Video>, shown: Int?, target: Video?, today: String, watched: Set<String>, item: LibraryItems.Info?,
     pickSeason: (Int) -> Unit, onLit: (Video?) -> Unit, onInside: (Boolean) -> Unit, onUp: () -> Unit, click: (Video) -> Unit, menu: (Video) -> Unit,
+    entry: FocusRequester? = null, onDown: (() -> Unit)? = null,
 ) {
     // Up from the strip's top row goes back to Play best (it's out of view while you're down here).
     val up = Modifier.onPreviewKeyEvent { e ->
@@ -695,9 +771,14 @@ private fun EpisodeStrip(
         else Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
         // The lit episode stays at the left edge (as Browse's rows).
         PinOnTv(true, 0.dp) {
-        LazyRow(if (seasons.size > 1) Modifier else up, state = row, horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+        val down = Modifier.onPreviewKeyEvent { e ->
+            if (onDown != null && e.key == androidx.compose.ui.input.key.Key.DirectionDown && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) { onDown(); true } else false
+        }
+        val entryId = (these.firstOrNull { it.id == target?.id } ?: these.firstOrNull())?.id
+        LazyRow((if (seasons.size > 1) Modifier else up).then(down), state = row, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
             items(these, key = { it.id }) { v ->
-                EpisodeCard(v, today, weekAgo, watched, item, v.id == target?.id, onLit = { onLit(v) }, menu = { menu(v) }) { click(v) }
+                EpisodeCard(v, today, weekAgo, watched, item, v.id == target?.id, onLit = { onLit(v) }, menu = { menu(v) },
+                    modifier = if (entry != null && v.id == entryId) Modifier.focusRequester(entry) else Modifier) { click(v) }
             }
         }
         }
@@ -707,7 +788,7 @@ private fun EpisodeStrip(
 @Composable
 private fun EpisodeCard(
     v: Video, today: String, weekAgo: String, watched: Set<String>, item: LibraryItems.Info?, isTarget: Boolean,
-    onLit: () -> Unit, menu: () -> Unit, click: () -> Unit,
+    onLit: () -> Unit, menu: () -> Unit, modifier: Modifier = Modifier, click: () -> Unit,
 ) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(12.dp)
@@ -727,9 +808,9 @@ private fun EpisodeCard(
     val loud = isTarget || fresh
     val cfg = Ratings.Config(Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null }), Shared.flag("ratingsVotes"), Shared.flag("ratingsPercent"))
     val score = Ratings.episodeShort(v.id, cfg)
-    Column(Modifier.width(240.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.width(208.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+            modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .focusLook(ring, shape, rest = if (isTarget) Ink.amber else Color.Transparent, restWidth = 2.dp, grow = true)
                 .clip(shape).background(Ink.raised)
                 .onFocusChanged { if (it.isFocused) onLit() }
@@ -879,7 +960,7 @@ private fun RoundAction(icon: ImageVector, label: String, on: Boolean, tv: Boole
  */
 @Composable
 private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?, tv: Boolean, resuming: Boolean,
-                         onFromStart: () -> Unit, onCheck: () -> Unit) {
+                         onFromStart: () -> Unit, onCheck: () -> Unit, play: FocusRequester? = null) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     @Suppress("UNUSED_VARIABLE") val version = Library.version
     @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
@@ -965,7 +1046,7 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
         horizontalArrangement = if (tv) Arrangement.spacedBy(14.dp) else Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
     ) {
-        val each = if (tv) Modifier else Modifier.width(68.dp)
+        val each = if (tv) Modifier.focusProperties { if (play != null) up = play } else Modifier.width(68.dp)
         RoundAction(Icons.Outlined.ShoppingBasket, if (ready.isEmpty()) "Basket" else "In $ready", ready.isNotEmpty(), tv, each) { open = "basket" }
         RoundAction(Icons.Outlined.ShoppingCartCheckout, if (basket) "In Checkout" else "Checkout", basket, tv, each) {
             MyQueue.toggleBasket(id, type, name, year)
@@ -992,6 +1073,9 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
     if (sits.isNotEmpty()) Text(sits.joinToString("  ·  "), fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
     // What a press just did ("Added to Next watch"), as the app's one short message at the bottom.
     LaunchedEffect(note) { if (note.isNotEmpty()) { Say.it(note); note = "" } }
+    // The remote's Menu key, anywhere on the page: More.
+    val menuAt = remember { TitleTv.menu }
+    LaunchedEffect(TitleTv.menu) { if (TitleTv.menu != menuAt) open = "more" }
 
     when (open) {
         "basket" -> ActionPanel(
@@ -1066,51 +1150,42 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
 private fun ListsPanel(id: String, type: String, name: String, year: String, say: (String) -> Unit, onClose: () -> Unit) {
     var naming by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { SharedModel.refresh() }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+    val first = remember { FocusRequester() }
+    PanelShell("Lists · $name", "", onClose, focus = first) {
         @Suppress("UNUSED_VARIABLE") val v = Library.version
         @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
         @Suppress("UNUSED_VARIABLE") val sv = SharedModel.version
         val mine = MyListsModel.all()
         val shared = if (Kids.locked()) emptyList() else SharedModel.mine()
-        val first = remember { FocusRequester() }
         var placed = false
         fun Modifier.firstOne(): Modifier = if (placed) this else { placed = true; this.focusRequester(first) }
-        val shape = RoundedCornerShape(16.dp)
-        Column(
-            Modifier.widthIn(min = 300.dp, max = 460.dp).heightIn(max = 600.dp).clip(shape).background(Ink.raised).border(1.dp, Ink.line, shape)
-                .verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Lists · $name", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (mine.isEmpty() && shared.isEmpty()) Text("No lists yet: make one, with this on it.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
-            if (mine.isNotEmpty()) Text("Your lists", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
-            mine.forEach { l ->
-                val there = MyListsModel.has(l, id)
-                Button(if (there) "✓  ${l.name}" else l.name, Modifier.fillMaxWidth().firstOne(), kind = if (there) Kind.Main else Kind.Second) {
-                    val now = MyListsModel.toggle(l, id, type, name, year)
-                    say(if (now) "On ${l.name}: in Basket › ${l.name}" else "Taken off ${l.name}")
-                }
+        if (mine.isEmpty() && shared.isEmpty()) Text("Make a list, with this on it.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+        if (mine.isNotEmpty()) Text("Your lists", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+        mine.forEach { l ->
+            val there = MyListsModel.has(l, id)
+            Button(if (there) "✓  ${l.name}" else l.name, Modifier.fillMaxWidth().firstOne(), kind = if (there) Kind.Main else Kind.Second) {
+                val now = MyListsModel.toggle(l, id, type, name, year)
+                say(if (now) "On ${l.name}: in Basket › ${l.name}" else "Taken off ${l.name}")
             }
-            if (shared.isNotEmpty()) {
-                Text("Shared lists", fontFamily = Mono, fontSize = T.meta, color = Ink.dim, modifier = Modifier.padding(top = 6.dp))
-                shared.forEach { s ->
-                    val already = SharedModel.views[s.list]?.items?.any { it.title == id } == true
-                    val shown = SharedModel.views[s.list]?.name ?: s.name
-                    Button(if (already) "✓  $shown" else shown, Modifier.fillMaxWidth().firstOne(), kind = if (already) Kind.Main else Kind.Second) {
-                        if (already) say("Already on $shown: take it off from the list's page")
-                        else {
-                            say("Adding to $shown…")
-                            SharedModel.run(s, { app.stremiolite.SharedLists.add(it, id, if (type == "series") "series" else "movie", name, year) }) { e ->
-                                say(e ?: "On $shown: everyone there can vote for it")
-                            }
+        }
+        if (shared.isNotEmpty()) {
+            Text("Shared lists", fontFamily = Mono, fontSize = T.meta, color = Ink.dim, modifier = Modifier.padding(top = 6.dp))
+            shared.forEach { s ->
+                val already = SharedModel.views[s.list]?.items?.any { it.title == id } == true
+                val shown = SharedModel.views[s.list]?.name ?: s.name
+                Button(if (already) "✓  $shown" else shown, Modifier.fillMaxWidth().firstOne(), kind = if (already) Kind.Main else Kind.Second) {
+                    if (already) say("Already on $shown: take it off from the list's page")
+                    else {
+                        say("Adding to $shown…")
+                        SharedModel.run(s, { app.stremiolite.SharedLists.add(it, id, if (type == "series") "series" else "movie", name, year) }) { e ->
+                            say(e ?: "On $shown: everyone there can vote for it")
                         }
                     }
                 }
             }
-            Button("New list…", Modifier.fillMaxWidth().firstOne(), icon = Icons.Outlined.Add, kind = Kind.Quiet) { naming = true }
-            Button("Done", Modifier.fillMaxWidth(), kind = Kind.Quiet, click = onClose)
         }
-        LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { first.requestFocus() } }
+        Button("New list…", Modifier.fillMaxWidth().firstOne(), icon = Icons.Outlined.Add, kind = Kind.Quiet) { naming = true }
+        Button("Done", Modifier.fillMaxWidth(), kind = Kind.Quiet, click = onClose)
     }
     if (naming) NameDialog("New list, with $name on it", "") { n ->
         naming = false

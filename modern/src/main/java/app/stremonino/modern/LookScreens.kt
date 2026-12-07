@@ -84,9 +84,11 @@ object Look {
 
 /** The clock (Classic's choice), ticking; nothing when it's off. */
 @Composable
-fun ClockText(tv: Boolean) {
+fun ClockText(tv: Boolean, short: Boolean = false) {
     @Suppress("UNUSED_VARIABLE") val v = Look.clockVersion
-    val pattern = Look.clock().second
+    val chosen = Look.clock().second
+    // Short (the TV menu shut): just the time.
+    val pattern = if (short && chosen.isNotEmpty()) "HH:mm" else chosen
     if (pattern.isEmpty()) return
     val fmt = remember(pattern) { java.text.SimpleDateFormat(pattern, java.util.Locale.UK) }
     var now by remember { mutableStateOf(fmt.format(java.util.Date())) }

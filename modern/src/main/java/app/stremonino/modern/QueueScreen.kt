@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.HighQuality
@@ -684,7 +685,8 @@ fun WatchingScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     }
     val nowLists = myLists.filterIsInstance<MyListsModel.Entry.Mine>().filter { it.l.on(MyListsModel.hour) }
     val openList = MyListsModel.open
-    if (tv) { BasketPanes(all, q.marks, myLists, onOpen); return }
+    // The stick has the phone's Basket too (one feed, in blocks), and Back closes a folder there as well.
+    BackHandler(enabled = open != null && tv) { QueueNav.folder = null; QueueNav.note = "" }
     Box(Modifier.fillMaxSize()) {
         if (openList != null) {
             MyListScreen(openList, tv, pad, onOpen)
@@ -1481,15 +1483,15 @@ internal fun BasketHome(
         if (items.isNotEmpty()) item(key = key) { ShelfRow(title, icon, items, pad, badge, open, tap(f), hold(f)) }
     }
     LazyColumn(
-        Modifier.fillMaxSize().statusBarsPadding(),
+        Modifier.fillMaxSize().then(if (LocalTv.current) Modifier else Modifier.statusBarsPadding()),
         state = QueueNav.overview,
         contentPadding = PaddingValues(top = Space.top(false), bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScreenTop("Basket", false, actions = { RefreshAllLine(false) })
-                StreamBanner(false)
+                ScreenTop("Basket", LocalTv.current, actions = { RefreshAllLine(LocalTv.current) })
+                StreamBanner(LocalTv.current)
                 if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = T.small, color = Ink.amber)
             }
         }
@@ -1625,8 +1627,9 @@ private fun CalendarWidget(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
                     val isToday = day == today
                     val sel = picked == day
                     val cell = RoundedCornerShape(8.dp)
+                    val dayRing = rememberFocus()
                     Box(
-                        Modifier.weight(1f).height(36.dp).clip(cell)
+                        Modifier.weight(1f).height(36.dp).focusLook(dayRing, cell).clip(cell)
                             .background(if (sel) Ink.amber else if (has) Ink.amberTint else Color.Transparent)
                             .border(if (isToday) 1.5.dp else 0.dp, if (isToday) Ink.amber else Color.Transparent, cell)
                             .clickable(enabled = has) { picked = if (sel) null else day },
@@ -1670,7 +1673,8 @@ private fun BasketIcons(all: Map<WFolder, List<Queue.Item>>, pad: androidx.compo
 @Composable
 private fun IconTile(icon: ImageVector, label: String, count: Int, click: () -> Unit) {
     val shape = RoundedCornerShape(50)
-    Column(Modifier.width(76.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = click).padding(vertical = 4.dp),
+    val ring = rememberFocus()
+    Column(Modifier.width(76.dp).focusLook(ring, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).clickable(onClick = click).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(52.dp).clip(shape).border(1.dp, Ink.line, shape), contentAlignment = Alignment.Center) { Glyph(icon, Ink.text, IconSize.big) }
         Text(label + if (count > 0) " · $count" else "", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.small, color = Ink.text, maxLines = 1)
@@ -1684,7 +1688,8 @@ private fun Tonight(f: WFolder, i: Queue.Item, pad: androidx.compose.ui.unit.Dp,
     val meta = metaOfItem(i)
     val wide = if (i.titleId.startsWith("tt")) "https://images.metahub.space/background/medium/${i.titleId}/img" else ""
     val label = when (f) { WFolder.CONTINUE -> "CARRY ON"; WFolder.READY -> "READY"; else -> "NEXT WATCH" }
-    Box(Modifier.padding(horizontal = pad).fillMaxWidth().height(220.dp).clip(shape).background(Ink.raised).clickable { onOpen(meta) }) {
+    val ring = rememberFocus()
+    Box(Modifier.padding(horizontal = pad).fillMaxWidth().height(220.dp).focusLook(ring, shape).clip(shape).background(Ink.raised).clickable { onOpen(meta) }) {
         if (wide.isNotEmpty()) coil.compose.AsyncImage(model = wide, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else PosterImage(i.titleId, i.type, meta.poster, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.25f to Color.Transparent, 1f to Ink.scrim)))
@@ -1706,7 +1711,8 @@ private fun ShelfRow(
     open: () -> Unit, tap: (Queue.Item) -> Unit, hold: (Queue.Item) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically,
+        val rt = LocalTv.current
+        Row(Modifier.fillMaxWidth().then(if (rt) Modifier else Modifier.clickable(onClick = open)).padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // Name and count take what they need; See all keeps to the right.
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1715,22 +1721,43 @@ private fun ShelfRow(
                     modifier = Modifier.weight(1f, fill = false))
                 Text("${items.size}", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
             }
-            Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber, maxLines = 1)
+            if (!rt) Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber, maxLines = 1)
         }
-        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(items.take(20), key = { it.id }) { i -> BasketPoster(i, badge(i), { tap(i) }, { hold(i) }) }
+        val tv = LocalTv.current
+        val spot = Spots.of("basket:" + title)
+        PinOnTv(tv, pad) {
+            androidx.compose.foundation.lazy.LazyRow(Modifier.then(if (tv) Modifier.spotGroup(spot) else Modifier),
+                contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 10.dp)) {
+                itemsIndexed(items.take(20), key = { _, it -> it.id }) { k, i ->
+                    BasketPoster(i, badge(i), { tap(i) }, { hold(i) },
+                        if (tv) Modifier.spotItem(spot, i.id, first = k == 0, screen = "basket", key = "basket:" + title) else Modifier)
+                }
+                // A TV opens the whole shelf from its end (a phone presses its heading).
+                if (tv) item(key = "seeall") {
+                    val ring = rememberFocus()
+                    val sh = RoundedCornerShape(10.dp)
+                    Box(Modifier.size(120.dp, 180.dp).focusLook(ring, sh, rest = Ink.line, grow = true).clip(sh)
+                        .background(if (ring.on) Ink.raised else Ink.groundAt(0.6f)).clickable(onClick = open), contentAlignment = Alignment.Center) {
+                        Text("See all ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.amber)
+                    }
+                }
+            }
         }
     }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun BasketPoster(i: Queue.Item, badge: String, click: () -> Unit, hold: () -> Unit) {
-    val w = 110.dp
+private fun BasketPoster(i: Queue.Item, badge: String, click: () -> Unit, hold: () -> Unit, modifier: Modifier = Modifier) {
+    val tv = LocalTv.current
+    val w = if (tv) 120.dp else 110.dp
     val shape = RoundedCornerShape(10.dp)
+    val ring = rememberFocus()
     val loud = badge == "plays" || badge == "checking…" || badge.endsWith("left")
     val prog = if (badge.endsWith("left")) Library.info(i.titleId)?.let { x -> if (x.duration > 0 && x.offset > 1) (x.offset.toFloat() / x.duration).coerceIn(0f, 1f) else null } else null
-    Box(Modifier.size(w, w * 1.5f).clip(shape).background(Ink.raised).combinedClickable(onClick = click, onLongClick = hold)) {
+    Box(modifier.size(w, w * 1.5f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised)
+        .then(if (tv) Modifier.onMenuKey(hold).onPlayKey { MyQueue.toggleBasket(i.titleId.ifEmpty { i.id }, i.type, i.name, i.year); Say.it("${i.name}: Checkout") } else Modifier)
+        .combinedClickable(onClick = click, onLongClick = hold)) {
         PosterImage(i.titleId, i.type, Library.poster(i.titleId), Modifier.fillMaxSize())
         if (badge.isNotEmpty()) Text(badge, fontFamily = Mono, fontSize = T.small, color = if (loud) Ink.onAmber else Ink.onScrim, maxLines = 1,
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(if (loud) Ink.amber else Ink.scrim)

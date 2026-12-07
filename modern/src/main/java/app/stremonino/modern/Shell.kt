@@ -104,12 +104,14 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         // The screen beneath stays as it was (its scroll, its place) while a title is open over it.
         // Back from a title (TV): the remote goes back where it was, by the screens' own route memory.
         var hadTitle by remember { mutableStateOf(false) }
+        // Where the remote was when the title opened (the poster), noted before the title page takes it.
+        var cameFrom by remember { mutableStateOf<Spot?>(null) }
         LaunchedEffect(open == null) {
             if (open != null) { hadTitle = true; return@LaunchedEffect }
             if (!hadTitle || !tv) return@LaunchedEffect
-            repeat(6) {
+            repeat(10) {
                 androidx.compose.runtime.withFrameNanos { }
-                if (Spots.lastAnywhere()?.focus() == true) return@LaunchedEffect
+                if ((cameFrom ?: Spots.lastAnywhere())?.focus() == true) return@LaunchedEffect
             }
         }
         // With a title open, the screen beneath sinks back a little: blurred where the phone can (Android 12
@@ -127,6 +129,9 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         var shown by remember { mutableStateOf<Meta?>(null) }
         // The poster it was opened from flies in; on Back it flies home ([Fly]).
         val flyScope = androidx.compose.runtime.rememberCoroutineScope()
+        var wasOpen by remember { mutableStateOf(false) }
+        if (title != null && !wasOpen) { cameFrom = Spots.lastAnywhere(); wasOpen = true }
+        if (title == null && wasOpen) wasOpen = false
         if (title != null && shown?.id != title.id) { Fly.start(title.id); shown = title }
         LaunchedEffect(title == null) { if (title == null) shown?.let { Fly.back(it.id, flyScope) } }
         androidx.compose.animation.AnimatedVisibility(
@@ -291,6 +296,10 @@ private val RAIL_OPEN = 240.dp
 @Composable
 private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content: @Composable () -> Unit) {
     var opened by remember { mutableStateOf(false) }
+    // The menu opens once the remote has rested on it a moment, so a page that's still placing the
+    // remote (an Index folder opening) doesn't flash the menu open on the way.
+    var railHas by remember { mutableStateOf(false) }
+    LaunchedEffect(railHas) { if (railHas) { kotlinx.coroutines.delay(140); opened = true } else opened = false }
     val here = remember { androidx.compose.ui.focus.FocusRequester() }
     val tabs = shownTabs()
     val width by androidx.compose.animation.core.animateDpAsState(
@@ -301,25 +310,33 @@ private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content:
             androidx.compose.foundation.layout.Spacer(Modifier.width(RAIL_SHUT))
             Box(Modifier.weight(1f).fillMaxHeight()) { content() }
         }
-        if (opened) Box(Modifier.fillMaxSize().background(Ink.groundAt(0.6f)))
+        // The screen dims as the menu opens (and clears as it shuts), on the app's one curve.
+        val dim by androidx.compose.animation.core.animateFloatAsState(if (opened) 1f else 0f, Motion.glide(260), label = "dim")
+        if (dim > 0.01f) Box(Modifier.fillMaxSize().background(Ink.groundAt(0.6f * dim)))
         Column(
             Modifier.width(width).fillMaxHeight().background(Ink.bar)
-                .onFocusChanged { opened = it.hasFocus }
+                .onFocusChanged { railHas = it.hasFocus }
                 .focusProperties { enter = { if (current in tabs) here else androidx.compose.ui.focus.FocusRequester.Default } }
                 .focusGroup()
                 .padding(horizontal = 12.dp, vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(if (opened) "Stremonino" else "S", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading,
-                color = if (opened) Ink.text else Ink.amber, maxLines = 1,
-                modifier = Modifier.padding(start = 16.dp, bottom = 20.dp))
+            // Who's watching: the profile's name when open, its initial when shut.
+            val who = Profiles.current()?.name?.ifBlank { null } ?: "Stremonino"
+            Box(Modifier.padding(start = 16.dp, bottom = 20.dp).height(36.dp), contentAlignment = Alignment.CenterStart) {
+                androidx.compose.animation.Crossfade(opened, animationSpec = Motion.fade(220), label = "who") { o ->
+                    Text(if (o) who else who.take(1).uppercase(), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading,
+                        color = if (o) Ink.text else Ink.amber, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
             tabs.forEach { t ->
                 RailItem(t, t == current, opened, needsYou(t), if (t == current) Modifier.focusRequester(here) else Modifier) { pick(t) }
             }
             // The clock (You › Look), under the menu.
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             Box(Modifier.fillMaxWidth(), contentAlignment = if (opened) Alignment.CenterStart else Alignment.Center) {
-                Box(Modifier.padding(start = if (opened) 16.dp else 0.dp)) { ClockText(tv = true) }
+                // Shut, only the time fits (no date cut in half).
+                Box(Modifier.padding(start = if (opened) 16.dp else 0.dp)) { ClockText(tv = true, short = !opened) }
             }
         }
     }
@@ -343,10 +360,13 @@ private fun RailItem(t: Tab, on: Boolean, opened: Boolean, count: Int, modifier:
             TabIcon(t, color)
             if (count > 0 && !opened) Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp)) { CountBadge(count) }
         }
-        if (opened) {
-            Text(t.label, fontFamily = Body, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, fontSize = T.title,
-                color = color, maxLines = 1, modifier = Modifier.weight(1f))
-            if (count > 0) CountBadge(count)
+        androidx.compose.animation.AnimatedVisibility(opened, Modifier.weight(1f),
+            enter = androidx.compose.animation.fadeIn(Motion.fade(260)), exit = androidx.compose.animation.fadeOut(Motion.fade(120))) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t.label, fontFamily = Body, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, fontSize = T.title,
+                    color = color, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
+                if (count > 0) CountBadge(count)
+            }
         }
     }
 }
