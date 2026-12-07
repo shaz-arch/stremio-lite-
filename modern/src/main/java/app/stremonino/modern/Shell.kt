@@ -229,13 +229,13 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                         androidx.compose.animation.fadeIn(Motion.fade(220)) togetherWith androidx.compose.animation.fadeOut(Motion.fade(140))
                     // In: the page grows out of its tile; what's behind eases back and fades.
                     b.depth > a.depth -> (androidx.compose.animation.fadeIn(Motion.fade(240)) +
-                        androidx.compose.animation.scaleIn(Motion.glide(420), initialScale = 0.9f, transformOrigin = origin(PageMotion.from))) togetherWith
+                        androidx.compose.animation.scaleIn(Motion.glide(420), initialScale = 0.9f, transformOrigin = origin(b.page?.from))) togetherWith
                         (androidx.compose.animation.fadeOut(Motion.fade(200)) + androidx.compose.animation.scaleOut(Motion.glide(420), targetScale = 1.04f))
                     // Back: the page shrinks into the tile it came from; what's behind comes forward again.
                     else -> (androidx.compose.animation.fadeIn(Motion.fade(260)) +
                         androidx.compose.animation.scaleIn(Motion.glide(420), initialScale = 1.04f)) togetherWith
                         (androidx.compose.animation.fadeOut(Motion.leave(240)) +
-                            androidx.compose.animation.scaleOut(Motion.leave(340), targetScale = 0.9f, transformOrigin = origin(PageMotion.backTo)))
+                            androidx.compose.animation.scaleOut(Motion.leave(340), targetScale = 0.9f, transformOrigin = origin(a.page?.from)))
                 }
             },
         ) { shown ->
