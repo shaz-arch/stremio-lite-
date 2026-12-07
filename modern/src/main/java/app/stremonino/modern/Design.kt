@@ -460,8 +460,11 @@ object Spots {
     fun of(key: String): Spot = map.getOrPut(key) { Spot() }
     /** The group the remote was last in, per screen ("browse", "basket"). */
     private val last = HashMap<String, String>()
-    fun noteLast(screen: String, key: String) { last[screen] = key }
+    /** The group the remote was last in, on any screen (where Back from a title page lands). */
+    private var lastAny: String? = null
+    fun noteLast(screen: String, key: String) { last[screen] = key; lastAny = key }
     fun lastOf(screen: String): Spot? = last[screen]?.let { map[it] }
+    fun lastAnywhere(): Spot? = lastAny?.let { map[it] }
 }
 
 /** A group whose way in lands on its [Spot]. */

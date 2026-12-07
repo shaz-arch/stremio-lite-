@@ -56,7 +56,6 @@ import androidx.compose.material.icons.outlined.Settings
 import app.stremiolite.Meta
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.animation.togetherWith
 
 /** The tabs, as Classic's Home sections: Watching, Browse, Index, App, then Settings. */
@@ -102,51 +101,47 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         }
     }
     Box(Modifier.fillMaxSize()) {
-        // The screen beneath stays as it was (its scroll, its place) while a title is open over it; the
-        // remote can't wander onto it.
-        val beneath = remember { androidx.compose.ui.focus.FocusRequester() }
+        // The screen beneath stays as it was (its scroll, its place) while a title is open over it.
+        // Back from a title (TV): the remote goes back where it was, by the screens' own route memory.
         var hadTitle by remember { mutableStateOf(false) }
-        // Back from a title: the remote lands where it was (the poster you opened it from).
         LaunchedEffect(open == null) {
             if (open != null) { hadTitle = true; return@LaunchedEffect }
             if (!hadTitle || !tv) return@LaunchedEffect
-            repeat(2) { androidx.compose.runtime.withFrameNanos { } }
-            runCatching { beneath.requestFocus() }
+            repeat(6) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (Spots.lastAnywhere()?.focus() == true) return@LaunchedEffect
+            }
         }
         // With a title open, the screen beneath sinks back a little: blurred where the phone can (Android 12
         // and later), dimmed and slightly smaller everywhere. It comes forward again as the title goes.
         val depth by androidx.compose.animation.core.animateFloatAsState(if (open != null) 1f else 0f,
             if (open != null) Motion.glide(420) else Motion.leave(380), label = "depth")
-        @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-        Box(Modifier.fillMaxSize().focusRequester(beneath).focusRestorer()
-            .graphicsLayer { val k = 1f - 0.035f * depth; scaleX = k; scaleY = k }
+        Box(Modifier.fillMaxSize()
+            .then(if (depth > 0.001f) Modifier.graphicsLayer { val k = 1f - 0.035f * depth; scaleX = k; scaleY = k } else Modifier)
             .then(if (depth > 0.01f && CAN_BLUR) Modifier.blur((22 * depth).dp) else Modifier)) {
             Beneath(tab, { tab = it }, tv, { open = it }, onSignOut)
             if (depth > 0.01f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f * depth)))
         }
-        // The title page rises over it, and settles away on Back (another title fades across).
-        androidx.compose.animation.AnimatedContent(
-            title, Modifier.fillMaxSize(), label = "title", contentKey = { it?.id },
-            transitionSpec = {
-                val into = initialState == null
-                val away = targetState == null
-                when {
-                    into -> (androidx.compose.animation.fadeIn(Motion.fade(300)) + androidx.compose.animation.slideInVertically(Motion.glide(420)) { it / 12 }) togetherWith
-                        androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
-                    // Out as it came in: the same distance, and as long, eased in and out so it isn't a cut.
-                    away -> androidx.compose.animation.EnterTransition.None togetherWith
-                        (androidx.compose.animation.fadeOut(Motion.leave(380)) + androidx.compose.animation.slideOutVertically(Motion.leave(400)) { it / 12 })
-                    else -> androidx.compose.animation.fadeIn(Motion.fade(260)) togetherWith androidx.compose.animation.fadeOut(Motion.fade(200))
-                }
-            },
-        ) { t ->
-            if (t != null) {
+        // The title page rises over it and settles away on Back; it's only there while a title is open
+        // (nothing sits over the screen otherwise). Another title fades across.
+        var shown by remember { mutableStateOf<Meta?>(null) }
+        if (title != null && shown?.id != title.id) shown = title
+        androidx.compose.animation.AnimatedVisibility(
+            title != null, Modifier.fillMaxSize(),
+            enter = androidx.compose.animation.fadeIn(Motion.fade(300)) + androidx.compose.animation.slideInVertically(Motion.glide(420)) { it / 12 },
+            // Out as it came in: the same distance, and as long, eased in and out so it isn't a cut.
+            exit = androidx.compose.animation.fadeOut(Motion.leave(380)) + androidx.compose.animation.slideOutVertically(Motion.leave(400)) { it / 12 },
+        ) {
+            val t = shown ?: return@AnimatedVisibility
+            androidx.compose.animation.AnimatedContent(t, Modifier.fillMaxSize(), label = "title", contentKey = { it.id },
+                transitionSpec = { androidx.compose.animation.fadeIn(Motion.fade(260)) togetherWith androidx.compose.animation.fadeOut(Motion.fade(200)) },
+            ) { m ->
                 // Opened now, so it's the newest Back: it closes the title before anything beneath hears it.
-                BackHandler { open = null }
+                BackHandler(enabled = title != null) { open = null }
                 // The remote stays on the title page (it never wanders onto the screen beneath).
                 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
                 Box(Modifier.fillMaxSize().focusGroup().focusProperties { exit = { androidx.compose.ui.focus.FocusRequester.Cancel } }) {
-                    TitleScreen(t, tv, close = { open = null }, openTitle = { open = it })
+                    TitleScreen(m, tv, close = { open = null }, openTitle = { open = it })
                 }
             }
         }
