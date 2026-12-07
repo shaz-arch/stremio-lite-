@@ -377,9 +377,10 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                         nav.holder = ""
                         // The remote dropped off the page while it's open (what it was on went away):
                         // back where the map says, unless a move is already on its way.
-                        if (showing()) scope.launch {
+                        // (Not while the streams list is up over the page: the remote is meant to be there.)
+                        if (showing() && !panel) scope.launch {
                             androidx.compose.runtime.withFrameNanos { }
-                            if (showing() && !nav.inside && nav.job?.isActive != true) land(nav.at)
+                            if (showing() && !panel && !nav.inside && nav.job?.isActive != true) land(nav.at)
                         }
                     }
                 }
