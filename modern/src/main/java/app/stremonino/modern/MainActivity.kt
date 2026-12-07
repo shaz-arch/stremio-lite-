@@ -19,6 +19,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 
 class MainActivity : ComponentActivity() {
+    /**
+     * The remote's Back is always Back: Compose would otherwise use it to move the focus out of the
+     * group it's in (a row, the title page) and only go back once nothing is focused.
+     */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     /** Where the last press landed: the poster a title is opened from flies into the title page ([Fly]). */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) { Fly.touch = androidx.compose.ui.geometry.Offset(ev.x, ev.y); Fly.lit = null }

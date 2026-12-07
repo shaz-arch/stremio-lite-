@@ -323,13 +323,14 @@ fun Button(
 
 /** A toolbar choice (Films / Shows, a sort, a season): a pill, filled when it's the one picked. */
 @Composable
-fun ToolChip(label: String, on: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, click: () -> Unit) {
+fun ToolChip(label: String, on: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+             modifier: Modifier = Modifier, click: () -> Unit) {
     val tv = LocalTv.current
     val f = rememberFocus()
     val shape = RoundedCornerShape(50)
     val color = if (on) Ink.onAmber else Ink.text
     Row(
-        Modifier.heightIn(min = if (tv) 44.dp else 40.dp)
+        modifier.heightIn(min = if (tv) 44.dp else 40.dp)
             .focusLook(f, shape, rest = if (on) Color.Transparent else Ink.line)
             .clip(shape)
             .background(if (on) Ink.amber else if (f.on) Ink.raised else Color.Transparent)
