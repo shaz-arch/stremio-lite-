@@ -347,9 +347,11 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                     items(episodes.filter { it.season == shown }, key = { it.id }) { v ->
                         @Suppress("UNUSED_VARIABLE") val sc = seasonScores
                         EpisodeRow(v, tv, today, watched, item, target?.video?.id == v.id, toggleSeen = {
-                            val order = MetaParse.stremioOrder(f)
-                            if (v.id in watched) app.stremiolite.AccountLibrary.unwatch(Account.authKey, f.id, f.type, v.id, order)
-                            else app.stremiolite.AccountLibrary.markWatched(Account.authKey, f.id, f.type, f.name, v.id, order)
+                            f?.let { show ->
+                                val order = MetaParse.stremioOrder(show)
+                                if (v.id in watched) app.stremiolite.AccountLibrary.unwatch(Account.authKey, show.id, show.type, v.id, order)
+                                else app.stremiolite.AccountLibrary.markWatched(Account.authKey, show.id, show.type, show.name, v.id, order)
+                            }
                         }) { pickEpisode(v) }
                     }
                 }
