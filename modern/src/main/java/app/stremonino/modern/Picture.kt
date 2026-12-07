@@ -7,7 +7,6 @@ import android.media.AudioManager
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.os.Build
-import android.view.Display
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -90,11 +89,11 @@ object Picture {
     private fun read(c: Context): Found {
         // The screen: its biggest mode, and the HDR kinds it shows.
         val wm = c.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
-        @Suppress("DEPRECATION") val display: Display = wm.defaultDisplay
+        @Suppress("DEPRECATION") val display: android.view.Display = wm.defaultDisplay
         val height = display.supportedModes.maxOfOrNull { minOf(it.physicalWidth, it.physicalHeight) } ?: 1080
         @Suppress("DEPRECATION") val hdrTypes = display.hdrCapabilities?.supportedHdrTypes?.toSet().orEmpty()
-        val hdr10Screen = Display.HdrCapabilities.HDR_TYPE_HDR10 in hdrTypes
-        val dvScreen = Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION in hdrTypes
+        val hdr10Screen = android.view.Display.HdrCapabilities.HDR_TYPE_HDR10 in hdrTypes
+        val dvScreen = android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION in hdrTypes
 
         // The decoders: hardware ones only (software decoding 4K or AV1 won't keep up on a stick).
         val decoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder && hardware(it) }
