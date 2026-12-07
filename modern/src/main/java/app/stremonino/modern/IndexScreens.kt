@@ -304,7 +304,11 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
 
 /** One line of a list: a name, a dim detail on the right; the remote's highlight when focused. */
 @Composable
-fun ListLine(label: String, detail: String, tv: Boolean, modifier: Modifier = Modifier, click: () -> Unit) {
+fun ListLine(label: String, detail: String, tv: Boolean, click: () -> Unit) = ListLine(label, detail, tv, Modifier, click)
+
+/** [ListLine] with a modifier of its own (where it sits, what it reports). */
+@Composable
+fun ListLine(label: String, detail: String, tv: Boolean, modifier: Modifier, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Row(
