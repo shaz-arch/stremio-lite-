@@ -1315,8 +1315,9 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
 
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(320.dp).fillMaxHeight()) {
+        GlideHost(Modifier.fillMaxWidth().weight(1f)) {
         LazyColumn(
-            Modifier.fillMaxWidth().weight(1f).spotGroup(folders),
+            Modifier.fillMaxSize().spotGroup(folders),
             state = QueueNav.overview,
             contentPadding = PaddingValues(start = 32.dp, end = 12.dp, top = Space.top(tv), bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1377,6 +1378,7 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
             }
             item(key = "newlist") { NewListLine(tv) }
             block("Also yours", listOf(WFolder.ALL, WFolder.WATCHED, WFolder.FAVOURITES))
+        }
         }
         HintLine(if (rightHas) "OK Open  ·  Menu Actions  ·  Back Folders" else "OK Open  ·  Back Menu", Modifier.padding(start = 44.dp, bottom = 14.dp))
         }

@@ -257,8 +257,8 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
             androidx.compose.animation.AnimatedContent(
                 deep, Modifier.fillMaxSize(), label = "titlePages",
                 transitionSpec = {
-                    (androidx.compose.animation.slideInVertically { if (targetState) it else -it } + androidx.compose.animation.fadeIn()) togetherWith
-                        (androidx.compose.animation.slideOutVertically { if (targetState) -it else it } + androidx.compose.animation.fadeOut())
+                    (androidx.compose.animation.slideInVertically(Motion.glide(420)) { if (targetState) it else -it } + androidx.compose.animation.fadeIn(Motion.fade(260))) togetherWith
+                        (androidx.compose.animation.slideOutVertically(Motion.glide(420)) { if (targetState) -it else it } + androidx.compose.animation.fadeOut(Motion.fade(200)))
                 },
             ) { onDeep ->
                 if (!onDeep) Column(

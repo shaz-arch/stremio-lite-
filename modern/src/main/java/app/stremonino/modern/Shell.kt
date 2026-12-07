@@ -238,7 +238,7 @@ private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content:
     val here = remember { androidx.compose.ui.focus.FocusRequester() }
     val tabs = shownTabs()
     val width by androidx.compose.animation.core.animateDpAsState(
-        if (opened) RAIL_OPEN else RAIL_SHUT, androidx.compose.animation.core.tween(140), label = "rail")
+        if (opened) RAIL_OPEN else RAIL_SHUT, Motion.glide(260), label = "rail")
     BackHandler(enabled = atRoot && !opened) { runCatching { here.requestFocus() } }
     Box(Modifier.fillMaxSize().background(Ink.ground)) {
         Row(Modifier.fillMaxSize()) {

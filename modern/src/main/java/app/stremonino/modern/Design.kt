@@ -3,6 +3,13 @@ package app.stremonino.modern
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.drawOutline
+import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -137,6 +144,102 @@ class Focus {
 @Composable
 fun rememberFocus() = remember { Focus() }
 
+// ── O1: motion. One curve, one speed, for every glide in the app (as Stremio Origin's one knob) ──
+
+object Motion {
+    /** The whole app's pace: every animation takes this share of the time it asks for. */
+    const val SPEED = 0.83f
+    /** The strong ease-out: sheets, pills, the highlight, pages (cubic-bezier(.23,1,.32,1)). */
+    val Ease = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    /** Rows scrolling under the remote (cubic-bezier(.25,1,.5,1)). */
+    val Row = androidx.compose.animation.core.CubicBezierEasing(0.25f, 1f, 0.5f, 1f)
+    fun ms(base: Int) = (base * SPEED).toInt()
+    /** A move: a page, a panel, the highlight. */
+    fun <T> glide(base: Int = 320) = tween<T>(ms(base), easing = Ease)
+    /** Something showing or going. */
+    fun <T> fade(base: Int = 200) = tween<T>(ms(base), easing = Ease)
+    /** A row's scroll. */
+    fun <T> row(base: Int = 330) = tween<T>(ms(base), easing = Row)
+    /** How long the remote must rest on something before the big picture follows it. */
+    val REST = ms(220).toLong()
+}
+
+// ── O2: one highlight that glides from item to item (TV menus, sheets and side lists) ──
+
+/**
+ * Inside a [glideHost], items with [focusLook] don't draw their own ring: the host draws one ring
+ * that glides to whichever has focus (its shape follows the item's), and gives a small press on OK.
+ */
+class Glide internal constructor(internal val scope: kotlinx.coroutines.CoroutineScope) {
+    internal var host: androidx.compose.ui.layout.LayoutCoordinates? = null
+    internal val x = androidx.compose.animation.core.Animatable(0f)
+    internal val y = androidx.compose.animation.core.Animatable(0f)
+    internal val w = androidx.compose.animation.core.Animatable(0f)
+    internal val h = androidx.compose.animation.core.Animatable(0f)
+    internal val alpha = androidx.compose.animation.core.Animatable(0f)
+    internal val press = androidx.compose.animation.core.Animatable(1f)
+    internal var shape by mutableStateOf<Shape>(RoundedCornerShape(12.dp))
+    private var on: Any? = null
+
+    internal fun moveTo(who: Any, item: androidx.compose.ui.layout.LayoutCoordinates, itemShape: Shape) {
+        val hst = host ?: return
+        if (!hst.isAttached || !item.isAttached) return
+        val r = hst.localBoundingBoxOf(item, clipBounds = false)
+        val same = on === who
+        val first = alpha.targetValue == 0f
+        on = who
+        shape = itemShape
+        scope.launch {
+            if (same || first) { x.snapTo(r.left); y.snapTo(r.top); w.snapTo(r.width); h.snapTo(r.height) }
+            else {
+                launch { x.animateTo(r.left, Motion.glide(270)) }; launch { y.animateTo(r.top, Motion.glide(270)) }
+                launch { w.animateTo(r.width, Motion.glide(270)) }; launch { h.animateTo(r.height, Motion.glide(270)) }
+            }
+        }
+        if (first) scope.launch { alpha.animateTo(1f, Motion.fade(160)) }
+    }
+    internal fun hide() { on = null; scope.launch { alpha.animateTo(0f, Motion.fade(120)) } }
+    internal fun pressed() = scope.launch { press.animateTo(0.96f, tween(Motion.ms(90))); press.animateTo(1f, Motion.glide(160)) }
+}
+
+val LocalGlide = androidx.compose.runtime.compositionLocalOf<Glide?> { null }
+
+/** A list (or any group) whose focus is shown by one gliding ring, on a TV; elsewhere it's just [content]. */
+@Composable
+fun GlideHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val tv = LocalTv.current
+    if (!tv) { Box(modifier) { content() }; return }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val g = remember { Glide(scope) }
+    Box(
+        modifier
+            .onGloballyPositioned { g.host = it }
+            .onFocusChanged { if (!it.hasFocus) g.hide() }
+            .onPreviewKeyEvent {
+                if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                    (it.key == androidx.compose.ui.input.key.Key.DirectionCenter || it.key == androidx.compose.ui.input.key.Key.Enter)) g.pressed()
+                false
+            }
+            .drawWithContent {
+                drawContent()
+                val a = g.alpha.value
+                if (a > 0.01f && g.w.value > 0f) {
+                    val k = g.press.value
+                    val ww = g.w.value * k; val hh = g.h.value * k
+                    val left = g.x.value + (g.w.value - ww) / 2; val top = g.y.value + (g.h.value - hh) / 2
+                    val outline = g.shape.createOutline(androidx.compose.ui.geometry.Size(ww, hh), layoutDirection, this)
+                    clipRect {
+                        translate(left, top) {
+                            drawOutline(outline, Ink.text.copy(alpha = a), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx()))
+                        }
+                    }
+                }
+            },
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalGlide provides g) { content() }
+    }
+}
+
 /**
  * The one focus look: a cream outline on whatever the remote is on, and on a TV posters and tiles
  * grow a little ([grow]). Goes before the part's clip and background, so the outline sits on top.
@@ -153,11 +256,15 @@ fun Modifier.focusLook(
     // The ring only when moving with keys (a TV, or a keyboard): a phone that's been tapped shows none.
     val keys = tv || androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Keyboard
     val lit = f.on && keys
-    val scale by animateFloatAsState(if (grow && tv && lit) 1.06f else 1f, tween(110), label = "focus")
+    val scale by animateFloatAsState(if (grow && tv && lit) 1.06f else 1f, Motion.glide(240), label = "focus")
+    // In a gliding list the host draws the ring, moving it here.
+    val glide = if (tv) LocalGlide.current else null
+    var at by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     this
         .then(if (grow && tv) Modifier.graphicsLayer { scaleX = scale; scaleY = scale } else Modifier)
-        .border(if (lit) 3.dp else if (rest == Color.Transparent) 0.dp else restWidth, if (lit) Ink.text else rest, shape)
-        .onFocusChanged { f.on = it.isFocused }
+        .then(if (glide != null) Modifier.onGloballyPositioned { c -> at = c; if (f.on) glide.moveTo(f, c, shape) } else Modifier)
+        .border(if (lit && glide == null) 3.dp else if (rest == Color.Transparent) 0.dp else restWidth, if (lit && glide == null) Ink.text else rest, shape)
+        .onFocusChanged { f.on = it.isFocused; if (it.isFocused && glide != null) at?.let { c -> glide.moveTo(f, c, shape) } }
 }
 
 // ── F4: buttons ───────────────────────────────────────────────────────
@@ -402,9 +509,12 @@ fun ActionPanel(title: String, line: String = "", actions: List<Action>, onClose
         val first = remember { androidx.compose.ui.focus.FocusRequester() }
         val pick = actions.indexOfFirst { it.main }.coerceAtLeast(0)
         val shape = RoundedCornerShape(16.dp)
+        val shown = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+        androidx.compose.animation.AnimatedVisibility(shown,
+            enter = androidx.compose.animation.fadeIn(Motion.fade(200)) + androidx.compose.animation.scaleIn(Motion.glide(260), initialScale = 0.94f)) {
+        GlideHost(Modifier.widthIn(min = 300.dp, max = 440.dp).clip(shape).background(Ink.raised).border(1.dp, Ink.line, shape)) {
         Column(
-            Modifier.widthIn(min = 300.dp, max = 440.dp).clip(shape).background(Ink.raised).border(1.dp, Ink.line, shape)
-                .padding(20.dp),
+            Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -413,6 +523,8 @@ fun ActionPanel(title: String, line: String = "", actions: List<Action>, onClose
                 Button(a.label, Modifier.fillMaxWidth().then(if (k == pick) Modifier.focusRequester(first) else Modifier),
                     kind = if (a.main) Kind.Main else Kind.Second) { onClose(); a.run() }
             }
+        }
+        }
         }
         androidx.compose.runtime.LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { first.requestFocus() } }
     }
@@ -459,7 +571,8 @@ fun TvPanes(key: String, title: String, line: String, sections: List<Pair<String
         Column(Modifier.width(290.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ScreenTop(title, true, line = line)
             Spacer(Modifier.height(8.dp))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            GlideHost(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 sections.forEach { (name, _) ->
                     PaneTab(name, on = name == lit, Modifier.focusRequester(tabs.getOrPut(name) { androidx.compose.ui.focus.FocusRequester() }),
                         onLit = { lit = name; PanesMemory.lit[key] = name }) {
@@ -468,22 +581,29 @@ fun TvPanes(key: String, title: String, line: String, sections: List<Pair<String
                     }
                 }
             }
+            }
             HintLine(if (inPanel) "OK Choose  ·  Back Sections" else "OK Open  ·  Back Leave")
         }
         val shape = RoundedCornerShape(16.dp)
         Box(Modifier.weight(1f).fillMaxHeight().clip(shape).background(Ink.raised).onFocusChanged { inPanel = it.hasFocus }) {
             val body = sections.firstOrNull { it.first == lit }?.second
-            if (body != null) androidx.compose.runtime.key(lit) {
+            // The section's contents fade across as the remote moves down the list.
+            if (body != null) androidx.compose.animation.AnimatedContent(lit, label = "pane",
+                transitionSpec = { androidx.compose.animation.fadeIn(Motion.fade(220)) togetherWith androidx.compose.animation.fadeOut(Motion.fade(120)) },
+            ) { shownLit ->
+                val shownBody = sections.firstOrNull { it.first == shownLit }?.second ?: return@AnimatedContent
+                GlideHost(Modifier.fillMaxSize()) {
                 androidx.compose.foundation.lazy.LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     item(key = "pane:title") {
-                        Text(lit, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text,
+                        Text(shownLit, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text,
                             modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
                     }
-                    body()
+                    shownBody()
+                }
                 }
             }
         }

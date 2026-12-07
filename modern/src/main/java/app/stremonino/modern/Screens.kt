@@ -125,6 +125,8 @@ fun PinOnTv(tv: Boolean, lead: Dp, content: @Composable () -> Unit) {
     val spec = remember(px) {
         object : androidx.compose.foundation.gestures.BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - px
+            @Suppress("OVERRIDE_DEPRECATION")
+            override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> = Motion.row(330)
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec, content = content)
@@ -158,7 +160,10 @@ object BrowseFocus {
  */
 @Composable
 private fun InfoBand(marks: Map<String, String>) {
-    val m = BrowseFocus.meta
+    // The band follows the remote once it has rested a moment (a held key doesn't flicker through every title).
+    val live = BrowseFocus.meta
+    var m by remember { mutableStateOf(live) }
+    LaunchedEffect(live?.id) { if (m != null && live != null) kotlinx.coroutines.delay(Motion.REST); m = live }
     var backdrop by remember { mutableStateOf("") }
     // No story from the row (Continue watching's shows): look it up once the remote has rested a moment.
     LaunchedEffect(m?.id) {
@@ -175,11 +180,14 @@ private fun InfoBand(marks: Map<String, String>) {
         backdrop = m?.let { x -> x.background.ifEmpty { if (x.id.startsWith("tt")) "https://images.metahub.space/background/medium/${x.id}/img" else "" } }.orEmpty()
     }
     Box(Modifier.fillMaxWidth().height(232.dp)) {
-        if (backdrop.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight()) {
-            AsyncImage(model = backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        androidx.compose.animation.Crossfade(backdrop, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(), Motion.fade(420), label = "backdrop") { pic ->
+        if (pic.isNotEmpty()) Box(Modifier.fillMaxSize()) {
+            AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Ink.ground, 0.45f to Ink.groundAt(0.55f), 1f to Ink.groundAt(0.15f))))
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to Color.Transparent, 1f to Ink.ground)))
         }
+        }
+        androidx.compose.animation.Crossfade(m, animationSpec = Motion.fade(220), label = "band") { m ->
         Column(
             Modifier.widthIn(max = 560.dp).padding(start = Space.side(true), end = Space.side(true), top = Space.top(true)),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -210,6 +218,7 @@ private fun InfoBand(marks: Map<String, String>) {
             val story = m.description.ifEmpty { BrowseFocus.stories[m.id].orEmpty() }
             if (story.isNotEmpty()) Text(story, fontFamily = Body, fontSize = T.label, lineHeight = 21.sp, color = Ink.text,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
         }
     }
 }

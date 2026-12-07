@@ -39,6 +39,9 @@ fun PopCard(top: Boolean, takesRemote: Boolean, onDismiss: () -> Unit, content: 
         properties = PopupProperties(focusable = takesRemote, dismissOnBackPress = true, dismissOnClickOutside = false),
     ) {
         val shape = RoundedCornerShape(16.dp)
+        val shown = androidx.compose.runtime.remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+        androidx.compose.animation.AnimatedVisibility(shown,
+            enter = androidx.compose.animation.fadeIn(Motion.fade(220)) + androidx.compose.animation.slideInVertically(Motion.glide(320)) { if (top) -it / 3 else it / 3 }) {
         Column(
             Modifier.then(if (top) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding())
                 .padding(horizontal = if (tv) 40.dp else 12.dp, vertical = if (tv) 28.dp else 12.dp)
@@ -46,6 +49,7 @@ fun PopCard(top: Boolean, takesRemote: Boolean, onDismiss: () -> Unit, content: 
                 .clip(shape).background(Ink.raised).border(1.dp, Ink.line, shape).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) { content() }
+        }
     }
 }
 
@@ -67,9 +71,13 @@ fun SayHost() {
     LaunchedEffect(Say.count) { kotlinx.coroutines.delay(if (t.length > 60) 4_500 else 2_800); Say.clear() }
     Popup(alignment = Alignment.BottomCenter, properties = PopupProperties(focusable = false)) {
         val shape = RoundedCornerShape(50)
+        val shown = androidx.compose.runtime.remember(Say.count) { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+        androidx.compose.animation.AnimatedVisibility(shown,
+            enter = androidx.compose.animation.fadeIn(Motion.fade(200)) + androidx.compose.animation.slideInVertically(Motion.glide(300)) { it / 2 }) {
         Text(t, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.text, maxLines = 3,
             modifier = Modifier.navigationBarsPadding().padding(bottom = if (tv) 36.dp else 84.dp, start = 24.dp, end = 24.dp)
                 .widthIn(max = 620.dp).clip(shape).background(Ink.raised).border(1.dp, Ink.amber, shape)
                 .clickable { Say.clear() }.padding(horizontal = 20.dp, vertical = 12.dp))
+        }
     }
 }
