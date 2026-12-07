@@ -54,6 +54,8 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Settings
 import app.stremiolite.Meta
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.animation.togetherWith
 
 /** The tabs, as Classic's Home sections: Watching, Browse, Index, App, then Settings. */
 /** Basket (your lists, the heart of it), Browse, Search, Index, and You (settings, your keys, the player…). */
@@ -97,22 +99,64 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
             return
         }
     }
-    if (title != null) {
-        // A title on its own, so the remote can't wander onto the rows behind it.
-        TitleScreen(title, tv, close = { open = null }, openTitle = { open = it })
-        return
+    Box(Modifier.fillMaxSize()) {
+        // The screen beneath stays as it was (its scroll, its place) while a title is open over it; the
+        // remote can't wander onto it.
+        val beneath = remember { androidx.compose.ui.focus.FocusRequester() }
+        var hadTitle by remember { mutableStateOf(false) }
+        // Back from a title: the remote lands where it was (the poster you opened it from).
+        LaunchedEffect(open == null) {
+            if (open != null) { hadTitle = true; return@LaunchedEffect }
+            if (!hadTitle || !tv) return@LaunchedEffect
+            repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+            runCatching { beneath.requestFocus() }
+        }
+        @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+        Box(Modifier.fillMaxSize().focusRequester(beneath).focusRestorer()) {
+            Beneath(tab, { tab = it }, tv, { open = it }, onSignOut)
+        }
+        // The title page rises over it, and settles away on Back (another title fades across).
+        androidx.compose.animation.AnimatedContent(
+            title, Modifier.fillMaxSize(), label = "title", contentKey = { it?.id },
+            transitionSpec = {
+                val into = initialState == null
+                val away = targetState == null
+                when {
+                    into -> (androidx.compose.animation.fadeIn(Motion.fade(240)) + androidx.compose.animation.slideInVertically(Motion.glide(380)) { it / 14 }) togetherWith
+                        androidx.compose.animation.ExitTransition.KeepUntilTransitionsFinished
+                    away -> androidx.compose.animation.EnterTransition.None togetherWith
+                        (androidx.compose.animation.fadeOut(Motion.fade(220)) + androidx.compose.animation.slideOutVertically(Motion.glide(320)) { it / 18 })
+                    else -> androidx.compose.animation.fadeIn(Motion.fade(260)) togetherWith androidx.compose.animation.fadeOut(Motion.fade(200))
+                }
+            },
+        ) { t ->
+            if (t != null) {
+                // Opened now, so it's the newest Back: it closes the title before anything beneath hears it.
+                BackHandler { open = null }
+                // The remote stays on the title page (it never wanders onto the screen beneath).
+                @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+                Box(Modifier.fillMaxSize().focusGroup().focusProperties { exit = { androidx.compose.ui.focus.FocusRequester.Cancel } }) {
+                    TitleScreen(t, tv, close = { open = null }, openTitle = { open = it })
+                }
+            }
+        }
     }
+}
+
+/** Whatever is under a title page: a page over the tabs, or a tab. */
+@Composable
+private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Meta) -> Unit, onSignOut: () -> Unit) {
     // A folder or a whole catalogue, over the tabs (on a TV the menu stays beside it).
     val page = Pages.stack.lastOrNull()
     if (page != null) {
         val body: @Composable () -> Unit = {
             when (page) {
-                is Page.Folder -> FolderScreen(page, tv) { open = it }
-                is Page.Catalogue -> if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv, page.list) { open = it }
-                    else if (page.addon === ForYouRows.addon) ForYouScreen(ForYouPage(page.catalog.id), tv, page.list) { open = it }
-                    else CatalogueScreen(page, tv) { open = it }
-                Page.Search -> SearchScreen(tv) { open = it }
-                is Page.SearchGroup -> SearchGroupScreen(page, tv) { open = it }
+                is Page.Folder -> FolderScreen(page, tv) { openTitle(it) }
+                is Page.Catalogue -> if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv, page.list) { openTitle(it) }
+                    else if (page.addon === ForYouRows.addon) ForYouScreen(ForYouPage(page.catalog.id), tv, page.list) { openTitle(it) }
+                    else CatalogueScreen(page, tv) { openTitle(it) }
+                Page.Search -> SearchScreen(tv) { openTitle(it) }
+                is Page.SearchGroup -> SearchGroupScreen(page, tv) { openTitle(it) }
                 is Page.AboutRow -> AboutRowScreen(page, tv)
                 is ArrangePage -> ArrangeScreen(page, tv)
                 is SetupPage -> SetupScreen(page, tv)
@@ -130,35 +174,35 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
                 is SharePage -> ShareScreen(page, tv)
                 is SharedListsPage -> SharedListsScreen(page, tv)
                 is MakeListPage -> MakeListScreen(page, tv)
-                is SharedListPage -> SharedListScreen(page, tv) { open = it }
+                is SharedListPage -> SharedListScreen(page, tv) { openTitle(it) }
                 is SpeedPage -> SpeedScreen(tv)
                 is TimingsPage -> TimingsScreen(tv)
                 is DebugLogPage -> DebugLogScreen(tv)
                 is DownloadPage -> DownloadScreen(page, tv)
-                is ComingSoonPage -> ComingSoonScreen(page, tv) { open = it }
+                is ComingSoonPage -> ComingSoonScreen(page, tv) { openTitle(it) }
                 else -> {}
             }
         }
-        if (tv) TvFrame(tab, atRoot = false, pick = { if (it == Tab.Search) SearchModel.fresh(); Pages.stack.clear(); tab = it }) { body() }
+        if (tv) TvFrame(tab, atRoot = false, pick = { if (it == Tab.Search) SearchModel.fresh(); Pages.stack.clear(); setTab(it) }) { body() }
         else Column(Modifier.fillMaxSize().background(Ink.ground)) {
             Box(Modifier.weight(1f).fillMaxWidth()) { body() }
-            BottomTabs(tab) { if (it == Tab.Search) SearchModel.fresh(); Pages.stack.clear(); tab = it }
+            BottomTabs(tab) { if (it == Tab.Search) SearchModel.fresh(); Pages.stack.clear(); setTab(it) }
         }
         return
     }
     if (tv) {
-        TvFrame(tab, atRoot = true, pick = { if (it == Tab.Search) SearchModel.fresh(); tab = it }) {
-            Content(tab, tv, { open = it }, onSignOut)
+        TvFrame(tab, atRoot = true, pick = { if (it == Tab.Search) SearchModel.fresh(); setTab(it) }) {
+            Content(tab, tv, openTitle, onSignOut)
         }
     } else {
         Column(Modifier.fillMaxSize().background(Ink.ground)) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                Content(tab, tv, { open = it }, onSignOut)
+                Content(tab, tv, openTitle, onSignOut)
                 // The clock (You › Look), beside each tab's heading (not over a Basket folder's buttons).
                 if (QueueNav.folder == null || tab != Tab.Basket)
                     Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 26.dp, end = 20.dp)) { ClockText(tv = false) }
             }
-            BottomTabs(tab) { if (it == Tab.Search) SearchModel.fresh(); tab = it }
+            BottomTabs(tab) { if (it == Tab.Search) SearchModel.fresh(); setTab(it) }
         }
     }
 }

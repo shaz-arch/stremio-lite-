@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.animation.togetherWith
@@ -141,8 +142,6 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     val item = remember(version, m.id) { Library.info(m.id) }
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
     val f = full
-    // The page's accent comes from its own poster (O12).
-    AccentFrom(f?.poster?.ifEmpty { null } ?: m.poster, m.id)
     val watched = f?.let { WatchState.watched(it, item) } ?: emptySet()
     val episodes = f?.let { WatchState.episodes(it) } ?: emptyList()
     val collection = f != null && f.videos.isNotEmpty() && f.videos.none { it.season > 0 || it.episode > 0 }
@@ -228,7 +227,10 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     LaunchedEffect(inEpisodes) { if (tv && inEpisodes) page.animateScrollTo(0) }
 
     Box(Modifier.fillMaxSize().background(Ink.ground)) {
-        Backdrop(f?.background?.ifEmpty { null } ?: m.background.ifEmpty { f?.poster ?: m.poster }, tv)
+        // One backdrop for the whole visit: the wide picture known from the start (no poster first, then a swap).
+        var bg by remember(m.id) { mutableStateOf(m.background.ifEmpty { if (m.id.startsWith("tt")) "https://images.metahub.space/background/medium/${m.id.substringBefore(':')}/img" else "" }) }
+        LaunchedEffect(f) { if (bg.isEmpty() && f != null) bg = f.background.ifEmpty { f.poster } }
+        Backdrop(bg, tv)
 
         val head: @Composable () -> Unit = {
             Heads(m, f, item, target, pick != null, error, tv, play, targetWatch, if (tv && inEpisodes) lit else null, compact = tv && inEpisodes,
@@ -241,7 +243,14 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         }
         // The full story shows in the details only on a TV, and only when the top had to cut it.
         // On a TV the story is whole at the top (up to six lines); the details below don't repeat it.
-        val details: @Composable () -> Unit = { if (f != null) DetailsSection(f, item, tv, openTitle, story = false) }
+        val details: @Composable () -> Unit = {
+            if (f != null) {
+                val shown = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+                androidx.compose.animation.AnimatedVisibility(shown, enter = androidx.compose.animation.fadeIn(Motion.fade(320))) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { DetailsSection(f, item, tv, openTitle, story = false) }
+                }
+            }
+        }
 
         if (tv) {
             // Two pages, as Stremio's own TV app: the top (and a show's episodes), then Down past the end
@@ -270,7 +279,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                         .padding(start = Space.side(true), end = Space.side(true), top = 36.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Column(Modifier.widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { head() }
+                    Column(Modifier.widthIn(max = 760.dp).animateContentSize(Motion.glide(320)), verticalArrangement = Arrangement.spacedBy(10.dp)) { head() }
                     HintLine(when {
                         inEpisodes -> "OK Pick it  ·  Menu: play it  ·  Up: back to Play best"
                         episodes.isNotEmpty() && !collection -> "▶‖ Play best  ·  OK on an episode: pick it  ·  Down: streams & details"
@@ -308,7 +317,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                                 val pic = f.background.ifEmpty { m.background }
                                 if (pic.isNotEmpty()) AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)))
-                                TitleLogo(m.id, f.name, f.logo, maxHeight = 72.dp, maxWidth = 280.dp, fontSize = T.heading, color = Ink.text, onLight = Ink.light)
+                                Text(f.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 val facts = listOf(f.year, f.runtime.takeIf { it.isNotBlank() }?.let { hoursMinutes(it) }.orEmpty(), f.genres.take(3).joinToString(", "))
                                     .filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
                                 if (facts.isNotEmpty()) Text(facts, fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
@@ -332,7 +341,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "head") { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { head() } }
+                item(key = "head") { Column(Modifier.animateContentSize(Motion.glide(320)), verticalArrangement = Arrangement.spacedBy(14.dp)) { head() } }
                 // The picked episode's own details, as Classic's episode page (they change with the episode).
                 if (pick != null && f != null) item(key = "episode") {
                     EpisodeDetails(f, pick, episodes, tv) { next -> chosen = next?.id }
@@ -379,7 +388,10 @@ private fun Backdrop(url: String?, tv: Boolean) {
     if (url.isNullOrEmpty()) return
     val h = if (tv) 720.dp else 340.dp
     Box(Modifier.fillMaxWidth().height(h)) {
-        AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        // Fades in when it arrives, rather than popping in.
+        AsyncImage(model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(Motion.ms(450)).build() },
+            contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(
             Modifier.fillMaxSize().background(
                 if (tv) Brush.horizontalGradient(0f to Ink.groundAt(0.95f), 0.55f to Ink.groundAt(0.8f), 1f to Ink.groundAt(0.4f))
@@ -414,8 +426,8 @@ private fun Heads(
     BackLine(tv, close)
     if (!tv) Spacer(Modifier.height(110.dp))
     target?.let { t -> Badge(if (picked) "PICKED" + (t.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, t)) }
-    TitleLogo(m.id, f?.name ?: m.name, f?.logo.orEmpty(), maxHeight = if (tv) 110.dp else 84.dp, maxWidth = if (tv) 420.dp else 300.dp,
-        fontSize = T.display, color = Ink.text, onLight = Ink.light)
+    Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.display,
+        lineHeight = if (tv) 50.sp else 36.sp, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
     if (error.isNotEmpty()) Text(error, fontFamily = Body, fontSize = T.body, color = Ink.amber)
 
     // A film collection: each part is a film of its own, in release order, with its watched mark (as Classic).
@@ -430,40 +442,43 @@ private fun Heads(
         }
         return
     }
-    if (f != null) {
-        if (lit != null) {
-            // Down in the episodes (TV): the lit episode, where the show's story was.
-            Text(WatchState.label(lit) + "  ·  " + lit.title.ifBlank { "Episode ${lit.episode}" }, fontFamily = Display, fontWeight = FontWeight.Bold,
-                fontSize = T.heading, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (lit.released.length >= 10) Text(MetaParse.niceDate(lit.released), fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
-            Text(lit.overview.ifBlank { " " }, fontFamily = Body, fontSize = T.body, lineHeight = 24.sp, color = Ink.text,
-                maxLines = 3, minLines = 3, overflow = TextOverflow.Ellipsis)
-        } else {
-            val facts = listOf(
-                f.year,
-                f.runtime.takeIf { it.isNotBlank() }?.let { hoursMinutes(it) }.orEmpty(),
-                f.genres.take(3).joinToString(", "),
-                f.rating.takeIf { it.isNotBlank() }?.let { "★\u00A0$it" }.orEmpty(),
-                f.certification,
-            ).filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
-            if (facts.isNotEmpty()) Text(facts, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            // The story, once: on a phone, tap it for all of it; on a TV, all of it is in the details when it's cut here.
-            var whole by remember(f.id) { mutableStateOf(false) }
-            var cut by remember(f.id) { mutableStateOf(false) }
-            // On a phone a long story's last line fades away (O13); a tap opens the rest.
-            val fade = !tv && cut && !whole
-            if (f.description.isNotBlank()) Text(f.description, fontFamily = Body, fontSize = T.body, lineHeight = if (tv) 24.sp else 22.sp,
-                color = Ink.text, maxLines = if (whole) Int.MAX_VALUE else if (tv) 5 else 4, overflow = if (fade) TextOverflow.Clip else TextOverflow.Ellipsis,
-                onTextLayout = { if (!whole) { cut = it.hasVisualOverflow; onStoryCut(it.hasVisualOverflow) } },
-                modifier = (if (tv) Modifier else Modifier.clickable { whole = !whole }).then(
-                    if (fade) Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(Brush.verticalGradient(0.62f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
-                        } else Modifier))
-            if (tv && f.cast.isNotEmpty()) Text("With " + f.cast.take(4).joinToString(", "), fontFamily = Body, fontSize = T.label,
-                color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    if (f != null && lit != null) {
+        // Down in the episodes (TV): the lit episode, where the show's story was.
+        Text(WatchState.label(lit) + "  ·  " + lit.title.ifBlank { "Episode ${lit.episode}" }, fontFamily = Display, fontWeight = FontWeight.Bold,
+            fontSize = T.heading, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (lit.released.length >= 10) Text(MetaParse.niceDate(lit.released), fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+        Text(lit.overview.ifBlank { " " }, fontFamily = Body, fontSize = T.body, lineHeight = 24.sp, color = Ink.text,
+            maxLines = 3, minLines = 3, overflow = TextOverflow.Ellipsis)
+    } else {
+        // What the row already knew, until the details come: the facts and the story keep their places
+        // (no line arriving later and pushing Play best down).
+        val facts = listOf(
+            f?.year ?: m.year,
+            (f?.runtime ?: m.runtime).takeIf { it.isNotBlank() }?.let { hoursMinutes(it) }.orEmpty(),
+            (f?.genres ?: m.genres).take(3).joinToString(", "),
+            (f?.rating ?: m.rating).takeIf { it.isNotBlank() }?.let { "★\u00A0$it" }.orEmpty(),
+            f?.certification.orEmpty(),
+        ).filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
+        Text(facts.ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val story = f?.description?.ifBlank { null } ?: m.description
+        // The story, once: on a phone, tap it for all of it (its last line fades while there's more).
+        var whole by remember(m.id) { mutableStateOf(false) }
+        var cut by remember(m.id) { mutableStateOf(false) }
+        val fade = !tv && cut && !whole
+        val lines = if (tv) 5 else 4
+        if (story.isNotBlank() || f == null) Text(story.ifBlank { " " }, fontFamily = Body, fontSize = T.body, lineHeight = if (tv) 24.sp else 22.sp,
+            color = Ink.text, maxLines = if (whole) Int.MAX_VALUE else lines, minLines = if (f == null) lines else 1,
+            overflow = if (fade) TextOverflow.Clip else TextOverflow.Ellipsis,
+            onTextLayout = { if (!whole) { cut = it.hasVisualOverflow; onStoryCut(it.hasVisualOverflow) } },
+            modifier = (if (tv) Modifier else Modifier.clickable { whole = !whole }).then(
+                if (fade) Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(Brush.verticalGradient(0.62f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    } else Modifier))
+        val cast = f?.cast.orEmpty()
+        if (tv) Text(if (cast.isEmpty()) " " else "With " + cast.take(4).joinToString(", "), fontFamily = Body, fontSize = T.label,
+            color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     // In the episodes (TV): only the show and the lit episode at the top; Up brings the rest back.
     if (compact) return
