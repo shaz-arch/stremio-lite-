@@ -207,6 +207,8 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
 
     val play = remember { FocusRequester() }
     LaunchedEffect(f != null) { if (tv && f != null) runCatching { play.requestFocus() } }
+    // A TV: the page's rows top to bottom and the place in each; every arrow press is decided from this.
+    val nav = remember(m.id) { TitleNav() }
     // Basket's Tonight: Play best was pressed there, so play as soon as the page knows what that is.
     LaunchedEffect(targetWatch?.videoId) {
         val w = targetWatch ?: return@LaunchedEffect
@@ -214,14 +216,15 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     }
     // On a TV, once you're down in the episodes, the top describes the lit episode instead of the show.
     var lit by remember(m.id) { mutableStateOf<Video?>(null) }
-    var inEpisodes by remember(m.id) { mutableStateOf(false) }
+    // Down in the seasons, episodes or More like this: the top shrinks so they have the room.
+    val inEpisodes = tv && (nav.at == Zone.CHIPS || nav.at == Zone.EPISODES || nav.at == Zone.LIKES)
     var episodeMenu by remember(m.id) { mutableStateOf<Video?>(null) }
     var storyCut by remember(m.id) { mutableStateOf(false) }
     val page = rememberScrollState()
     // Back up to the full top, the remote on Play best (it's hidden while you're in the episodes).
     val toPlay: () -> Unit = {
         scope.launch {
-            inEpisodes = false
+            nav.at = Zone.PLAY
             lit = null
             // Play best comes back as the top grows again: tried until it has the remote.
             repeat(10) { androidx.compose.runtime.withFrameNanos { }; if (runCatching { play.requestFocus() }.isSuccess) return@launch }
@@ -233,9 +236,6 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         chosen = v.id
         if (tv) toPlay() else scope.launch { listState.animateScrollToItem(0) }
     }
-    // In the episodes, the top shrinks to the show and the lit episode: back to the top of the page,
-    // so the band and the row are on screen together (Stremio's way).
-    LaunchedEffect(inEpisodes) { if (tv && inEpisodes) page.animateScrollTo(0) }
 
     val glass = CAN_BLUR && !tv
     val pageColor = if (glass) Ink.ground.copy(alpha = 0.84f) else Ink.ground
@@ -246,13 +246,14 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         Backdrop(bg, tv, pageColor)
 
         val head: @Composable () -> Unit = {
-            Heads(m, f, item, target, pick != null, error, tv, play, targetWatch, if (tv && inEpisodes) lit else null, compact = tv && inEpisodes,
+            Heads(m, f, item, target, pick != null, error, tv, play, targetWatch, if (tv && nav.at == Zone.EPISODES) lit else null, compact = inEpisodes,
+                nav = if (tv) nav else null,
                 onPlay = { targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) } },
                 onFromStart = { targetWatch?.let { Playback.playBest(it, 0) } },
                 onStreams = { targetWatch?.let { Playback.look(it); panel = true } },
                 onCheck = { targetWatch?.let { Playback.look(it, fresh = true) } },
                 close = close, onPart = openTitle, onStoryCut = { storyCut = it },
-                onPlayFocus = {})
+                onPlayFocus = { if (tv) nav.at = Zone.PLAY })
         }
         // The full story shows in the details only on a TV, and only when the top had to cut it.
         // On a TV the story is whole at the top (up to six lines); the details below don't repeat it.
@@ -277,19 +278,89 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
             }
             val likes = similar.orEmpty().distinctBy { it.id }
             val shows = f != null && episodes.isNotEmpty() && !collection
-            // The shelf along the bottom: a show's episodes, and below them More like this; a film's More like this.
-            var shelf by remember(m.id) { mutableStateOf(0) } // 0 = episodes (a show), 1 = More like this
-            val epReq = remember { FocusRequester() }
-            val likeReq = remember { FocusRequester() }
-            fun swap(to: Int) = scope.launch {
-                shelf = to
-                repeat(10) { androidx.compose.runtime.withFrameNanos { }; if (runCatching { (if (to == 0) epReq else likeReq).requestFocus() }.isSuccess) return@launch }
+            val seasons = episodes.map { it.season }.distinct()
+            val these = episodes.filter { it.season == shown }
+            // The rows, top to bottom: Play best, the round buttons, the seasons (more than one), the
+            // episodes, More like this. Up and Down step between them; Left and Right go along the row.
+            val order = buildList {
+                add(Zone.PLAY); add(Zone.ACTIONS)
+                if (shows && seasons.size > 1) add(Zone.CHIPS)
+                if (shows) add(Zone.EPISODES)
+                if (likes.isNotEmpty()) add(Zone.LIKES)
             }
-            // Down onto the shelf's name: the top shrinks, the shelf comes in, the remote lands on its first card.
-            fun enter(to: Int) { inEpisodes = true; swap(to) }
-            // One screen, nothing to scroll (a TV). Down into the shelf, the top shrinks to the title (and the
-            // lit episode) so the shelf comes into view; Up from its top goes back to Play best.
+            fun startOf(season: Int?): Int = episodes.filter { it.season == season }.indexOfFirst { it.id == target?.video?.id }.coerceAtLeast(0)
+            fun rowOf(season: Int): androidx.compose.foundation.lazy.LazyListState =
+                nav.epRows.getOrPut(season) { androidx.compose.foundation.lazy.LazyListState(startOf(season)) }
+            LaunchedEffect(shown, target?.video?.id) { nav.ep = startOf(shown) }
+            // Puts the remote on the place the map says, as soon as it's on screen (the top may be
+            // changing size, a row may be coming in): tried each frame for a moment.
+            var moving by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+            fun land(z: Zone) {
+                moving?.cancel()
+                moving = scope.launch {
+                    repeat(20) {
+                        val ok = when (z) {
+                            Zone.PLAY -> runCatching { play.requestFocus() }.isSuccess
+                            Zone.ACTIONS -> runCatching { nav.acts[nav.act.coerceIn(0, nav.acts.lastIndex)].requestFocus() }.isSuccess
+                            Zone.CHIPS -> runCatching { nav.chipReq(nav.chip).requestFocus() }.isSuccess
+                            Zone.EPISODES -> {
+                                val list = episodes.filter { it.season == shown }
+                                val k = nav.ep.coerceIn(0, (list.size - 1).coerceAtLeast(0))
+                                val v = list.getOrNull(k)
+                                v != null && shown != null && nav.lazyFocus(rowOf(shown), k, nav.epReq(v.id))
+                            }
+                            Zone.LIKES -> {
+                                val k = nav.like.coerceIn(0, (likes.size - 1).coerceAtLeast(0))
+                                val p = likes.getOrNull(k)
+                                p != null && nav.lazyFocus(nav.likeRow, k, nav.likeReq(p.id))
+                            }
+                        }
+                        if (ok) return@launch
+                        androidx.compose.runtime.withFrameNanos { }
+                    }
+                }
+            }
+            fun goTo(z: Zone) {
+                if (z == Zone.CHIPS) nav.chip = seasons.indexOf(shown).coerceAtLeast(0)
+                if (z != Zone.EPISODES) lit = null
+                nav.at = z
+                land(z)
+            }
+            fun step(key: androidx.compose.ui.input.key.Key): Boolean {
+                val here = order.indexOf(nav.at).let { if (it < 0) 0 else it }
+                when (key) {
+                    androidx.compose.ui.input.key.Key.DirectionUp -> if (here > 0) goTo(order[here - 1])
+                    androidx.compose.ui.input.key.Key.DirectionDown -> if (here < order.lastIndex) goTo(order[here + 1])
+                    androidx.compose.ui.input.key.Key.DirectionLeft, androidx.compose.ui.input.key.Key.DirectionRight -> {
+                        val d = if (key == androidx.compose.ui.input.key.Key.DirectionLeft) -1 else 1
+                        when (nav.at) {
+                            Zone.PLAY -> {}
+                            Zone.ACTIONS -> { nav.act = (nav.act + d).coerceIn(0, nav.acts.lastIndex); land(Zone.ACTIONS) }
+                            Zone.CHIPS -> {
+                                // Along the seasons: the episodes below follow the lit season straight away.
+                                val n = (nav.chip + d).coerceIn(0, (seasons.size - 1).coerceAtLeast(0))
+                                if (n != nav.chip) { nav.chip = n; season = seasons[n]; nav.ep = startOf(seasons[n]) }
+                                land(Zone.CHIPS)
+                            }
+                            Zone.EPISODES -> { nav.ep = (nav.ep + d).coerceIn(0, (these.size - 1).coerceAtLeast(0)); land(Zone.EPISODES) }
+                            Zone.LIKES -> { nav.like = (nav.like + d).coerceIn(0, (likes.size - 1).coerceAtLeast(0)); land(Zone.LIKES) }
+                        }
+                    }
+                    else -> return false
+                }
+                return true
+            }
+            val arrows = setOf(androidx.compose.ui.input.key.Key.DirectionUp, androidx.compose.ui.input.key.Key.DirectionDown,
+                androidx.compose.ui.input.key.Key.DirectionLeft, androidx.compose.ui.input.key.Key.DirectionRight)
+            // One screen, nothing to scroll (a TV). Down into the seasons, episodes or More like this, the top
+            // shrinks to the title (and the lit episode) so they come into view; Up goes back the same way.
             Box(Modifier.fillMaxSize().clipToBounds()
+                .onPreviewKeyEvent { e ->
+                    // The arrows are this page's own (a film collection keeps the usual moves).
+                    if (collection || e.key !in arrows) return@onPreviewKeyEvent false
+                    if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) step(e.key)
+                    true
+                }
                 .onPlayKey { targetWatch?.let { Playback.playBest(it, target?.resumeAt ?: 0) } }
                 .onKeyEvent { e ->
                     if (e.key == androidx.compose.ui.input.key.Key.Menu && e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) { TitleTv.menu++; true } else false
@@ -300,34 +371,33 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Column(Modifier.widthIn(max = 640.dp).animateContentSize(Motion.glide(320)), verticalArrangement = Arrangement.spacedBy(10.dp)) { head() }
-                    val anyShelf = shows || likes.isNotEmpty()
-                    if (!inEpisodes) {
-                        // Not in the shelf: just its name to step down onto (nothing half on screen).
-                        HintLine("▶‖ Play best  ·  Menu: more  ·  Back Leave")
-                        if (anyShelf) ShelfTeaser(if (shows) "Episodes" + (shown?.let { "  ·  Season $it" } ?: "") else "More like this") { enter(if (shows) 0 else 1) }
-                    } else {
-                        HintLine(when {
-                            shelf == 0 && shows -> "OK Pick it  ·  Menu: play it  ·  Up: back to Play best" + if (likes.isNotEmpty()) "  ·  Down: more like this" else ""
-                            else -> "OK Open  ·  Up: back" + if (shows) " to the episodes" else " to Play best"
-                        })
-                        androidx.compose.animation.AnimatedContent(if (shows) shelf else 1, label = "shelf",
-                            transitionSpec = {
-                                val down = targetState > initialState
-                                (androidx.compose.animation.slideInVertically(Motion.glide(360)) { if (down) it / 3 else -it / 3 } + androidx.compose.animation.fadeIn(Motion.fade(240))) togetherWith
-                                    (androidx.compose.animation.slideOutVertically(Motion.glide(300)) { if (down) -it / 3 else it / 3 } + androidx.compose.animation.fadeOut(Motion.fade(160)))
-                            },
-                        ) { which ->
-                            if (which == 0 && shows) {
-                                @Suppress("UNUSED_VARIABLE") val sc = seasonScores
-                                EpisodeStrip(episodes, shown, target?.video, today, watched, item,
-                                    pickSeason = { season = it }, onLit = { lit = it }, onInside = { },
-                                    onUp = toPlay, click = pickEpisode, menu = { episodeMenu = it },
-                                    entry = epReq, onDown = if (likes.isNotEmpty()) ({ swap(1) }) else null)
-                            } else if (likes.isNotEmpty()) {
-                                LikeShelf(likes, likeReq, onInside = { },
-                                    onUp = { if (shows) swap(0) else toPlay() }) { p ->
-                                    openTitle(Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id)))
-                                }
+                    HintLine(when (nav.at) {
+                        Zone.PLAY, Zone.ACTIONS -> "▶‖ Play best  ·  Menu: more  ·  Back Leave"
+                        Zone.CHIPS -> "◀ ▶ Seasons  ·  Down: episodes  ·  Up: back"
+                        Zone.EPISODES -> "OK Pick it  ·  Menu: play it  ·  Up: " + (if (seasons.size > 1) "seasons" else "back") +
+                            if (likes.isNotEmpty()) "  ·  Down: more like this" else ""
+                        Zone.LIKES -> "OK Open  ·  Up: back"
+                    })
+                    androidx.compose.animation.AnimatedContent(nav.at == Zone.LIKES, label = "shelf",
+                        transitionSpec = {
+                            val down = targetState
+                            (androidx.compose.animation.slideInVertically(Motion.glide(360)) { if (down) it / 3 else -it / 3 } + androidx.compose.animation.fadeIn(Motion.fade(240))) togetherWith
+                                (androidx.compose.animation.slideOutVertically(Motion.glide(300)) { if (down) -it / 3 else it / 3 } + androidx.compose.animation.fadeOut(Motion.fade(160)))
+                        },
+                    ) { onLikes ->
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (!onLikes) {
+                                if (shows) {
+                                    if (seasons.size > 1) SeasonChips(seasons, shown, nav) { s -> season = s }
+                                    else if (inEpisodes) Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                                    if (inEpisodes && shown != null) {
+                                        @Suppress("UNUSED_VARIABLE") val sc = seasonScores
+                                        EpisodeRow(these, rowOf(shown), nav, target?.video, today, watched, item,
+                                            onLit = { lit = it }, click = pickEpisode, menu = { episodeMenu = it })
+                                    } else if (seasons.size <= 1) ShelfLabel("Episodes")
+                                } else if (likes.isNotEmpty()) ShelfLabel("More like this")
+                            } else LikeRow(likes, nav) { p ->
+                                openTitle(Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id)))
                             }
                         }
                     }
@@ -426,7 +496,7 @@ private fun PageArrow(label: String, open: () -> Unit) {
 @Composable
 private fun Heads(
     m: Meta, f: Full?, item: LibraryItems.Info?, target: WatchState.Target?, picked: Boolean, error: String, tv: Boolean,
-    play: FocusRequester, w: Watch?, lit: Video?, compact: Boolean = false,
+    play: FocusRequester, w: Watch?, lit: Video?, compact: Boolean = false, nav: TitleNav? = null,
     onPlay: () -> Unit, onFromStart: () -> Unit, onStreams: () -> Unit, onCheck: () -> Unit, close: () -> Unit,
     onPart: (Meta) -> Unit = {}, onStoryCut: (Boolean) -> Unit = {}, onPlayFocus: () -> Unit = {},
 ) {
@@ -559,7 +629,7 @@ private fun Heads(
             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = w != null, onClick = onStreams).padding(vertical = 6.dp))
     }
     Column(Modifier.rise(3), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TitleActions(m, f, item, w, tv, target?.kind == WatchState.Kind.RESUME, onFromStart, onCheck, play)
+        TitleActions(m, f, item, w, tv, target?.kind == WatchState.Kind.RESUME, onFromStart, onCheck, nav)
     }
     if (!tv && f != null && f.type != "movie" && WatchState.episodes(f).isNotEmpty()) {
         Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
@@ -584,40 +654,6 @@ private fun playLabel(f: Full, t: WatchState.Target, item: LibraryItems.Info?): 
         WatchState.Kind.RESUME -> "Resume$ep from ${PlayOutcome.clock(t.resumeAt)}$of"
         WatchState.Kind.WATCHED -> "Play again$ep"
         else -> "Play best$ep"
-    }
-}
-
-/** The shelf's name at the foot of a TV title page: landing on it steps down into the shelf. */
-@Composable
-private fun ShelfTeaser(label: String, enter: () -> Unit) {
-    val ring = rememberFocus()
-    val shape = RoundedCornerShape(50)
-    Row(
-        Modifier.focusLook(ring, shape, rest = Ink.line).clip(shape).background(if (ring.on) Ink.raised else Ink.groundAt(0.6f))
-            .onFocusChanged { if (it.isFocused) enter() }.clickable(onClick = enter).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Glyph(Icons.Outlined.KeyboardArrowDown, Ink.amber, IconSize.inline)
-        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.text, maxLines = 1)
-    }
-}
-
-/** More like this, as the TV title page's shelf: posters in a row (Up goes back). */
-@Composable
-private fun LikeShelf(likes: List<ForYou.Pick>, entry: FocusRequester, onInside: (Boolean) -> Unit, onUp: () -> Unit, open: (ForYou.Pick) -> Unit) {
-    val up = Modifier.onPreviewKeyEvent { e ->
-        if (e.key == androidx.compose.ui.input.key.Key.DirectionUp && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) { onUp(); true } else false
-    }
-    Column(Modifier.padding(top = 8.dp).onFocusChanged { onInside(it.hasFocus) }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("More like this", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-        PinOnTv(true, 0.dp) {
-            LazyRow(up, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
-                itemsIndexed(likes, key = { _, p -> p.id }) { i, p ->
-                    val mm = Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id))
-                    Box(if (i == 0) Modifier.focusRequester(entry) else Modifier) { Poster(mm, true, showName = false) { open(p) } }
-                }
-            }
-        }
     }
 }
 
@@ -785,70 +821,91 @@ private fun StreamRow(text: String, detail: String, picked: Boolean, click: () -
 
 // ── TV: the episodes as wide cards, three on screen (origin's), with Stremio's band at the top ──
 
+/** The seasons as chips (TV): each has its place on the page's map. */
 @Composable
-private fun EpisodeStrip(
-    episodes: List<Video>, shown: Int?, target: Video?, today: String, watched: Set<String>, item: LibraryItems.Info?,
-    pickSeason: (Int) -> Unit, onLit: (Video?) -> Unit, onInside: (Boolean) -> Unit, onUp: () -> Unit, click: (Video) -> Unit, menu: (Video) -> Unit,
-    entry: FocusRequester? = null, onDown: (() -> Unit)? = null,
-) {
-    // Up from the strip's top row goes back to Play best (it's out of view while you're down here).
-    val up = Modifier.onPreviewKeyEvent { e ->
-        if (e.key == androidx.compose.ui.input.key.Key.DirectionUp && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) { onUp(); true } else false
+private fun SeasonChips(seasons: List<Int>, shown: Int?, nav: TitleNav, pick: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        seasons.forEachIndexed { i, s ->
+            ToolChip("Season $s", on = s == shown,
+                modifier = Modifier.focusRequester(nav.chipReq(i)).onFocusChanged { if (it.isFocused) { nav.at = Zone.CHIPS; nav.chip = i } }) { pick(s) }
+        }
     }
-    val seasons = episodes.map { it.season }.distinct()
-    val these = episodes.filter { it.season == shown }
+}
+
+/** A season's episodes as wide cards in a row (TV); the lit one stays at the left edge. */
+@Composable
+private fun EpisodeRow(
+    these: List<Video>, state: androidx.compose.foundation.lazy.LazyListState, nav: TitleNav, target: Video?, today: String,
+    watched: Set<String>, item: LibraryItems.Info?, onLit: (Video?) -> Unit, click: (Video) -> Unit, menu: (Video) -> Unit,
+) {
     // A week back: episodes out since then (and not watched) say NEW.
     val weekAgo = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() - 7 * 86_400_000L)) }
-    // The row opens at the next episode to watch, so the card the remote lands on is that one.
-    val start = these.indexOfFirst { it.id == target?.id }.coerceAtLeast(0)
-    val row = remember(shown) { androidx.compose.foundation.lazy.LazyListState(start) }
-    Column(
-        Modifier.padding(top = 8.dp).onFocusChanged { onInside(it.hasFocus); if (!it.hasFocus) onLit(null) },
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // The remote's moves are wired here, not left to the nearest-thing search (which lost its way on the
-        // stick): along the chips with Left and Right, Down to the season's episodes, Up back to Play best;
-        // from an episode, Up to its season's chip.
-        val chipReqs = remember(seasons) { seasons.map { FocusRequester() } }
-        var chipAt by remember(seasons) { mutableStateOf(seasons.indexOf(shown).coerceAtLeast(0)) }
-        fun chip(i: Int) = runCatching { chipReqs[i.coerceIn(0, chipReqs.lastIndex)].requestFocus() }.isSuccess
-        if (seasons.size > 1) Row(
-            Modifier.horizontalScroll(rememberScrollState()).onPreviewKeyEvent { e ->
-                if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (e.key) {
-                    androidx.compose.ui.input.key.Key.DirectionUp -> { onUp(); true }
-                    androidx.compose.ui.input.key.Key.DirectionDown -> { entry?.let { runCatching { it.requestFocus() } }; true }
-                    androidx.compose.ui.input.key.Key.DirectionLeft -> { if (chipAt > 0) chip(chipAt - 1); true }
-                    androidx.compose.ui.input.key.Key.DirectionRight -> { if (chipAt < seasons.lastIndex) chip(chipAt + 1); true }
-                    else -> false
-                }
-            },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            seasons.forEachIndexed { i, s ->
-                ToolChip("Season $s", on = s == shown, modifier = Modifier.focusRequester(chipReqs[i]).onFocusChanged { if (it.isFocused) chipAt = i }) { pickSeason(s) }
-            }
-        }
-        else Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-        // The lit episode stays at the left edge (as Browse's rows).
-        PinOnTv(true, 0.dp) {
-        val down = Modifier.onPreviewKeyEvent { e ->
-            if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            when (e.key) {
-                androidx.compose.ui.input.key.Key.DirectionDown -> { onDown?.invoke(); true }
-                // Up: to this season's chip (or, with one season, back to Play best).
-                androidx.compose.ui.input.key.Key.DirectionUp -> { if (seasons.size > 1) chip(seasons.indexOf(shown)) else onUp(); true }
-                else -> false
-            }
-        }
-        val entryId = (these.firstOrNull { it.id == target?.id } ?: these.firstOrNull())?.id
-        LazyRow(down, state = row, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
-            items(these, key = { it.id }) { v ->
+    PinOnTv(true, 0.dp) {
+        LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+            itemsIndexed(these, key = { _, v -> v.id }) { k, v ->
                 EpisodeCard(v, today, weekAgo, watched, item, v.id == target?.id, onLit = { onLit(v) }, menu = { menu(v) },
-                    modifier = if (entry != null && v.id == entryId) Modifier.focusRequester(entry) else Modifier) { click(v) }
+                    modifier = Modifier.focusRequester(nav.epReq(v.id)).onFocusChanged { if (it.isFocused) { nav.at = Zone.EPISODES; nav.ep = k } }) { click(v) }
             }
         }
+    }
+}
+
+/** The name of what's below, when the remote isn't down there yet (TV). */
+@Composable
+private fun ShelfLabel(label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Glyph(Icons.Outlined.KeyboardArrowDown, Ink.amber, IconSize.inline)
+        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.dim, maxLines = 1)
+    }
+}
+
+/** More like this (TV): posters in a row, each with its place on the page's map. */
+@Composable
+private fun LikeRow(likes: List<ForYou.Pick>, nav: TitleNav, open: (ForYou.Pick) -> Unit) {
+    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("More like this", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        PinOnTv(true, 0.dp) {
+            LazyRow(state = nav.likeRow, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+                itemsIndexed(likes, key = { _, p -> p.id }) { k, p ->
+                    val mm = Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id))
+                    Box(Modifier.focusRequester(nav.likeReq(p.id)).onFocusChanged { if (it.hasFocus) { nav.at = Zone.LIKES; nav.like = k } }) {
+                        Poster(mm, true, showName = false) { open(p) }
+                    }
+                }
+            }
         }
+    }
+}
+
+/** The rows of a TV title page, top to bottom. */
+internal enum class Zone { PLAY, ACTIONS, CHIPS, EPISODES, LIKES }
+
+/**
+ * Where the remote is on a TV title page: which row ([at]) and its place along each row. The page moves
+ * the remote itself from this (every arrow press), rather than leaving it to the stick's nearest-thing
+ * search, which lost its way on this page.
+ */
+internal class TitleNav {
+    var at by mutableStateOf(Zone.PLAY)
+    var act by mutableStateOf(0)
+    var chip by mutableStateOf(0)
+    var ep by mutableStateOf(0)
+    var like by mutableStateOf(0)
+    val acts = List(5) { FocusRequester() }
+    private val chips = HashMap<Int, FocusRequester>()
+    private val eps = HashMap<String, FocusRequester>()
+    private val likes = HashMap<String, FocusRequester>()
+    fun chipReq(i: Int) = chips.getOrPut(i) { FocusRequester() }
+    fun epReq(id: String) = eps.getOrPut(id) { FocusRequester() }
+    fun likeReq(id: String) = likes.getOrPut(id) { FocusRequester() }
+    val epRows = HashMap<Int, androidx.compose.foundation.lazy.LazyListState>()
+    val likeRow = androidx.compose.foundation.lazy.LazyListState()
+
+    /** Focuses item [i] of a row, bringing it on screen first if it's off the edge. */
+    suspend fun lazyFocus(state: androidx.compose.foundation.lazy.LazyListState, i: Int, r: FocusRequester): Boolean {
+        val info = state.layoutInfo
+        if (info.totalItemsCount > 0 && info.visibleItemsInfo.none { it.index == i }) runCatching { state.animateScrollToItem(i) }
+        return runCatching { r.requestFocus() }.isSuccess
     }
 }
 
@@ -882,7 +939,7 @@ private fun EpisodeCard(
                 .clip(shape).background(Ink.raised)
                 .onFocusChanged { if (it.isFocused) onLit() }
                 .onMenuKey(menu)
-                .clickable(enabled = aired, onClick = click),
+                .clickable { if (aired) click() },
         ) {
             if (v.thumbnail.isNotBlank()) AsyncImage(model = v.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(), alpha = if (aired) 1f else 0.45f)
@@ -1027,7 +1084,7 @@ private fun RoundAction(icon: ImageVector, label: String, on: Boolean, tv: Boole
  */
 @Composable
 private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?, tv: Boolean, resuming: Boolean,
-                         onFromStart: () -> Unit, onCheck: () -> Unit, play: FocusRequester? = null) {
+                         onFromStart: () -> Unit, onCheck: () -> Unit, nav: TitleNav? = null) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     @Suppress("UNUSED_VARIABLE") val version = Library.version
     @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
@@ -1113,16 +1170,18 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
         horizontalArrangement = if (tv) Arrangement.spacedBy(14.dp) else Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
     ) {
-        val each = if (tv) Modifier.focusProperties { if (play != null) up = play } else Modifier.width(68.dp)
-        RoundAction(Icons.Outlined.ShoppingBasket, if (ready.isEmpty()) "Basket" else "In $ready", ready.isNotEmpty(), tv, each) { open = "basket" }
-        RoundAction(Icons.Outlined.ShoppingCartCheckout, if (basket) "In Checkout" else "Checkout", basket, tv, each) {
+        val each = if (tv) Modifier else Modifier.width(68.dp)
+        // On a TV each button has its place on the page's map (Left and Right go along them).
+        fun at(i: Int): Modifier = if (nav == null) each else each.focusRequester(nav.acts[i]).onFocusChanged { if (it.hasFocus) { nav.at = Zone.ACTIONS; nav.act = i } }
+        RoundAction(Icons.Outlined.ShoppingBasket, if (ready.isEmpty()) "Basket" else "In $ready", ready.isNotEmpty(), tv, at(0)) { open = "basket" }
+        RoundAction(Icons.Outlined.ShoppingCartCheckout, if (basket) "In Checkout" else "Checkout", basket, tv, at(1)) {
             MyQueue.toggleBasket(id, type, name, year)
             note = if (basket) "Taken off Checkout" else "In Checkout: its streams are checked, then you choose where it goes (Basket › Checkout)"
         }
-        RoundAction(Icons.Outlined.BookmarkBorder, if (lists > 0) "On $lists list${if (lists == 1) "" else "s"}" else "Lists", lists > 0, tv, each, count = lists) { open = "lists" }
+        RoundAction(Icons.Outlined.BookmarkBorder, if (lists > 0) "On $lists list${if (lists == 1) "" else "s"}" else "Lists", lists > 0, tv, at(2), count = lists) { open = "lists" }
         RoundAction(if (following) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone, if (following) "Following" else "Follow",
-            following, tv, each, nudge = nudge) { open = "follow" }
-        RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, each) { open = "more" }
+            following, tv, at(3), nudge = nudge) { open = "follow" }
+        RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(4)) { open = "more" }
     }
     if (nudge) Text("Nothing plays yet: Follow, and it moves to Ready when a stream turns up.", fontFamily = Body, fontSize = T.meta, color = Ink.amber)
     // A download under way or done (phone) shows here; starting one is in More.
