@@ -188,10 +188,13 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
     if (tv) {
         // Opening a folder: the remote lands on its first tile (not back on the menu).
         val first = remember(n.path) { androidx.compose.ui.focus.FocusRequester() }
+        var firstLit by remember(n.path) { androidx.compose.runtime.mutableStateOf(false) }
         LaunchedEffect(n.path) {
-            repeat(10) {
+            // Tried as the grid lays out (a few frames), until the tile has taken it.
+            repeat(12) {
                 androidx.compose.runtime.withFrameNanos { }
-                if (runCatching { first.requestFocus(); true }.getOrDefault(false)) return@LaunchedEffect
+                if (firstLit) return@LaunchedEffect
+                runCatching { first.requestFocus() }
             }
         }
         LazyVerticalGrid(
@@ -206,10 +209,10 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
                 ScreenTop(title, tv, back = { Pages.back() }, line = line, toolbar = toolbar)
             }
             itemsIndexed(folders, key = { _, f -> "f:" + f.path }) { i, f ->
-                IndexTile(f.name, "${f.count} rows", Icons.Outlined.Folder, if (i == 0) Modifier.focusRequester(first) else Modifier) { Pages.open(Page.Folder(f)) }
+                IndexTile(f.name, "${f.count} rows", Icons.Outlined.Folder, if (i == 0) Modifier.focusRequester(first).onFocusChanged { if (it.isFocused) firstLit = true } else Modifier) { Pages.open(Page.Folder(f)) }
             }
             itemsIndexed(rows, key = { _, row -> "r:" + row.key }) { i, row ->
-                IndexTile(row.title, row.tag, Icons.AutoMirrored.Outlined.ViewList, if (i == 0 && folders.isEmpty()) Modifier.focusRequester(first) else Modifier) {
+                IndexTile(row.title, row.tag, Icons.AutoMirrored.Outlined.ViewList, if (i == 0 && folders.isEmpty()) Modifier.focusRequester(first).onFocusChanged { if (it.isFocused) firstLit = true } else Modifier) {
                     Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true))
                 }
             }
