@@ -1768,6 +1768,7 @@ private fun BasketPoster(i: Queue.Item, badge: String, click: () -> Unit, hold: 
         if (prog != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Ink.scrim)) {
             Box(Modifier.fillMaxWidth(prog).height(4.dp).background(Ink.amber))
         }
+        KindTag(i.type, Modifier.align(Alignment.BottomEnd))
     }
 }
 

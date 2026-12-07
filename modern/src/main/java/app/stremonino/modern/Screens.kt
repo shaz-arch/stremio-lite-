@@ -446,6 +446,7 @@ fun Poster(
                 maxLines = 3, modifier = Modifier.padding(8.dp))
             PosterImage(m.id, m.type, m.poster, Modifier.fillMaxSize(), m.background)
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
+            KindTag(m.type, Modifier.align(Alignment.BottomEnd))
             // Where it is in your queue (watched, ready, waiting…), as a plain mark.
             if (mark.isNotEmpty()) Row(
                 Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
@@ -460,6 +461,15 @@ fun Poster(
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (caption.isNotEmpty()) Text(caption, fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** Film or Show, in amber, in a poster's bottom-right corner (nothing for anything else). */
+@Composable
+fun KindTag(type: String, modifier: Modifier = Modifier) {
+    val word = when (type) { "movie" -> "FILM"; "series" -> "SHOW"; else -> return }
+    Text(word, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.amber, maxLines = 1,
+        modifier = modifier.padding(6.dp).padding(bottom = 2.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
+            .padding(horizontal = 5.dp, vertical = 2.dp))
 }
 
 // ── Settings (stage 1: the account) ───────────────────────────────────
