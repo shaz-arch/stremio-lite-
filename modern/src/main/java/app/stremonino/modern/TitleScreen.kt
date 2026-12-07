@@ -381,13 +381,18 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Column(Modifier.widthIn(max = 640.dp).animateContentSize(Motion.glide(320)), verticalArrangement = Arrangement.spacedBy(10.dp)) { head() }
+                    // What Left/Right and OK do on this row, and what's above and below it.
+                    val rowName = { z: Zone -> when (z) { Zone.PLAY -> "Play best"; Zone.ACTIONS -> "Basket and more"; Zone.CHIPS -> "Seasons"; Zone.EPISODES -> "Episodes"; Zone.LIKES -> "More like this" } }
+                    val at = order.indexOf(nav.at)
                     HintLine(when (nav.at) {
-                        Zone.PLAY, Zone.ACTIONS -> "OK Choose  ·  ▶‖ Play best  ·  Menu More  ·  Back Leave"
-                        Zone.CHIPS -> "◀ ▶ Seasons  ·  ▼ Episodes  ·  ▲ Back up  ·  Back Leave"
-                        Zone.EPISODES -> "OK Pick  ·  ▶‖ Play it  ·  ▲ " + (if (seasons.size > 1) "Seasons" else "Back up") +
-                            (if (likes.isNotEmpty()) "  ·  ▼ More like this" else "") + "  ·  Back Leave"
-                        Zone.LIKES -> "OK Open  ·  ▲ Episodes".let { if (shows) it else "OK Open  ·  ▲ Back up" } + "  ·  Back Leave"
-                    })
+                        Zone.PLAY -> "OK Play"
+                        Zone.ACTIONS -> "◀ ▶ Choose  ·  OK Open"
+                        Zone.CHIPS -> "◀ ▶ Pick a season"
+                        Zone.EPISODES -> "◀ ▶ Episodes  ·  OK Pick  ·  ▶‖ Play it"
+                        Zone.LIKES -> "◀ ▶ Browse  ·  OK Open"
+                    } + order.getOrNull(at - 1)?.let { "  ·  ▲ " + rowName(it) }.orEmpty() +
+                        order.getOrNull(at + 1)?.let { "  ·  ▼ " + rowName(it) }.orEmpty() +
+                        (if (nav.at == Zone.PLAY || nav.at == Zone.ACTIONS) "  ·  Menu More" else "") + "  ·  Back Leave")
                     androidx.compose.animation.AnimatedContent(nav.at == Zone.LIKES, label = "shelf",
                         transitionSpec = {
                             val down = targetState
@@ -398,7 +403,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (!onLikes) {
                                 if (shows) {
-                                    if (seasons.size > 1) SeasonChips(seasons, shown, nav) { s -> season = s }
+                                    if (seasons.size > 1) SeasonChips(seasons, shown, nav) { s -> season = s; nav.ep = startOf(s); goTo(Zone.EPISODES) }
                                     else if (inEpisodes) Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
                                     if (inEpisodes && shown != null) {
                                         @Suppress("UNUSED_VARIABLE") val sc = seasonScores
