@@ -46,11 +46,8 @@ object TrailerPreviews {
 
     fun init(c: android.content.Context) {
         prefs = c.applicationContext.getSharedPreferences("trailers", android.content.Context.MODE_PRIVATE)
-        // Off by default on a stick short of memory (under about 1.6 GB: the first sticks, the Lite).
-        val mem = android.app.ActivityManager.MemoryInfo().also {
-            (c.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it)
-        }.totalMem
-        on = prefs.getBoolean("on", mem > 1_600_000_000L)
+        // On unless switched off (the player only starts after resting on a poster).
+        on = prefs.getBoolean("on", true)
     }
 
     fun toggle() { on = !on; prefs.edit().putBoolean("on", on).apply() }
@@ -66,7 +63,12 @@ object TrailerPreviews {
             val full = runCatching { TitleDetails.load(all, HomeModel.metaSource(all, type, id), type, id) }.getOrNull()
             val url = full?.trailerUrl?.takeIf { it.isNotBlank() } ?: Trailer.fromTmdb(Shared.text("tmdbKey"), type, id)
             url?.let { Trailer.youtubeId(it) }
-        }) { r -> val y = r.getOrNull(); known[id] = y.orEmpty(); done(y) }
+        }) { r ->
+            val y = r.getOrNull()
+            known[id] = y.orEmpty()
+            app.stremiolite.DebugLog.add("Trailer $id: " + (y?.let { "found $it" } ?: r.exceptionOrNull()?.let { "lookup failed: ${it.message}" } ?: "none (no link, and no TMDB key or no TMDB trailer)"))
+            done(y)
+        }
     }
 }
 
@@ -86,7 +88,7 @@ function load(id){
   playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,modestbranding:1,playsinline:1,rel:0,cc_load_policy:0,origin:'https://stremonino.app'},
   events:{onReady:function(e){e.target.mute();e.target.playVideo();},
    onStateChange:function(e){Bridge.state(e.data);},
-   onError:function(e){Bridge.state(-2);}}});
+   onError:function(e){Bridge.error(e.data);Bridge.state(-2);}}});
 }
 function stop(){pending=null;if(player&&player.stopVideo){player.stopVideo();}}
 </script></body></html>"""
@@ -108,14 +110,24 @@ fun TrailerWindow(youtubeId: String?, height: Dp, playing: (Boolean) -> Unit) {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                    if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) app.stremiolite.DebugLog.add("Trailer player: " + m.message().take(160))
+                    return true
+                }
+            }
             addJavascriptInterface(object {
                 @JavascriptInterface fun state(s: Int) { post { state = s } }
+                @JavascriptInterface fun error(code: Int) {
+                    app.stremiolite.DebugLog.add("Trailer player: YouTube error $code" + when (code) {
+                        101, 150 -> " (the owner doesn't allow it in apps)"; 152, 153 -> " (YouTube refused the player)"; 100 -> " (video gone)"; else -> "" })
+                }
             }, "Bridge")
             loadDataWithBaseURL("https://stremonino.app/", PLAYER_PAGE, "text/html", "utf-8", null)
         }
     }
     DisposableEffect(web) { onDispose { runCatching { web.evaluateJavascript("stop()", null); web.destroy() } } }
+    LaunchedEffect(state) { if (youtubeId != null && state >= 0) app.stremiolite.DebugLog.add("Trailer player: state $state" + if (state == 1) " (playing)" else "") }
     LaunchedEffect(youtubeId) {
         state = -1
         if (youtubeId == null) web.evaluateJavascript("stop()", null)
@@ -126,7 +138,8 @@ fun TrailerWindow(youtubeId: String?, height: Dp, playing: (Boolean) -> Unit) {
     LaunchedEffect(shown) { playing(shown) }
     val a by animateFloatAsState(if (shown) 1f else 0f, Motion.fade(if (shown) 520 else 260), label = "trailer")
     val w = height * 16f / 9f
-    Column(Modifier.alpha(a), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Never quite invisible: a web page that isn't drawn at all doesn't start playing (so would never show).
+    Column(Modifier.alpha(a.coerceAtLeast(0.01f)), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(w, height).clip(RoundedCornerShape(14.dp)).background(androidx.compose.ui.graphics.Color.Black)) {
             AndroidView({ web }, Modifier.fillMaxSize())
         }
