@@ -39,6 +39,42 @@ object Posters {
         else -> url
     }
 
+    /**
+     * A title's wide picture at the size it's shown (about a screen's width): add-ons often give
+     * TMDB's original, a 4K file, which was fetched and decoded on every poster the remote rested on.
+     */
+    fun wide(url: String): String = when {
+        "image.tmdb.org/t/p/" in url -> url.replace(Regex("/t/p/(original|w1280|w1920)/"), "/t/p/w1280/")
+        "images.metahub.space/background/large/" in url -> url.replace("/background/large/", "/background/medium/")
+        else -> url
+    }
+
+    /** The band's picture for [m], as [InfoBand] shows it. */
+    fun bandPicture(m: app.stremiolite.Meta): String =
+        wide(m.background.ifEmpty { if (m.id.startsWith("tt")) "https://images.metahub.space/background/medium/${m.id}/img" else "" })
+
+    private var app: android.content.Context? = null
+    private var tilePx = 260 to 390
+    fun init(c: android.content.Context) {
+        app = c.applicationContext
+        val d = c.resources.displayMetrics.density
+        tilePx = (130 * d).toInt() to (195 * d).toInt()
+    }
+
+    /**
+     * Fetched and decoded ahead, off the screen's thread, so they're ready when they come into view:
+     * a row's first posters as the row arrives, the band's picture the moment the remote lands on a poster.
+     */
+    fun prefetch(urls: List<String>, poster: Boolean) {
+        val c = app ?: return
+        val loader = coil.Coil.imageLoader(c)
+        urls.filter { it.isNotEmpty() && !standIn(it) }.forEach { u ->
+            val b = coil.request.ImageRequest.Builder(c).data(u)
+            if (poster) b.size(tilePx.first, tilePx.second).scale(coil.size.Scale.FILL) else b.size(coil.size.Size.ORIGINAL)
+            loader.enqueue(b.build())
+        }
+    }
+
     fun of(id: String, given: String): String = found[id]?.takeIf { it.isNotEmpty() } ?: given
 
     /** [given] for [id] is missing or didn't load: look for the title's own. */

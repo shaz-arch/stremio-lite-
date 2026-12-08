@@ -254,8 +254,8 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     val pageColor = if (glass) Ink.ground.copy(alpha = 0.84f) else Ink.ground
     Box(Modifier.fillMaxSize().background(pageColor)) {
         // One backdrop for the whole visit: the wide picture known from the start (no poster first, then a swap).
-        var bg by remember(m.id) { mutableStateOf(m.background.ifEmpty { if (m.id.startsWith("tt")) "https://images.metahub.space/background/medium/${m.id.substringBefore(':')}/img" else "" }) }
-        LaunchedEffect(f) { if (bg.isEmpty() && f != null) bg = f.background.ifEmpty { f.poster } }
+        var bg by remember(m.id) { mutableStateOf(Posters.wide(m.background.ifEmpty { if (m.id.startsWith("tt")) "https://images.metahub.space/background/medium/${m.id.substringBefore(':')}/img" else "" })) }
+        LaunchedEffect(f) { if (bg.isEmpty() && f != null) bg = Posters.wide(f.background).ifEmpty { f.poster } }
         Backdrop(bg, tv, pageColor, trailerId)
 
         val head: @Composable () -> Unit = {

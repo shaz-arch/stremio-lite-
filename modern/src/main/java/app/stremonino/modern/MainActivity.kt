@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
         TrailerPreviews.init(this)
         TrailerPreviews.initPlace()
         TrailerPlayer.init(this)
+        Posters.init(this)
         Perf.watch(this)
         Setup.init(this)
         Picture.init(this)

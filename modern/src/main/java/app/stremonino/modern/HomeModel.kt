@@ -148,6 +148,9 @@ object HomeModel {
         }
     }
 
+    /** A row's first posters, made ready before they're scrolled to. */
+    private fun ahead(items: List<Meta>?) { items?.take(8)?.let { l -> Posters.prefetch(l.map { Posters.sized(Posters.of(it.id, it.poster)) }, poster = true) } }
+
     fun loadRow(r: PosterRow) {
         if ((r.items != null && !r.stale) || r.loading) return
         if (r.addon === ForYouRows.addon) { ForYouRows.load(r); return }
@@ -166,7 +169,7 @@ object HomeModel {
         // Last time's posters at once, then this time's.
         // (Read on the device's own queue: on the network one it waited behind every row's request.)
         ModernPlatform.asyncDisk({ runCatching { rowFile(url)?.takeIf { it.exists() }?.readText() }.getOrNull()?.let { MetaParse.parse(it) } }) { saved ->
-            saved.getOrNull()?.takeIf { it.isNotEmpty() && r.items == null }?.let { savedDone(); r.items = it.distinctBy { m -> m.id } }
+            saved.getOrNull()?.takeIf { it.isNotEmpty() && r.items == null }?.let { savedDone(); r.items = it.distinctBy { m -> m.id }; ahead(r.items) }
             ModernPlatform.async({
                 // A Browse pick (a copy, or rows combined): its rows' pages taken in turn.
                 val text = if (app.stremiolite.BrowsePicks.owns(r.addon)) app.stremiolite.BrowsePicks.text(r.catalog, 0) else Http.get(url)
@@ -176,7 +179,7 @@ object HomeModel {
             }) { res ->
                 r.loading = false
                 // The same posters as last time: left as they are (no second redraw of the row).
-                res.onSuccess { freshDone(); val fresh = it.distinctBy { m -> m.id }; if (r.items?.map { m -> m.id + m.poster + m.name } != fresh.map { m -> m.id + m.poster + m.name }) r.items = fresh }
+                res.onSuccess { freshDone(); val fresh = it.distinctBy { m -> m.id }; if (r.items?.map { m -> m.id + m.poster + m.name } != fresh.map { m -> m.id + m.poster + m.name }) { r.items = fresh; ahead(fresh) } }
                     .onFailure { if (r.items == null) r.failed = true }
             }
         }

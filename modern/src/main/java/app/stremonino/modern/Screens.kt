@@ -217,7 +217,11 @@ private fun InfoBand(marks: Map<String, String>) {
     var trailerOn by remember { mutableStateOf(false) }
     val titleOpen = TitleOpen.id != null
     // The remote moving on stops a trailer at once (the band itself follows a moment later).
-    LaunchedEffect(live?.id) { if (TrailerPlayer.titleId != live?.id) TrailerPlayer.stopIf("band", "poster") }
+    LaunchedEffect(live?.id) {
+        if (TrailerPlayer.titleId != live?.id) TrailerPlayer.stopIf("band", "poster")
+        // Its picture starts loading now, so it's ready when the band follows.
+        live?.let { Posters.prefetch(listOf(Posters.bandPicture(it)), poster = false) }
+    }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val here = if (TrailerPreviews.inPoster) "poster" else "band"
     LaunchedEffect(m?.id, titleOpen, TrailerPreviews.on, here) {
@@ -246,7 +250,7 @@ private fun InfoBand(marks: Map<String, String>) {
     LaunchedEffect(m?.id) {
         BrowseFocus.flash = ""
         kotlinx.coroutines.delay(350)
-        backdrop = m?.let { x -> x.background.ifEmpty { if (x.id.startsWith("tt")) "https://images.metahub.space/background/medium/${x.id}/img" else "" } }.orEmpty()
+        backdrop = m?.let { Posters.bandPicture(it) }.orEmpty()
     }
     Box(Modifier.fillMaxWidth().height(232.dp)) {
         if (ours) Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.66f).wrapContentHeight(Alignment.Top, unbounded = true).height(296.dp)) {
