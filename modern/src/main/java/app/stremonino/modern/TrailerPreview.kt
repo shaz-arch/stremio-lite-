@@ -1,7 +1,6 @@
 package app.stremonino.modern
 
 import android.annotation.SuppressLint
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.compose.animation.core.animateFloatAsState
@@ -75,25 +74,32 @@ object TrailerPreviews {
 /** What's open over Browse: a title page stops a trailer playing beneath it. */
 object TitleOpen { var id by mutableStateOf<String?>(null) }
 
-/**
- * The page YouTube's embedded player runs in, for one trailer: muted, no controls; it tells the app
- * when it plays, ends or can't. A new page for each trailer, so nothing waits on a page still loading.
- */
-private fun playerPage(id: String) = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0}</style></head>
-<body><div id="p"></div><script>
-function onYouTubeIframeAPIReady(){
- new YT.Player('p',{width:'100%',height:'100%',videoId:'ID',
-  playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,modestbranding:1,playsinline:1,rel:0,cc_load_policy:0,origin:'https://stremonino.app'},
-  events:{onReady:function(e){e.target.mute();e.target.playVideo();},
-   onStateChange:function(e){Bridge.state(e.data);},
-   onError:function(e){Bridge.error(e.data);Bridge.state(-2);}}});
+/** YouTube's embedded player for one trailer: muted, no controls, no suggestions; it names this app (some refuse otherwise). */
+private fun embedUrl(id: String): String {
+    val clean = id.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+    val app = "https%3A%2F%2Fstremonino.app"
+    return "https://www.youtube.com/embed/$clean?autoplay=1&mute=1&controls=0&playsinline=1&modestbranding=1&rel=0" +
+        "&iv_load_policy=3&disablekb=1&fs=0&cc_load_policy=0&enablejsapi=1&origin=$app&widget_referrer=$app"
 }
-</script><script src="https://www.youtube.com/iframe_api"></script></body></html>""".replace("'ID'", "'" + id.filter { it.isLetterOrDigit() || it == '_' || it == '-' } + "'")
+
+/**
+ * Asked of the player page every moment: its video's state ("playing:3.2", "paused:0.0", "ended",
+ * "novideo", or "error:" + what YouTube says). A video sitting at the start is nudged to play, muted.
+ */
+private const val POLL = """(function(){
+var e=document.querySelector('.ytp-error');
+if(e&&e.offsetParent!==null){return 'error:'+(e.innerText||'').replace(/\s+/g,' ').slice(0,120);}
+var v=document.querySelector('video');
+if(!v){return 'novideo';}
+if(v.ended){return 'ended';}
+if(v.paused&&v.currentTime<0.1){v.muted=true;var p=v.play();if(p&&p.catch){p.catch(function(){});}}
+return (v.paused?'paused':'playing')+':'+v.currentTime.toFixed(1);
+})()"""
 
 /**
  * The trailer window: [youtubeId] plays (muted) once it's set, and stops when it's null. Shown only
- * while it's really playing; [playing] says so (the band dims its picture meanwhile).
+ * while it's really playing; [playing] says so (the band dims its picture meanwhile). The video's own
+ * state is read from the page (not from YouTube's messages), so it can't be missed.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -108,29 +114,46 @@ fun TrailerWindow(youtubeId: String?, height: Dp, playing: (Boolean) -> Unit) {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
-            webChromeClient = object : WebChromeClient() {
-                override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
-                    if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) app.stremiolite.DebugLog.add("Trailer player: " + m.message().take(160))
-                    return true
+            webChromeClient = WebChromeClient()
+            webViewClient = object : android.webkit.WebViewClient() {
+                // It stays on YouTube's player (nothing it shows can take it elsewhere).
+                override fun shouldOverrideUrlLoading(v: WebView, r: android.webkit.WebResourceRequest): Boolean =
+                    r.isForMainFrame && r.url.host?.let { "youtube" in it } != true
+                override fun onReceivedHttpError(v: WebView, r: android.webkit.WebResourceRequest, e: android.webkit.WebResourceResponse) {
+                    if (r.isForMainFrame) app.stremiolite.DebugLog.add("Trailer player: YouTube answered ${e.statusCode}")
+                }
+                override fun onReceivedError(v: WebView, r: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
+                    if (r.isForMainFrame) app.stremiolite.DebugLog.add("Trailer player: couldn't load (${e.description})")
                 }
             }
-            addJavascriptInterface(object {
-                @JavascriptInterface fun state(s: Int) { post { state = s } }
-                @JavascriptInterface fun error(code: Int) {
-                    app.stremiolite.DebugLog.add("Trailer player: YouTube error $code" + when (code) {
-                        101, 150 -> " (the owner doesn't allow it in apps)"; 152, 153 -> " (YouTube refused the player)"; 100 -> " (video gone)"; else -> "" })
-                }
-            }, "Bridge")
         }
     }
     DisposableEffect(web) { onDispose { runCatching { web.loadUrl("about:blank"); web.destroy() } } }
-    LaunchedEffect(state) { if (youtubeId != null && state >= 0) app.stremiolite.DebugLog.add("Trailer player: state $state" + if (state == 1) " (playing)" else "") }
     LaunchedEffect(youtubeId) {
         state = -1
-        if (youtubeId == null) web.loadUrl("about:blank")
-        else web.loadDataWithBaseURL("https://stremonino.app/", playerPage(youtubeId), "text/html", "utf-8", null)
+        if (youtubeId == null) { web.loadUrl("about:blank"); return@LaunchedEffect }
+        web.loadUrl(embedUrl(youtubeId), mapOf("Referer" to "https://stremonino.app/"))
+        val began = System.currentTimeMillis()
+        var last = ""
+        while (true) {
+            kotlinx.coroutines.delay(400)
+            val r = kotlinx.coroutines.suspendCancellableCoroutine<String> { c ->
+                web.evaluateJavascript(POLL) { v -> if (c.isActive) c.resumeWith(Result.success(v.orEmpty().trim('"'))) }
+            }
+            val kind = r.substringBefore(':')
+            if (kind != last) { app.stremiolite.DebugLog.add("Trailer player: $r"); last = kind }
+            when (kind) {
+                "playing" -> if ((r.substringAfter(':').toDoubleOrNull() ?: 0.0) > 0.2) state = 1
+                "ended" -> { state = 0; web.loadUrl("about:blank"); break }
+                "error" -> { state = -2; web.loadUrl("about:blank"); break }
+            }
+            if (state != 1 && System.currentTimeMillis() - began > 20_000) {
+                app.stremiolite.DebugLog.add("Trailer player: didn't start in 20 s ($r)")
+                state = -2; web.loadUrl("about:blank"); break
+            }
+        }
     }
-    // 1 = playing (YouTube's own numbers); ended (0) or an error (-2: embedding not allowed) hides it.
+    // Shown once the video is really moving; hidden when it ends, can't play, or the remote moves on.
     val shown = youtubeId != null && state == 1
     LaunchedEffect(shown) { playing(shown) }
     val a by animateFloatAsState(if (shown) 1f else 0f, Motion.fade(if (shown) 520 else 260), label = "trailer")
