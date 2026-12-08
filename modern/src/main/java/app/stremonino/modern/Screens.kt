@@ -217,23 +217,30 @@ private fun InfoBand(marks: Map<String, String>) {
     var trailerOn by remember { mutableStateOf(false) }
     val titleOpen = TitleOpen.id != null
     // The remote moving on stops a trailer at once (the band itself follows a moment later).
-    LaunchedEffect(live?.id) { if (TrailerPlayer.titleId != null && TrailerPlayer.titleId != live?.id) TrailerPlayer.stop() }
-    LaunchedEffect(m?.id, titleOpen, TrailerPreviews.on) {
+    LaunchedEffect(live?.id) { if (TrailerPlayer.titleId != live?.id) TrailerPlayer.stopIf("band", "poster") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val here = if (TrailerPreviews.inPoster) "poster" else "band"
+    LaunchedEffect(m?.id, titleOpen, TrailerPreviews.on, here) {
         trailer = null; trailerOn = false
-        if (TrailerPlayer.titleId != m?.id) TrailerPlayer.stop()
-        val x = m ?: return@LaunchedEffect
-        if (!TrailerPreviews.on || titleOpen || !x.id.startsWith("tt")) { TrailerPlayer.stop(); return@LaunchedEffect }
+        val x = m
+        // A title page opening takes this trailer over if it's that title's (it carries on there).
+        if (titleOpen) { if (TrailerPlayer.titleId != TitleOpen.id?.substringBefore(':')) TrailerPlayer.stopIf("band", "poster"); return@LaunchedEffect }
+        if (x == null || !TrailerPreviews.on || !x.id.startsWith("tt")) { TrailerPlayer.stopIf("band", "poster"); return@LaunchedEffect }
+        // Back from its title page with its trailer still going: it carries on here.
+        if (TrailerPlayer.take(x.id, here)) return@LaunchedEffect
+        TrailerPlayer.stopIf("band", "poster", "title")
         kotlinx.coroutines.delay(2600)
+        if (!TrailerPreviews.allowedNow(ctx, true)) return@LaunchedEffect
         TrailerPreviews.find(x.id, x.type) { f ->
             if (BrowseFocus.meta?.id != x.id || TitleOpen.id != null || f == null) return@find
-            if (f.file != null) TrailerPlayer.play(x.id, f.file) else trailer = f.youtube
+            if (f.file != null) TrailerPlayer.play(x.id, f.file, if (TrailerPreviews.inPoster) "poster" else "band") else trailer = f.youtube
         }
     }
-    DisposableEffect(Unit) { onDispose { TrailerPlayer.stop() } }
+    DisposableEffect(Unit) { onDispose { TrailerPlayer.stopIf("band", "poster") } }
     // Behind the title: the trailer takes the backdrop's place (a little taller, into the lit row's
     // name), the picture giving way to it once it moves, and coming back when it ends.
-    val ours = m != null && TrailerPlayer.titleId == m?.id && !TrailerPreviews.inPoster
-    val behind = ours && TrailerPlayer.shown
+    val ours = m != null && TrailerPlayer.titleId == m?.id && TrailerPlayer.place == "band"
+    val behind = ours && TrailerPlayer.visible
     val veil by androidx.compose.animation.core.animateFloatAsState(if (behind) 0f else 1f, Motion.fade(if (behind) 900 else 450), label = "veil")
     val pictureAlpha by androidx.compose.animation.core.animateFloatAsState(if (trailerOn) 0.35f else 1f, Motion.fade(500), label = "dim")
     LaunchedEffect(m?.id) {
@@ -324,15 +331,46 @@ private fun Hero(onOpen: (Meta) -> Unit) {
     }
     if (picks.isEmpty()) return
     var at by remember { mutableIntStateOf(0) }
-    LaunchedEffect(picks.size) { while (true) { kotlinx.coroutines.delay(6_000); at = (at + 1) % picks.size } }
+    // A trailer on its way or playing holds the card on its title; it turns over once it's done.
+    var looking by remember { mutableStateOf(false) }
     val (t, label) = picks[at % picks.size]
     val (id, type, name) = t
+    LaunchedEffect(picks.size) {
+        while (true) {
+            kotlinx.coroutines.delay(6_000)
+            while (looking || (TrailerPlayer.place == "hero" && TrailerPlayer.titleId != null)) kotlinx.coroutines.delay(400)
+            at = (at + 1) % picks.size
+        }
+    }
+    // The title on the card: after a moment, its trailer plays in the card (on Wi-Fi, You › Watching).
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val titleOpen = TitleOpen.id != null
+    LaunchedEffect(id, titleOpen, TrailerPreviews.on) {
+        looking = false
+        if (titleOpen) return@LaunchedEffect
+        if (TrailerPlayer.take(id, "hero")) return@LaunchedEffect
+        TrailerPlayer.stopIf("hero", "title")
+        if (!id.startsWith("tt") || !TrailerPreviews.allowedNow(ctx, false)) return@LaunchedEffect
+        looking = true
+        kotlinx.coroutines.delay(2_000)
+        TrailerPreviews.find(id, type) { f ->
+            looking = false
+            if (f?.file != null && TitleOpen.id == null && picks.getOrNull(at % picks.size)?.first?.first == id) TrailerPlayer.play(id, f.file, "hero")
+        }
+    }
+    DisposableEffect(Unit) { onDispose { TrailerPlayer.stopIf("hero") } }
+    val ours = TrailerPlayer.titleId == id && TrailerPlayer.place == "hero"
+    val veil by androidx.compose.animation.core.animateFloatAsState(if (ours && TrailerPlayer.visible) 0f else 1f, Motion.fade(if (ours && TrailerPlayer.visible) 800 else 400), label = "veil")
     val shape = RoundedCornerShape(14.dp)
     val wide = if (id.startsWith("tt")) "https://images.metahub.space/background/medium/$id/img" else ""
     val meta = Meta(id, type, name, "", "", "", emptyList(), "", poster = Library.poster(id))
     Box(Modifier.fillMaxWidth().height(190.dp).clip(shape).background(Ink.raised).clickable { onOpen(meta) }) {
-        if (wide.isNotEmpty()) AsyncImage(model = wide, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        else PosterImage(id, type, meta.poster, Modifier.fillMaxSize())
+        if (ours) TrailerSurface(Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().then(if (ours) Modifier.graphicsLayer { alpha = veil } else Modifier)) {
+            if (wide.isNotEmpty()) AsyncImage(model = wide, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else PosterImage(id, type, meta.poster, Modifier.fillMaxSize())
+        }
+        if (ours && TrailerPlayer.visible) TrailerSoundButton(Modifier.align(Alignment.TopEnd).padding(10.dp))
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.35f to Color.Transparent, 1f to Ink.scrim)))
         Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber,
@@ -520,8 +558,8 @@ fun Poster(
     if (onFocus != null) LaunchedEffect(ring.on) { if (ring.on) onFocus() }
     // In the poster (You › Watching): the lit poster widens into a 16:9 card once its trailer moves,
     // the poster giving way to it; back to a poster when it ends or the remote moves on.
-    val card = trailer && TrailerPreviews.inPoster && TrailerPlayer.titleId == m.id
-    val open = card && TrailerPlayer.shown
+    val card = trailer && TrailerPlayer.place == "poster" && TrailerPlayer.titleId == m.id
+    val open = card && TrailerPlayer.visible
     val tw by androidx.compose.animation.core.animateDpAsState(if (open) w * 1.5f * 16f / 9f else w, Motion.glide(520), label = "card")
     val veil by androidx.compose.animation.core.animateFloatAsState(if (open) 0f else 1f, Motion.fade(if (open) 700 else 350), label = "veil")
     Column(Modifier.width(tw), verticalArrangement = Arrangement.spacedBy(6.dp)) {

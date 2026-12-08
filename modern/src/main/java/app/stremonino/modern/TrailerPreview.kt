@@ -5,6 +5,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,9 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeOff
  * Trailers are IMDb's own files, played in our own player ([TrailerPlayer]): behind the title in the
  * band (Netflix's way) or in the poster itself, which widens to hold it (You › Watching). A title IMDb
  * has none for falls back to YouTube's trailer in YouTube's own small window, with nothing over it.
+ * A title page plays its trailer in its backdrop (carrying on from Browse's), and a phone's Browse
+ * card plays the title it shows; a phone only on Wi-Fi unless mobile data is allowed, with a speaker
+ * button for the sound.
  */
 object TrailerPreviews {
     private lateinit var prefs: android.content.SharedPreferences
@@ -63,7 +67,20 @@ object TrailerPreviews {
     val placeName get() = if (inPoster) "In the poster" else "Behind the title"
     fun nextPlace() { inPoster = !inPoster; prefs.edit().putBoolean("inPoster", inPoster).apply() }
     fun toggleSound() { sound = !sound; prefs.edit().putBoolean("sound", sound).apply() }
-    fun initPlace() { inPoster = prefs.getBoolean("inPoster", false); sound = prefs.getBoolean("sound", false) }
+    fun initPlace() { inPoster = prefs.getBoolean("inPoster", false); sound = prefs.getBoolean("sound", false); mobileData = prefs.getBoolean("mobile", false) }
+
+    /** A phone: trailers on mobile data too (off: on Wi-Fi only, as downloads). */
+    var mobileData by mutableStateOf(false)
+        private set
+    fun toggleMobileData() { mobileData = !mobileData; prefs.edit().putBoolean("mobile", mobileData).apply() }
+
+    /** Trailers may play now: switched on and, on a phone, on Wi-Fi (or mobile data allowed). */
+    fun allowedNow(c: android.content.Context, tv: Boolean): Boolean {
+        if (!on) return false
+        if (tv || mobileData) return true
+        val cm = c.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return true
+        return !cm.isActiveNetworkMetered
+    }
 
     /** A title's trailer: IMDb's own file (played in our player), else a YouTube id (YouTube's window). */
     class Found(val file: String?, val youtube: String?)
@@ -105,6 +122,15 @@ object TrailerPlayer {
     /** The title whose trailer is loaded (null: none). */
     var titleId by mutableStateOf<String?>(null)
         private set
+    /** Where it's drawn: "band" (behind the title on Browse), "poster", "title" (a title page), "hero" (a phone's Browse card). */
+    var place by mutableStateOf("")
+        private set
+    /** Paused where it is (a phone's title page scrolled down, the streams list open): the picture covers it meanwhile. */
+    var held by mutableStateOf(false)
+        private set
+    /** On screen: moving, its picture drawn, not held. */
+    val visible get() = shown && !held
+    private var sounded = false
     /** The video is moving and its first picture is drawn. */
     var shown by mutableStateOf(false)
         private set
@@ -122,8 +148,11 @@ object TrailerPlayer {
             p.volume = 0f
             p.addListener(object : androidx.media3.common.Player.Listener {
                 override fun onRenderedFirstFrame() {
+                    // (Again each time it moves to another place's surface.)
                     if (titleId == null || shown) return
                     shown = true
+                    if (sounded) return
+                    sounded = true
                     app.stremiolite.DebugLog.add("Trailer: playing (${System.currentTimeMillis() - lit} ms to the first picture)")
                     soundUp()
                 }
@@ -141,29 +170,56 @@ object TrailerPlayer {
             player = p
         }
 
-    /** Plays [url] as [id]'s trailer (nothing if it's already the one playing). */
-    fun play(id: String, url: String) {
+    /** Plays [url] as [id]'s trailer in [at] (if it's already playing, it just moves there). */
+    fun play(id: String, url: String, at: String) {
+        if (take(id, at)) return
         main.removeCallbacks(letGo)
-        if (titleId == id) return
         val p = make()
         main.removeCallbacks(rise)
-        shown = false; aspect = 16f / 9f; titleId = id; lit = System.currentTimeMillis()
+        shown = false; held = false; sounded = false; aspect = 16f / 9f; titleId = id; place = at; lit = System.currentTimeMillis()
+        p.playWhenReady = true
         p.volume = 0f
         p.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
         p.prepare()
         p.playWhenReady = true
     }
 
+    /**
+     * [id]'s trailer already playing (Browse's, as its title page opens; the title page's, as it closes):
+     * it carries on in [at], from where it is. False if another title's (or none) is loaded.
+     */
+    fun take(id: String, at: String): Boolean {
+        if (titleId != id) return false
+        main.removeCallbacks(letGo)
+        if (place != at) { place = at; shown = false }
+        if (held) { held = false; player?.playWhenReady = true }
+        return true
+    }
+
     /** Stops at once (the remote moved on, a page opened). */
     fun stop() {
         main.removeCallbacks(letGo); main.removeCallbacks(rise)
-        shown = false; titleId = null
+        shown = false; held = false; titleId = null; place = ""
         player?.run { stop(); clearMediaItems() }
     }
 
+    /** Stops it if it's playing in one of [at] (a place going away leaves another place's trailer alone). */
+    fun stopIf(vararg at: String) { if (titleId != null && place in at) stop() }
+
+    /** Pauses (or carries on) the trailer playing in [at]. */
+    fun hold(at: String, on: Boolean) {
+        if (titleId == null || place != at || held == on) return
+        held = on
+        player?.playWhenReady = !on
+        if (on) player?.volume = 0f else soundUp()
+    }
+
+    /** The sound was switched on or off (a phone's speaker button): heard, or silenced, at once. */
+    fun applySound() { if (TrailerPreviews.sound) soundUp() else { main.removeCallbacks(rise); player?.volume = 0f } }
+
     /** Ended or failed: what covered the video comes back, then the player stops (its last picture stays meanwhile). */
     private fun finish() { shown = false; main.removeCallbacks(rise); main.postDelayed(letGo, 700) }
-    private val letGo = Runnable { titleId = null; player?.run { stop(); clearMediaItems() } }
+    private val letGo = Runnable { titleId = null; place = ""; held = false; player?.run { stop(); clearMediaItems() } }
 
     /** The app went to the background: the decoder is given back. */
     fun release() { stop(); player?.release(); player = null }
@@ -307,5 +363,18 @@ fun TrailerWindow(youtubeId: String?, height: Dp, playing: (Boolean) -> Unit) {
             Glyph(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.VolumeOff, Ink.dim, 14.dp)
             Text(if (shown) "trailer · muted" else "trailer loading", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
         }
+    }
+}
+
+/** A phone's speaker button over a trailer: its sound on or off (remembered for the next one). */
+@Composable
+fun TrailerSoundButton(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier.size(40.dp).clip(shape).background(Ink.scrim).clickable { TrailerPreviews.toggleSound(); TrailerPlayer.applySound() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Glyph(if (TrailerPreviews.sound) androidx.compose.material.icons.Icons.AutoMirrored.Outlined.VolumeUp
+            else androidx.compose.material.icons.Icons.AutoMirrored.Outlined.VolumeOff, Ink.onScrim, 20.dp)
     }
 }

@@ -55,6 +55,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -233,13 +234,29 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         if (tv) toPlay() else scope.launch { listState.animateScrollToItem(0) }
     }
 
+    // The title's trailer in the backdrop after a moment (You › Watching; a phone on Wi-Fi), or carrying
+    // on from Browse if it was already playing there. Paused while the streams list is up, or a phone's
+    // page is scrolled down past the top; stopped when the page goes.
+    val trailerId = m.id.substringBefore(':').takeIf { it.startsWith("tt") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(trailerId, TrailerPreviews.on) {
+        val id = trailerId ?: return@LaunchedEffect
+        if (TrailerPlayer.take(id, "title")) return@LaunchedEffect
+        kotlinx.coroutines.delay(2_000)
+        if (!showing() || !TrailerPreviews.allowedNow(ctx, tv)) return@LaunchedEffect
+        TrailerPreviews.find(id, m.type) { f -> if (f?.file != null && showing() && TitleOpen.id?.substringBefore(':') == id) TrailerPlayer.play(id, f.file, "title") }
+    }
+    DisposableEffect(trailerId) { onDispose { if (TrailerPlayer.titleId == trailerId) TrailerPlayer.stopIf("title") } }
+    val scrolledAway by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 320 } }
+    LaunchedEffect(panel, scrolledAway) { TrailerPlayer.hold("title", panel || (!tv && scrolledAway)) }
+
     val glass = CAN_BLUR && !tv
     val pageColor = if (glass) Ink.ground.copy(alpha = 0.84f) else Ink.ground
     Box(Modifier.fillMaxSize().background(pageColor)) {
         // One backdrop for the whole visit: the wide picture known from the start (no poster first, then a swap).
         var bg by remember(m.id) { mutableStateOf(m.background.ifEmpty { if (m.id.startsWith("tt")) "https://images.metahub.space/background/medium/${m.id.substringBefore(':')}/img" else "" }) }
         LaunchedEffect(f) { if (bg.isEmpty() && f != null) bg = f.background.ifEmpty { f.poster } }
-        Backdrop(bg, tv, pageColor)
+        Backdrop(bg, tv, pageColor, trailerId)
 
         val head: @Composable () -> Unit = {
             val upTop = if (nav.at == Zone.LIKES) "More like this"
@@ -456,6 +473,9 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 }
                 if (f != null) item(key = "like") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { DetailsSection(f, item, tv, openTitle, part = "more") } }
             }
+            // The trailer's sound, top right (the back arrow's line), while it plays.
+            if (trailerId != null && TrailerPlayer.titleId == trailerId && TrailerPlayer.place == "title" && TrailerPlayer.visible)
+                TrailerSoundButton(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 10.dp, end = 20.dp))
         }
 
         episodeMenu?.let { v ->
@@ -474,8 +494,12 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
 
 /** The backdrop, fading into the page so text over it stays readable. */
 @Composable
-private fun Backdrop(url: String?, tv: Boolean, page: Color = Ink.ground) {
-    if (url.isNullOrEmpty()) return
+private fun Backdrop(url: String?, tv: Boolean, page: Color = Ink.ground, trailerId: String? = null) {
+    // The title's trailer, when it's playing here: under the picture, which gives way to it once it moves.
+    val ours = trailerId != null && TrailerPlayer.titleId == trailerId && TrailerPlayer.place == "title"
+    val vis = ours && TrailerPlayer.visible
+    val veil by androidx.compose.animation.core.animateFloatAsState(if (vis) 0f else 1f, Motion.fade(if (vis) 900 else 450), label = "veil")
+    if (url.isNullOrEmpty() && !ours) return
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // A slow drift (a few percent over twenty seconds), so the picture feels alive without moving anything else.
     val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
@@ -483,9 +507,10 @@ private fun Backdrop(url: String?, tv: Boolean, page: Color = Ink.ground) {
         androidx.compose.animation.core.tween(20_000, easing = androidx.compose.animation.core.LinearEasing),
         androidx.compose.animation.core.RepeatMode.Reverse), label = "k")
     val pic: @Composable () -> Unit = {
-        AsyncImage(model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(Motion.ms(450)).build() },
+        if (ours) TrailerSurface(Modifier.fillMaxSize())
+        if (!url.isNullOrEmpty()) AsyncImage(model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(Motion.ms(450)).build() },
             contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = k; scaleY = k })
+            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = k; scaleY = k; alpha = if (ours) veil else 1f })
     }
     if (tv) Box(Modifier.fillMaxSize()) {
         // The right of the screen only: the left stays clear for the words.

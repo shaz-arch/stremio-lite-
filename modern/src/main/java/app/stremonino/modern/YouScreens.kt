@@ -224,10 +224,11 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             line("Subtitles", langs[li].name + " ›", tv) { pickLang = true }
             toggle("Autoplay next episode", PlaySettings.autoplay, tv) { PlaySettings.toggleAutoplay() }
             toggle("Skip intros and recaps", PlaySettings.skipIntros, tv) { PlaySettings.toggleSkipIntros() }
-            if (tv) toggle("Trailer previews", TrailerPreviews.on, tv) { TrailerPreviews.toggle(); ver++ }
-            if (tv && TrailerPreviews.on) {
-                choice("Where trailers play", TrailerPreviews.placeName, tv) { TrailerPreviews.nextPlace(); ver++ }
+            toggle("Trailer previews", TrailerPreviews.on, tv) { TrailerPreviews.toggle(); ver++ }
+            if (TrailerPreviews.on) {
+                if (tv) choice("Where trailers play", TrailerPreviews.placeName, tv) { TrailerPreviews.nextPlace(); ver++ }
                 toggle("Trailer sound", TrailerPreviews.sound, tv) { TrailerPreviews.toggleSound(); ver++ }
+                if (!tv) toggle("Trailers on mobile data", TrailerPreviews.mobileData, tv) { TrailerPreviews.toggleMobileData(); ver++ }
             }
             toggle("Hide spoilers", Shared.flag("hideSpoilers"), tv) { Shared.putFlag("hideSpoilers", !Shared.flag("hideSpoilers")); Shared.send(); ver++ }
             toggle("Follow shows I start", Shared.flag("autoFollow"), tv) { Shared.putFlag("autoFollow", !Shared.flag("autoFollow")); Shared.send(); ver++ }
