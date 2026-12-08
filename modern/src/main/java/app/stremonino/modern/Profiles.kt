@@ -85,9 +85,10 @@ object Profiles {
     }
 
     /** A profile's colour (its circle), by [key]: a profile's id here, or "s:" + one of Stremio's profile ids. */
-    var tintVersion by androidx.compose.runtime.mutableIntStateOf(0)
+    val tintState = androidx.compose.runtime.mutableIntStateOf(0)
+    val tintVersion get() = tintState.intValue
     fun tint(key: String): Int = prefs.getInt("tint:$key", Math.floorMod(key.hashCode(), ProfileTints.all.size))
-    fun nextTint(key: String) { prefs.edit().putInt("tint:$key", (tint(key) + 1) % ProfileTints.all.size).apply(); tintVersion++ }
+    fun nextTint(key: String) { prefs.edit().putInt("tint:$key", (tint(key) + 1) % ProfileTints.all.size).apply(); tintState.intValue++ }
 
     fun rename(id: String, name: String) = write(all().map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }) else it })
 

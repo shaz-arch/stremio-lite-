@@ -3,6 +3,7 @@ package app.stremonino.modern
 import app.stremiolite.StremioProfiles
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.width
@@ -328,7 +329,7 @@ private fun LoginCircle(name: String, caption: String, tint: Int, watching: Bool
                     fontSize = if (tv) 30.sp else 26.sp, color = if (add) Ink.dim else t.letter)
             }
             if (locked) Box(Modifier.align(Alignment.BottomEnd).size(24.dp).clip(shape).background(Ink.amber), contentAlignment = Alignment.Center) {
-                Glyph(androidx.compose.material.icons.Icons.Outlined.Lock, Ink.onAmber, IconSize.tiny)
+                Glyph(androidx.compose.material.icons.Icons.Outlined.Lock, Ink.onAmber, 14.dp)
             }
         }
         Text(name, fontFamily = Body, fontWeight = if (add) FontWeight.Normal else FontWeight.SemiBold, fontSize = T.label,
