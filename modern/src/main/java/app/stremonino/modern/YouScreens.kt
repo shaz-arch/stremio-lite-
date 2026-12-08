@@ -193,6 +193,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             HomeModel.reload { reloadNote = if (HomeModel.status.startsWith("Couldn't")) HomeModel.status else "reloaded ✓" }
             StreamWatch.check(force = true)
         }
+        line("Export or import your setup", "rows, layout and lists, as a file ›", tv) { Pages.open(SetupPage.Transfer) }
         line("Guided setup", "debrid, streams, rows ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Start) }
         line("Your add-ons", "${addons.size} ›", tv) { HomeModel.loadOnce(); Pages.open(AddonsPage()) }
         line("Other keys", "TMDB, MDBList, Gemini ›", tv) { Pages.open(SetupPage.Keys) }
@@ -240,6 +241,11 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             // AIOMetadata (where the rows come from), then the Index (every row) and Browse (your picks from it).
             item(key = "catalogue") { CatalogueCards(tv) }
             toggle("Show watched films", !Shared.flag("hideWatched"), tv) { Shared.putFlag("hideWatched", !Shared.flag("hideWatched")); Shared.send(); ver++ }
+            val combos = Shared.layout().combos.size
+            line("Combined rows", (if (combos == 0) "mix rows into one" else "$combos") + " ›", tv) {
+                HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(if (combos == 0) ArrangePage.ComboEdit(null) else ArrangePage.Combos)
+            }
+            line("Basket lists", "yours and shared, in order ›", tv) { ArrangeModel.start(); Pages.open(ArrangePage.Lists) }
         },
         sec("App") {
             // One place for both, so the remote stays on it when a check finds a new build.

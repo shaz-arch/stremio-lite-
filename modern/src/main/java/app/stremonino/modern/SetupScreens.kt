@@ -306,7 +306,7 @@ private fun Tailor(tv: Boolean) {
             reload = "Reloading…"
             HomeModel.reload { reload = if (HomeModel.status.startsWith("Couldn't")) HomeModel.status else "Reloaded: ${HomeModel.rows.size} rows ✓"; Setup.changed() }
         }
-        line("Arrange your rows", "›", tv) { ArrangeModel.start(); Pages.open(ArrangePage.Top) }
+        line("Arrange Browse", "›", tv) { ArrangeModel.start(); Pages.open(ArrangeEditPage(true)) }
     }
 }
 
@@ -351,7 +351,7 @@ private fun Step(i: Int, tv: Boolean) {
             }
             "home" -> {
                 note("Browse and the Index: order, folders and hidden rows.")
-                line("Arrange your rows", "›", tv) { ArrangeModel.start(); Pages.open(ArrangePage.Top) }
+                line("Arrange Browse", "›", tv) { ArrangeModel.start(); Pages.open(ArrangeEditPage(true)) }
                 val hide = Shared.flag("hideWatched")
                 line("Watched films in lists", if (hide) "hidden" else "shown", tv) {
                     Shared.change({ Shared.putFlag("hideWatched", !hide) }) { Setup.changed() }
