@@ -84,6 +84,11 @@ object Profiles {
         else if (list.first { it.id == id }.name.startsWith("New profile")) rename(id, email.substringBefore('@').ifBlank { "Profile ${list.size}" })
     }
 
+    /** A profile's colour (its circle), by [key]: a profile's id here, or "s:" + one of Stremio's profile ids. */
+    var tintVersion by androidx.compose.runtime.mutableIntStateOf(0)
+    fun tint(key: String): Int = prefs.getInt("tint:$key", Math.floorMod(key.hashCode(), ProfileTints.all.size))
+    fun nextTint(key: String) { prefs.edit().putInt("tint:$key", (tint(key) + 1) % ProfileTints.all.size).apply(); tintVersion++ }
+
     fun rename(id: String, name: String) = write(all().map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }) else it })
 
     /** Takes a profile off this device (its account and everything in it stay on Stremio). */

@@ -2,6 +2,8 @@ package app.stremonino.modern
 
 import app.stremiolite.StremioProfiles
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
@@ -68,14 +70,14 @@ fun WhoScreen(tv: Boolean, done: () -> Unit) {
                     val here = p.id == Profiles.currentId
                     val tags = listOfNotNull(if (p.pinned) "PIN" else null, if (s.isLocked(p.id)) "kids" else null,
                         if (p.isStremioProfile) "on " + (Profiles.mainOf(p)?.name ?: "a login") else null).joinToString(" · ")
-                    ProfileTile(p.name, tags, here, tv, if (here || (k == 0 && ordered.none { it.id == Profiles.currentId })) Modifier.focusRequester(first) else Modifier,
+                    ProfileTile(p.name, tags, here, tv, Profiles.tint(if (p.isStremioProfile) "s:" + p.sid else p.id), if (here || (k == 0 && ordered.none { it.id == Profiles.currentId })) Modifier.focusRequester(first) else Modifier,
                         onMenu = { menu = p }) { pick(p) }
                 }
-                ProfileTile("Add", "a login or a profile", false, tv, Modifier, add = true, onMenu = {}) { act?.let { Profiles.addNew(it) } }
+                ProfileTile("Add", "a login", false, tv, 0, Modifier, add = true, onMenu = {}) { act?.let { Profiles.addNew(it) } }
             }
             if (note.isNotEmpty()) Notice(note, Mood.Problem)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("Manage profiles", kind = Kind.Quiet) { PanesMemory.lit["you"] = "Profiles"; TabNav.request = Tab.You; done() }
+                Button("Manage logins", kind = Kind.Quiet) { PanesMemory.lit["you"] = "Logins"; TabNav.request = Tab.You; done() }
                 Button("Don't ask at start", kind = Kind.Quiet) { Profiles.askAtStart = false; done() }
             }
         }
@@ -84,8 +86,8 @@ fun WhoScreen(tv: Boolean, done: () -> Unit) {
     menu?.let { p ->
         ActionPanel(p.name, actions = buildList {
             add(Action(if (p.id == Profiles.currentId) "Carry on as ${p.name}" else "Watch as ${p.name}", main = true) { pick(p) })
-            // Renaming, the kids lock and Stremio profiles live in You › Profiles (a TV opens You on that section).
-            add(Action("Edit: rename, kids lock, Stremio profiles") { PanesMemory.lit["you"] = "Profiles"; TabNav.request = Tab.You; done() })
+            // Renaming, colour, the kids lock and PINs live in You › Logins (a TV opens You on that section).
+            add(Action("Manage in You › Logins") { PanesMemory.lit["you"] = "Logins"; TabNav.request = Tab.You; done() })
         }) { menu = null }
     }
 }
@@ -97,25 +99,41 @@ object WhoNav {
     fun ask() { if (Kids.locked()) Pin.ask("Parent PIN") { open = true } else open = true }
 }
 
-/** A round tile on Who's watching: the first letter on a circle, the name under it, its marks under that. */
+/** The colours a profile's circle can have: its fill and its letter. */
+object ProfileTints {
+    class Tint(val name: String, val fill: Color, val letter: Color)
+    val all = listOf(
+        Tint("Amber", Color(0xFF3A2A12), Color(0xFFF2B53F)),
+        Tint("Blue", Color(0xFF23303A), Color(0xFFCFE0EC)),
+        Tint("Green", Color(0xFF2C3A24), Color(0xFFD6E8C8)),
+        Tint("Rose", Color(0xFF3A2433), Color(0xFFEBCFE0)),
+        Tint("Teal", Color(0xFF203A36), Color(0xFFC8E8E2)),
+        Tint("Clay", Color(0xFF41301C), Color(0xFFF0D2B4)),
+    )
+    fun of(i: Int) = all[Math.floorMod(i, all.size)]
+}
+
+/** A round tile on Who's watching: the first letter on its colour, the name under it, its marks under that. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ProfileTile(name: String, tags: String, here: Boolean, tv: Boolean, modifier: Modifier, add: Boolean = false,
+private fun ProfileTile(name: String, tags: String, here: Boolean, tv: Boolean, tint: Int, modifier: Modifier, add: Boolean = false,
                         onMenu: () -> Unit, click: () -> Unit) {
+    @Suppress("UNUSED_VARIABLE") val tv2 = Profiles.tintVersion
     val ring = rememberFocus()
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
     val d = if (tv) 104.dp else 84.dp
+    val t = ProfileTints.of(tint)
     Column(Modifier.width(d + 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
-            modifier.size(d).focusLook(ring, shape, rest = if (here) Ink.amber else Ink.line, restWidth = if (here) 2.dp else 1.dp, grow = true)
+            modifier.size(d).focusLook(ring, shape, rest = if (here) Ink.amber else if (add) Ink.line else Color.Transparent, restWidth = if (here) 3.dp else 1.dp, grow = true)
                 .clip(shape)
-                .background(if (here) Ink.amberTint else if (ring.on) Ink.raised else Ink.ground)
+                .background(if (add) Ink.ground else t.fill)
                 .onMenuKey(onMenu, click)
                 .combinedClickable(onClick = click, onLongClick = onMenu),
             contentAlignment = Alignment.Center,
         ) {
             Text(if (add) "+" else name.trim().take(1).uppercase(), fontFamily = Display, fontWeight = FontWeight.Bold,
-                fontSize = if (tv) 44.sp else 36.sp, color = if (here) Ink.amber else if (add) Ink.dim else Ink.text)
+                fontSize = if (tv) 44.sp else 36.sp, color = if (add) Ink.dim else t.letter)
         }
         Text(name, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = if (ring.on || here) Ink.text else Ink.dim,
             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -124,165 +142,197 @@ private fun ProfileTile(name: String, tags: String, here: Boolean, tv: Boolean, 
     }
 }
 
-/** You › Profiles: who's in use, switching, adding, renaming, the kids lock. */
-@Composable
-fun ProfilesSection(tv: Boolean) {
-    val act = LocalContext.current as? android.app.Activity
-    @Suppress("UNUSED_VARIABLE") val v = Kids.version
-    var renaming by remember { mutableStateOf<String?>(null) }
-    var newName by remember { mutableStateOf("") }
-    var removing by remember { mutableStateOf<String?>(null) }
-    var ask by remember { mutableStateOf(Profiles.askAtStart) }
-    var failed by remember { mutableStateOf("") }
-    val s = Kids.state()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // A TV's panel is already headed Profiles.
-        if (!tv) Text("Profiles", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, modifier = Modifier.padding(top = 8.dp))
-        Profiles.all().forEach { p ->
-            val here = p.id == Profiles.currentId
-            val tag = listOfNotNull(if (here) "in use" else null, if (p.isStremioProfile) "Stremio profile of ${Profiles.mainOf(p)?.name ?: "a login"}" else null,
-                if (p.pinned) "PIN" else null, if (s.isLocked(p.id)) "locked" else null).joinToString(" · ")
-            Text(p.name + (if (tag.isNotEmpty()) "  ($tag)" else "") + Profiles.email(p.id).let { if (it.isEmpty()) "" else "  ·  $it" },
-                fontFamily = Body, fontSize = T.body, color = Ink.text)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!here) Button("Switch") { act?.let { a -> Profiles.use(a, p) { failed = it } } }
-                if (p.isStremioProfile) Button("Manage on Stremio") { Pages.open(StremioProfilesPage(p.parent)) }
-                else {
-                    Button("Rename") { renaming = p.id; newName = p.name }
-                    Button("Stremio profiles") { Pages.open(StremioProfilesPage(p.id)) }
-                }
-                Button("Kids lock") { Pages.open(KidsPage(p.id, p.name)) }
-                if (!here) Button(if (removing == p.id) "Yes, remove" else "Remove") {
-                    if (removing == p.id) { Profiles.remove(act ?: return@Button, p.id); removing = null } else removing = p.id
-                }
-            }
-            if (removing == p.id) Text("Takes ${p.name} off this device. Its Stremio account and everything in it stay.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
-            if (renaming == p.id) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(newName, { newName = it }, singleLine = true, modifier = Modifier.widthIn(max = 280.dp))
-                Button("Save", primary = true) { Profiles.rename(p.id, newName); renaming = null }
-            }
+/** Each login's profiles as Stremio has them (loaded when You › Logins shows), by the login's id here. */
+object LoginsModel {
+    val info = androidx.compose.runtime.mutableStateMapOf<String, StremioProfiles.Info>()
+    fun load(mainId: String) {
+        val key = Profiles.keys()[mainId] ?: return
+        ModernPlatform.async({ StremioProfiles.info(key) }) { r ->
+            r.onSuccess { info[mainId] = it; Profiles.refreshStremio(mainId, it.subs) }
         }
-        if (failed.isNotEmpty()) Notice(failed, Mood.Problem)
-        Button("Add a profile") { act?.let { Profiles.addNew(it) } }
-        if (Profiles.all().size > 1) Button("Ask who's watching at start: " + if (ask) "on" else "off") {
-            ask = !ask; Profiles.askAtStart = ask
-        }
-        Text("Each login is a Stremio account; its Stremio profiles (Stremio profiles) share that one sign-in. Every profile has its own add-ons, Basket and history. The kids lock and its PIN are the same as Classic's and follow the accounts to your other devices.",
-            fontFamily = Body, fontSize = T.label, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp))
     }
 }
 
-
-/** You › Profiles › Stremio profiles: Stremio's own profiles on one login here ([mainId]). */
-class StremioProfilesPage(val mainId: String) : Page() {
-    var info by mutableStateOf<StremioProfiles.Info?>(null)
-    var note by mutableStateOf("Asking Stremio…")
+/** One circle in a login's block: the login itself, or one of its profiles (on this device or not yet). */
+private class Circle(val login: Profiles.Profile, val sub: StremioProfiles.Sub?, val here: Profiles.Profile?) {
+    val isLogin get() = sub == null || sub.master
+    val name get() = if (isLogin) login.name else sub!!.name
+    val tintKey get() = if (isLogin) login.id else "s:" + sub!!.id
+    val pinned get() = sub?.hasPin ?: (here?.pinned ?: false)
 }
 
 /**
- * Stremio's own profiles on a login, as Stremio's Manage Profiles: use one here (it joins Who's
- * watching), make a new one (with the login's add-ons), rename one, set or change its PIN, delete
- * one. One sign-in for all of them; each has its own history, Continue watching and add-ons, the
- * same as in Stremio's app.
+ * You › Logins: each login (a Stremio account) as a block headed by its email, its profiles as
+ * circles (the login itself first); OK on one watches as it, holding OK (or a long press) manages it.
+ * "+" makes a new profile on that login; Add a login signs in another account.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun StremioProfilesScreen(p: StremioProfilesPage, tv: Boolean) {
+fun LoginsSection(tv: Boolean) {
     val act = LocalContext.current as? android.app.Activity
-    val main = Profiles.all().firstOrNull { it.id == p.mainId }
-    val key = Profiles.keys()[p.mainId]
-    var reload by remember { mutableStateOf(0) }
-    var open by remember { mutableStateOf<String?>(null) }
-    var naming by remember { mutableStateOf("") }
-    var pinning by remember { mutableStateOf("") }
-    var deleting by remember { mutableStateOf<String?>(null) }
-    var newName by remember { mutableStateOf("") }
-    var newPin by remember { mutableStateOf("") }
-    var making by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(reload) {
-        if (key == null) { p.note = "${main?.name ?: "This login"} isn't signed in on this device."; return@LaunchedEffect }
-        ModernPlatform.async({ StremioProfiles.info(key) }) { r ->
-            r.onSuccess { p.info = it; Profiles.refreshStremio(p.mainId, it.subs) }
-                .onFailure { p.note = "Couldn't ask Stremio: " + ((it as? app.stremiolite.Stremio.ApiError)?.message ?: "no connection") }
+    @Suppress("UNUSED_VARIABLE") val v = Kids.version
+    @Suppress("UNUSED_VARIABLE") val tv2 = Profiles.tintVersion
+    var menu by remember { mutableStateOf<Circle?>(null) }
+    var confirm by remember { mutableStateOf<Circle?>(null) }
+    var naming by remember { mutableStateOf<Circle?>(null) }
+    var pinFor by remember { mutableStateOf<Circle?>(null) }
+    var adding by remember { mutableStateOf<Profiles.Profile?>(null) }
+    // A change made: the list is read again (names, PINs, profiles added or deleted elsewhere).
+    var ver by remember { mutableStateOf(0) }
+    val logins = remember(ver) { Profiles.all().filter { !it.isStremioProfile } }
+    logins.forEach { m -> androidx.compose.runtime.LaunchedEffect(m.id, ver) { LoginsModel.load(m.id) } }
+    val kids = Kids.state()
+
+    fun say(t: String) = Say.it(t)
+    fun failed(e: Throwable) = say("Stremio said no: " + ((e as? app.stremiolite.Stremio.ApiError)?.message ?: "no connection"))
+    /** A change on Stremio for [m]'s login, then everything read again. */
+    fun onStremio(m: Profiles.Profile, done: String, call: (String) -> Unit) {
+        val key = Profiles.keys()[m.id] ?: return say("${m.name} isn't signed in on this device")
+        ModernPlatform.async({ call(key) }) { r -> r.onSuccess { say(done); ver++ }.onFailure { failed(it) } }
+    }
+    fun watch(c: Circle) {
+        val a = act ?: return
+        when {
+            c.here != null -> Profiles.use(a, c.here) { say(it) }
+            c.sub != null && c.sub.hasPin -> Pin.askPlain("${c.name}'s PIN") { pin -> Profiles.useStremio(a, c.login, c.sub, pin) { say(it) } }
+            c.sub != null -> Profiles.useStremio(a, c.login, c.sub, "") { say(it) }
         }
     }
-    /** Runs a change on Stremio, then reloads the list (or says what went wrong). */
-    fun change(done: String, call: () -> Unit) {
-        p.note = "Asking Stremio…"
-        ModernPlatform.async({ call() }) { r ->
-            r.onSuccess { p.note = done; open = null; deleting = null; making = false; reload++ }
-                .onFailure { p.note = "Stremio said no: " + ((it as? app.stremiolite.Stremio.ApiError)?.message ?: "no connection") }
-        }
-    }
-    val pinOk = { pin: String -> pin.isEmpty() || (pin.length == 4 && pin.all(Char::isDigit)) }
-    YouList(tv, p.list) {
-        item { ScreenTop("Stremio profiles", tv, back = { Pages.back() }, line = Profiles.email(p.mainId).ifEmpty { main?.name ?: "" }) }
-        item { Text("Profiles on this login, the same as in Stremio's app: each has its own history, Continue watching and add-ons, with one sign-in for all.",
-            fontFamily = Body, fontSize = T.label, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp)) }
-        val i = p.info
-        if (i == null) { item { Notice(p.note, if (p.note.startsWith("Asking")) Mood.Loading else Mood.Problem) }; return@YouList }
-        items(i.subs.size) { k ->
-            val s = i.subs[k]
-            val here = if (s.master) main else Profiles.stremioHere(p.mainId, s.id)
-            val tags = listOfNotNull(if (s.master) "the login itself" else null, if (s.hasPin) "PIN" else null,
-                if (here != null && !s.master) "on this device" else null, if (here?.id == Profiles.currentId) "in use" else null)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(s.name + tags.joinToString("") { "  ·  $it" }, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = Ink.text)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (here?.id != Profiles.currentId) Button(if (here != null) "Switch" else "Use here", primary = true) {
-                        val a = act ?: return@Button
-                        when {
-                            s.master -> Profiles.switchTo(a, p.mainId)
-                            s.hasPin -> Pin.askPlain("${s.name}'s PIN") { pin -> Profiles.useStremio(a, main!!, s, pin) { p.note = it; reload++ } }
-                            else -> Profiles.useStremio(a, main!!, s, "") { p.note = it; reload++ }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        logins.forEach { m ->
+            val info = LoginsModel.info[m.id]
+            val circles = buildList {
+                add(Circle(m, info?.subs?.firstOrNull { it.master }, m))
+                if (info != null) info.subs.filter { !it.master }.forEach { s -> add(Circle(m, s, Profiles.stremioHere(m.id, s.id))) }
+                else Profiles.all().filter { it.parent == m.id }.forEach { p ->
+                    add(Circle(m, StremioProfiles.Sub(p.sid, p.name, p.pinned, false, null, false), p))
+                }
+            }
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+            Column(
+                Modifier.fillMaxWidth().clip(shape).background(Ink.ground).border(1.dp, Ink.line, shape).padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(Profiles.email(m.id).ifEmpty { m.name }, fontFamily = Mono, fontSize = T.small, color = Ink.dim,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text("${circles.size} profile" + (if (circles.size == 1) "" else "s"), fontFamily = Body, fontSize = T.small, color = Ink.dim)
+                }
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(if (tv) 22.dp else 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    circles.forEach { c ->
+                        val watching = c.here?.id == Profiles.currentId
+                        val locked = c.here?.let { kids.isLocked(it.id) } == true
+                        val caption = when {
+                            c.isLogin -> if (watching) "main · watching" else "main"
+                            watching -> "watching"
+                            locked -> "locked"
+                            c.pinned -> "PIN"
+                            else -> "profile"
                         }
+                        LoginCircle(c.name, caption, Profiles.tint(c.tintKey), watching, c.isLogin, locked, tv,
+                            onMenu = { menu = c }) { if (watching) menu = c else watch(c) }
                     }
-                    Button("Rename", kind = Kind.Quiet) { open = "name:" + s.id; naming = s.name }
-                    Button(if (s.hasPin) "Change PIN" else "Set a PIN", kind = Kind.Quiet) { open = "pin:" + s.id; pinning = "" }
-                    if (!s.master) Button(if (deleting == s.id) "Yes, delete everywhere" else "Delete", kind = Kind.Quiet) {
-                        if (deleting == s.id) change("${s.name} deleted") {
-                            StremioProfiles.delete(key!!, s.id)
-                        }.also { Profiles.stremioHere(p.mainId, s.id)?.let { h -> act?.let { a -> Profiles.remove(a, h.id) } } }
-                        else deleting = s.id
+                    LoginCircle("Add profile", "", 0, false, false, false, tv, add = true, onMenu = {}) {
+                        val room = info?.allowed?.let { it - info.subs.size }
+                        if (room != null && room <= 0) say("Stremio allows ${info.allowed} profiles on this login") else adding = m
                     }
-                }
-                if (deleting == s.id) Text("Deletes ${s.name} on every device, as in Stremio's app.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
-                if (open == "name:" + s.id) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(naming, { naming = it }, singleLine = true, modifier = Modifier.widthIn(max = 280.dp))
-                    Button("Save", primary = true) { if (naming.isNotBlank()) change("Renamed") { StremioProfiles.update(key!!, s.id, name = naming.trim()) } }
-                }
-                if (open == "pin:" + s.id) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(pinning, { pinning = it.filter(Char::isDigit).take(4) }, singleLine = true, label = { Text("4 digits") },
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
-                        modifier = Modifier.widthIn(max = 200.dp))
-                    Button("Save", primary = true) { if (pinning.length == 4) change("PIN saved") { StremioProfiles.update(key!!, s.id, pin = pinning) } }
                 }
             }
         }
-        if (p.note.isNotEmpty() && !p.note.startsWith("Asking")) item { Notice(p.note, if (p.note.startsWith("Stremio said") || p.note.startsWith("Couldn")) Mood.Problem else Mood.Empty) }
-        item {
-            val room = i.allowed?.let { it - i.subs.size }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!making) Button("New profile", primary = room == null || room > 0) {
-                    if (room != null && room <= 0) p.note = "Stremio allows ${i.allowed} profiles on this login." else making = true
-                } else {
-                    OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text("Name (e.g. Kids)") }, modifier = Modifier.widthIn(max = 320.dp))
-                    OutlinedTextField(newPin, { newPin = it.filter(Char::isDigit).take(4) }, singleLine = true, label = { Text("PIN (optional, 4 digits)") },
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
-                        modifier = Modifier.widthIn(max = 320.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button("Create", primary = true) {
-                            if (newName.isBlank() || !pinOk(newPin)) p.note = "Give it a name (and a 4-digit PIN, if any)."
-                            else change("${newName.trim()} made, with ${main?.name ?: "the login"}'s add-ons") {
-                                StremioProfiles.create(key!!, newName.trim(), newPin.ifEmpty { null })
-                            }
-                        }
-                        Button("Cancel", kind = Kind.Quiet) { making = false }
-                    }
-                }
-                i.allowed?.let { Text("Stremio allows $it profiles on this login.", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+        Row { Button("+ Add a login") { act?.let { Profiles.addNew(it) } } }
+    }
+
+    menu?.let { c ->
+        val watching = c.here?.id == Profiles.currentId
+        val locked = c.here?.let { kids.isLocked(it.id) } == true
+        val tint = ProfileTints.of(Profiles.tint(c.tintKey))
+        ActionPanel(c.name,
+            line = if (c.isLogin) "the login " + Profiles.email(c.login.id) else "a profile on " + Profiles.email(c.login.id),
+            actions = buildList {
+                if (!watching) add(Action("Watch as ${c.name}", main = true) { watch(c) })
+                add(Action("Rename") { naming = c })
+                add(Action("Colour: ${tint.name}") { Profiles.nextTint(c.tintKey); menu = c })
+                c.here?.let { h -> add(Action("Kids lock: " + if (locked) "on" else "off") { Pages.open(KidsPage(h.id, h.name)) }) }
+                if (c.sub != null) add(Action("PIN to open: " + if (c.pinned) "set" else "none") { pinFor = c })
+                if (c.isLogin) { if (!watching) add(Action("Sign out of this login") { confirm = c }) }
+                else add(Action("Delete profile") { confirm = c })
+            }) { menu = null }
+    }
+    confirm?.let { c ->
+        ActionPanel(if (c.isLogin) "Sign out of ${c.name}?" else "Delete ${c.name}?",
+            line = if (c.isLogin) "Takes this login and its profiles off this device. The Stremio account stays." else "Deletes it on every device, as in Stremio's app.",
+            actions = listOf(
+                Action(if (c.isLogin) "Sign out" else "Delete") {
+                    val a = act ?: return@Action
+                    if (c.isLogin) {
+                        Profiles.all().filter { it.parent == c.login.id }.forEach { Profiles.remove(a, it.id) }
+                        Profiles.remove(a, c.login.id); LoginsModel.info.remove(c.login.id); ver++; say("Signed out of ${c.name}")
+                    } else onStremio(c.login, "${c.name} deleted") { key ->
+                        StremioProfiles.delete(key, c.sub!!.id)
+                    }.also { c.here?.let { h -> Profiles.remove(a, h.id) } }
+                },
+                Action("Cancel", main = true) {},
+            )) { confirm = null }
+    }
+    naming?.let { c ->
+        AskText("Rename ${c.name}", "", initial = c.name, tv = tv) { name ->
+            naming = null
+            val n = name?.trim().orEmpty()
+            if (n.isEmpty() || n == c.name) return@AskText
+            if (c.isLogin) { Profiles.rename(c.login.id, n); ver++ }
+            else onStremio(c.login, "Renamed") { key -> StremioProfiles.update(key, c.sub!!.id, name = n) }.also { c.here?.let { Profiles.rename(it.id, n) } }
+        }
+    }
+    pinFor?.let { c ->
+        AskText("PIN to open ${c.name}", "4 digits, asked each time someone switches to it.", secret = true, tv = tv) { pin ->
+            pinFor = null
+            val p = pin?.trim().orEmpty()
+            if (pin == null) return@AskText
+            if (p.length != 4 || !p.all(Char::isDigit)) { say("A PIN is 4 digits"); return@AskText }
+            onStremio(c.login, "PIN saved") { key -> StremioProfiles.update(key, c.sub!!.id, pin = p) }
+        }
+    }
+    adding?.let { m ->
+        AskText("New profile on ${Profiles.email(m.id).ifEmpty { m.name }}", "Its name, e.g. Kids. It starts with this login's add-ons.", tv = tv) { name ->
+            adding = null
+            val n = name?.trim().orEmpty()
+            if (n.isNotEmpty()) onStremio(m, "$n made") { key -> StremioProfiles.create(key, n, null) }
+        }
+    }
+}
+
+/** A circle in You › Logins: amber ringed while you watch as it; a lock on it when the kids lock is on. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun LoginCircle(name: String, caption: String, tint: Int, watching: Boolean, login: Boolean, locked: Boolean, tv: Boolean,
+                        add: Boolean = false, onMenu: () -> Unit, click: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+    val d = if (tv) 76.dp else 64.dp
+    val t = ProfileTints.of(tint)
+    Column(Modifier.width(d + 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box {
+            Box(
+                Modifier.size(d).focusLook(ring, shape, rest = when { watching -> Ink.amber; add -> Ink.line; login -> t.letter.copy(alpha = 0.45f); else -> Color.Transparent },
+                    restWidth = if (watching) 3.dp else if (login) 2.dp else 1.dp, grow = true)
+                    .clip(shape).background(if (add) Color.Transparent else t.fill)
+                    .onMenuKey(onMenu, click)
+                    .combinedClickable(onClick = click, onLongClick = onMenu),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (add) "+" else name.trim().take(1).uppercase(), fontFamily = Display, fontWeight = FontWeight.Bold,
+                    fontSize = if (tv) 30.sp else 26.sp, color = if (add) Ink.dim else t.letter)
+            }
+            if (locked) Box(Modifier.align(Alignment.BottomEnd).size(24.dp).clip(shape).background(Ink.amber), contentAlignment = Alignment.Center) {
+                Glyph(androidx.compose.material.icons.Icons.Outlined.Lock, Ink.onAmber, IconSize.tiny)
             }
         }
+        Text(name, fontFamily = Body, fontWeight = if (add) FontWeight.Normal else FontWeight.SemiBold, fontSize = T.label,
+            color = if (add) Ink.dim else Ink.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (caption.isNotEmpty()) Text(caption, fontFamily = Body, fontSize = T.small, color = if (watching) Ink.amber else Ink.dim, maxLines = 1)
     }
 }

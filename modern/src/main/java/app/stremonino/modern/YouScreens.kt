@@ -229,11 +229,10 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         line("Debug log", "what each check did ›", tv) { Pages.open(DebugLogPage) }
     }
     val sections = listOf(
-        sec("Profiles") {
-            // On a TV the profiles sit right in the panel; a phone opens their page.
-            if (tv) item(key = "profiles") { ProfilesSection(tv) }
-            else line("Profiles", "switch, add, Stremio profiles ›", tv) { Pages.open(ProfilesPage) }
-            if (me != null) line("Kids lock", (if (Kids.state().isLocked(me.id)) "on" else "off") + " ›", tv) { Pages.open(KidsPage(me.id, me.name)) }
+        sec("Logins") {
+            // Each login and its profiles as circles (the kids lock, PINs and renaming are in each one's Manage).
+            item(key = "logins") { LoginsSection(tv) }
+            if (Profiles.all().size > 1) toggle("Ask who's watching at start", Profiles.askAtStart, tv) { Profiles.askAtStart = !Profiles.askAtStart; ver++ }
         },
         sec("Watching") {
             line("Player", Playback.playerName() + " ›", tv) { Pages.open(PlayerPage) }
@@ -309,17 +308,6 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
 
 /** A section of You: its name and its lines. */
 private fun sec(name: String, lines: LazyListScope.() -> Unit): Pair<String, LazyListScope.() -> Unit> = name to lines
-
-/** You › Profiles. */
-object ProfilesPage : Page()
-
-@Composable
-fun ProfilesScreen(tv: Boolean) {
-    YouList(tv, ProfilesPage.list) {
-        item { ScreenTop("Profiles", tv, back = { Pages.back() }) }
-        item { ProfilesSection(tv) }
-    }
-}
 
 /** You › Player: which player, and how each handles subtitles. */
 object PlayerPage : Page()
