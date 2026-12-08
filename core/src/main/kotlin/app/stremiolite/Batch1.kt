@@ -47,7 +47,8 @@ object Trailer {
             val byDef = HashMap<String, String>()
             for (k in 0 until urls.length()) {
                 val u = urls.optJSONObject(k) ?: continue
-                if (u.optString("mimeType") == "video/mp4" && u.optString("url").isNotBlank()) byDef.putIfAbsent(u.optString("videoDefinition"), u.optString("url"))
+                val d = u.optString("videoDefinition")
+                if (u.optString("mimeType") == "video/mp4" && u.optString("url").isNotBlank() && !byDef.containsKey(d)) byDef[d] = u.optString("url")
             }
             val url = listOf("DEF_720p", "DEF_480p", "DEF_SD", "DEF_1080p", "DEF_240p").firstNotNullOfOrNull { byDef[it] } ?: byDef.values.firstOrNull() ?: return@mapNotNull null
             val name = n.optJSONObject("name")?.optString("value").orEmpty().ifBlank { "Trailer" }
