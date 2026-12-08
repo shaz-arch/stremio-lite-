@@ -57,7 +57,7 @@ private fun LazyListScope.note(text: String) = item {
 }
 
 /** A line that opens something: its name, what it is now (dim), and a chevron. */
-private fun LazyListScope.line(label: String, value: String, tv: Boolean, click: () -> Unit) = item(key = "l:$label") {
+private fun LazyListScope.line(label: String, value: String, tv: Boolean, key: String = "l:$label", click: () -> Unit) = item(key = key) {
     val v = value.removeSuffix("›").trimEnd()
     SettingLine(label, tv, click) {
         if (v.isNotEmpty()) Text(v, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1,
@@ -67,7 +67,7 @@ private fun LazyListScope.line(label: String, value: String, tv: Boolean, click:
 }
 
 /** The one line that matters most right now (setup not finished): amber. */
-private fun LazyListScope.urgent(label: String, value: String, tv: Boolean, click: () -> Unit) = item(key = "u:$label") {
+private fun LazyListScope.urgent(label: String, value: String, tv: Boolean, key: String = "u:$label", click: () -> Unit) = item(key = key) {
     SettingLine(label, tv, click, hot = true) {
         Text(value, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = Ink.amber, maxLines = 1)
         Glyph(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, Ink.amber, IconSize.inline)
@@ -267,9 +267,10 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             }
         },
         sec("App") {
+            // One place for both, so the remote stays on it when a check finds a new build.
             val up = Updates.available
-            if (up != null) urgent("Install build $up", "ready", tv) { Updates.install(c) }
-            else line("Updates", Updates.status.ifEmpty { "build " + BuildConfig.VERSION_NAME }, tv) { Updates.check(force = true) }
+            if (up != null) urgent("Install build $up", "ready", tv, key = "updates") { Updates.install(c) }
+            else line("Updates", Updates.status.ifEmpty { "build " + BuildConfig.VERSION_NAME }, tv, key = "updates") { Updates.check(force = true) }
             line("What's new", "›", tv) { Pages.open(WhatsNewPage) }
             choice("Theme", Look.modeLabel(), tv) { Look.nextMode() }
             choice("Clock", Look.clock().first, tv) { Look.nextClock() }

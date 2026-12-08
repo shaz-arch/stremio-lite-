@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -24,6 +25,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
@@ -95,7 +97,8 @@ fun ClockText(tv: Boolean, short: Boolean = false) {
     LaunchedEffect(pattern) {
         while (true) { now = fmt.format(java.util.Date()); delay(if ("ss" in pattern) 1_000 else 10_000) }
     }
-    Text(now, fontFamily = Mono, fontSize = T.label, color = Ink.dim)
+    Text(now, fontFamily = Mono, fontSize = T.label, color = Ink.dim, maxLines = 1, softWrap = false,
+        modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true))
 }
 
 private fun pad(tv: Boolean) = Space.side(tv)

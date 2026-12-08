@@ -78,8 +78,6 @@ fun WhoScreen(tv: Boolean, done: () -> Unit) {
                 Button("Manage profiles", kind = Kind.Quiet) { PanesMemory.lit["you"] = "Profiles"; TabNav.request = Tab.You; done() }
                 Button("Don't ask at start", kind = Kind.Quiet) { Profiles.askAtStart = false; done() }
             }
-            HintLine("OK Watch  ·  Menu Edit")
-            if (!tv) Text("Press and hold a profile to edit it.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
         }
     }
     androidx.compose.runtime.LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { first.requestFocus() } }

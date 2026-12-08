@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -143,14 +144,22 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         // The screen beneath stays as it was (its scroll, its place) while a title is open over it.
         // Back from a title (TV): the remote goes back where it was, by the screens' own route memory.
         var hadTitle by remember { mutableStateOf(false) }
-        // Where the remote was when the title opened (the poster), noted before the title page takes it.
+        // Where the remote was when the title opened (the poster, or an Index line), noted before the title
+        // page takes it: the very thing it was on, and the screen's remembered spot.
         var cameFrom by remember { mutableStateOf<Spot?>(null) }
+        var cameReq by remember { mutableStateOf<androidx.compose.ui.focus.FocusRequester?>(null) }
         LaunchedEffect(open == null) {
             if (open != null) { hadTitle = true; return@LaunchedEffect }
             if (!hadTitle || !tv) return@LaunchedEffect
             // Straight away, while the title is still fading out (so the menu never gets the remote in between).
             repeat(40) {
-                if ((cameFrom ?: Spots.lastAnywhere())?.focus() == true) return@LaunchedEffect
+                // The thing it was on, if it's still there (it is: the screen beneath stayed as it was).
+                val r = cameReq
+                if (r != null && FocusSpots.live.containsKey(r)) {
+                    runCatching { r.requestFocus() }
+                    androidx.compose.runtime.withFrameNanos { }
+                    if (FocusSpots.lastReq == r) return@LaunchedEffect
+                } else if ((cameFrom ?: Spots.lastAnywhere())?.focus() == true) return@LaunchedEffect
                 androidx.compose.runtime.withFrameNanos { }
             }
         }
@@ -170,7 +179,7 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         // The poster it was opened from flies in; on Back it flies home ([Fly]).
         val flyScope = androidx.compose.runtime.rememberCoroutineScope()
         var wasOpen by remember { mutableStateOf(false) }
-        if (title != null && !wasOpen) { cameFrom = Spots.lastAnywhere(); wasOpen = true }
+        if (title != null && !wasOpen) { cameFrom = Spots.lastAnywhere(); cameReq = FocusSpots.lastReq; wasOpen = true }
         if (title == null && wasOpen) wasOpen = false
         if (title != null && shown?.id != title.id) { Fly.start(title.id); shown = title }
         LaunchedEffect(title == null) { if (title == null) shown?.let { Fly.back(it.id, flyScope) } }
@@ -219,7 +228,6 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                     else CatalogueScreen(page, tv) { openTitle(it) }
                 Page.Search -> SearchScreen(tv) { openTitle(it) }
                 is Page.SearchGroup -> SearchGroupScreen(page, tv) { openTitle(it) }
-                is Page.AboutRow -> AboutRowScreen(page, tv)
                 is ArrangePage -> ArrangeScreen(page, tv)
                 is SetupPage -> SetupScreen(page, tv)
                 is KidsPage -> KidsScreen(page, tv)
@@ -402,9 +410,17 @@ private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content:
             }
             // The clock (You › Look), under the menu.
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            Box(Modifier.fillMaxWidth(), contentAlignment = if (opened) Alignment.CenterStart else Alignment.Center) {
-                // Shut, only the time fits (no date cut in half).
-                Box(Modifier.padding(start = if (opened) 16.dp else 0.dp)) { ClockText(tv = true, short = !opened) }
+            // Shut, only the time fits; open, the date and time. Each fades over the other as the menu
+            // moves (the leaving one first), each on one line in its own place, so nothing jumps or wraps.
+            Box(Modifier.fillMaxWidth().then(Modifier.clipToBounds())) {
+                androidx.compose.animation.AnimatedVisibility(!opened, Modifier.align(Alignment.Center),
+                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(Motion.ms(220), Motion.ms(110))), exit = androidx.compose.animation.fadeOut(Motion.fade(110))) {
+                    ClockText(tv = true, short = true)
+                }
+                androidx.compose.animation.AnimatedVisibility(opened, Modifier.align(Alignment.CenterStart).padding(start = 16.dp),
+                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(Motion.ms(260), Motion.ms(120))), exit = androidx.compose.animation.fadeOut(Motion.fade(110))) {
+                    ClockText(tv = true)
+                }
             }
         }
     }

@@ -1384,7 +1384,6 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
             block("Also yours", listOf(WFolder.ALL, WFolder.WATCHED, WFolder.FAVOURITES))
         }
         }
-        HintLine(if (rightHas) "OK Open  ·  Menu Actions  ·  Back Folders" else "OK Open  ·  Back Menu", Modifier.padding(start = 44.dp, bottom = 14.dp))
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.line))
         // Clear of the screen's right edge (TVs cut a little off each side).

@@ -391,18 +391,6 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Column(Modifier.widthIn(max = 640.dp).animateContentSize(Motion.glide(320)), verticalArrangement = Arrangement.spacedBy(10.dp)) { head() }
-                    // What Left/Right and OK do on this row, and what's above and below it.
-                    val rowName = { z: Zone -> when (z) { Zone.PLAY -> "Play best"; Zone.ACTIONS -> "Basket and more"; Zone.CHIPS -> "Seasons"; Zone.EPISODES -> "Episodes"; Zone.LIKES -> "More like this" } }
-                    val at = order.indexOf(nav.at)
-                    HintLine(when (nav.at) {
-                        Zone.PLAY -> "OK Play"
-                        Zone.ACTIONS -> "◀ ▶ Choose  ·  OK Open"
-                        Zone.CHIPS -> "◀ ▶ Pick a season"
-                        Zone.EPISODES -> "◀ ▶ Episodes  ·  OK Pick  ·  ▶‖ Play it"
-                        Zone.LIKES -> "◀ ▶ Browse  ·  OK Open"
-                    } + order.getOrNull(at - 1)?.let { "  ·  ▲ " + rowName(it) }.orEmpty() +
-                        order.getOrNull(at + 1)?.let { "  ·  ▼ " + rowName(it) }.orEmpty() +
-                        (if (nav.at == Zone.PLAY || nav.at == Zone.ACTIONS) "  ·  Menu More" else "") + "  ·  Back Leave")
                     androidx.compose.animation.AnimatedContent(nav.at == Zone.LIKES, label = "shelf",
                         // 14dp further left than the words above, with the rows padded back in: the lit
                         // card's outline has room inside the box, so a fade (drawn in its own layer, which
@@ -682,13 +670,17 @@ private fun streamLine(m: Meta, w: Watch?, look: Playback.Look, known: NextStatu
         // Playing, or back from the player: its news ("Watched ✓", "Opening in VLC…").
         mine && playing && Playback.picked != null && look != Playback.Look.FINDING -> st + (Playback.picked?.let { "  ·  " + it.summary } ?: "")
         look == Playback.Look.FINDING -> FINDING
-        look == Playback.Look.FOUND -> "✓ ${Playback.foundCount()} streams  ·  Play best: " + Playback.bestSummary()
-        look == Playback.Look.NONE -> if (Playback.foundCount() == 0) "No stream yet  ·  Follow it to be told" else "${Playback.foundCount()} found, none that plays yet"
-        mine && !playing -> st
-        known != null -> "Last check: " + if (known.group == NextStatus.Group.READY) "plays" + known.found.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty() else known.detail
+        look == Playback.Look.FOUND -> "✓ ${Playback.foundCount()} streams  ·  best: " + Playback.bestSummary()
+        look == Playback.Look.NONE -> if (Playback.foundCount() == 0) "no stream yet" else "${Playback.foundCount()} found, none that plays yet"
+        mine && !playing -> quiet(st)
+        known != null -> "last check: " + if (known.group == NextStatus.Group.READY) "plays" + known.found.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty() else quiet(known.detail)
         else -> FINDING
-    }
+    }.let { if (it == FINDING) it else quiet(it) }
 }
+
+/** A status in lower case, as the page's statuses are ("opening in VLC…"); a name in capitals stays. */
+private fun quiet(s: String): String =
+    if (s.length > 1 && s[0].isUpperCase() && !s[1].isUpperCase()) s[0].lowercaseChar() + s.substring(1) else s
 
 /** "Finding streams" with three soft dots coming and going (monospaced, so nothing shifts). */
 @Composable
@@ -697,7 +689,7 @@ private fun FindingLine(tv: Boolean) {
     val n by pulse.animateFloat(0f, 4f, androidx.compose.animation.core.infiniteRepeatable(
         androidx.compose.animation.core.tween(1600, easing = androidx.compose.animation.core.LinearEasing)), label = "dots")
     val dots = n.toInt().coerceIn(0, 3)
-    Text("Finding streams " + "·".repeat(dots).padEnd(3, ' '), fontFamily = Mono, fontSize = T.meta, color = Ink.dim,
+    Text("finding streams " + "·".repeat(dots).padEnd(3, ' '), fontFamily = Mono, fontSize = T.meta, color = Ink.dim,
         minLines = if (tv) 1 else 2, maxLines = if (tv) 1 else 2, modifier = Modifier.fillMaxWidth())
 }
 
@@ -1206,18 +1198,17 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
             following, tv, at(3), nudge = nudge) { open = "follow" }
         RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(4)) { open = "more" }
     }
-    if (nudge) Text("Nothing plays yet: Follow, and it moves to Ready when a stream turns up.", fontFamily = Body, fontSize = T.meta, color = Ink.amber)
     // A download under way or done (phone) shows here; starting one is in More.
     if (!tv && w != null && Offline.item(w.videoId) != null) DownloadButtons(w, f)
     // Where it already sits in your watching, at a glance (no panel to open to find out).
     val sits = buildList {
-        if (ready.isNotEmpty()) add("In $ready")
-        if (pinned && ready != "Pinned") add("Pinned")
-        if (basket) add("In Checkout")
+        if (ready.isNotEmpty()) add("in " + ready.lowercase())
+        if (pinned && ready != "Pinned") add("pinned")
+        if (basket) add("in checkout")
         MyListsModel.all().filter { MyListsModel.has(it, id) }.forEach { add(it.name) }
         if (!Kids.locked()) SharedModel.mine().forEach { sl -> SharedModel.views[sl.list]?.let { v -> if (v.items.any { it.title == id }) add(v.name) } }
-        if (type == "movie") wait?.let { add(Queue.waitingLine(it).substringAfter(' ')) }
-        else if (followed && mode.isNotEmpty()) add(if (mode.contains("season")) "Following new seasons" else "Following new episodes")
+        if (type == "movie") wait?.let { add(quiet(Queue.waitingLine(it).substringAfter(' '))) }
+        else if (followed && mode.isNotEmpty()) add(if (mode.contains("season")) "following new seasons" else "following new episodes")
     }
     if (sits.isNotEmpty()) Text(sits.joinToString("  ·  "), fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
     // What a press just did ("Added to Next watch"), as the app's one short message at the bottom.

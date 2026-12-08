@@ -213,7 +213,6 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
                     }
                 }
             }
-            item(key = "hint") { HintLine("OK on the box: type  ·  Down: recent searches") }
             return@LazyColumn
         }
         // Where it stands

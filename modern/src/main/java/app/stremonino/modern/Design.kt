@@ -282,7 +282,7 @@ fun Modifier.focusLook(
         .onFocusChanged {
             f.on = it.isFocused
             if (it.isFocused && glide != null) at?.let { c -> glide.moveTo(f, c, shape) }
-            if (it.isFocused && back != null) { FocusSpots.last = FocusSpots.live[back]; FocusSpots.lastBorn = FocusSpots.born[back] ?: 0L }
+            if (it.isFocused && back != null) { FocusSpots.last = FocusSpots.live[back]; FocusSpots.lastBorn = FocusSpots.born[back] ?: 0L; FocusSpots.lastReq = back }
         }
 }
 
@@ -294,6 +294,8 @@ fun Modifier.focusLook(
 object FocusSpots {
     val live = java.util.concurrent.ConcurrentHashMap<androidx.compose.ui.focus.FocusRequester, androidx.compose.ui.geometry.Offset>()
     var last: androidx.compose.ui.geometry.Offset? = null
+    /** The very thing the remote is on (or last was): a title page goes back to it on Back. */
+    @Volatile var lastReq: androidx.compose.ui.focus.FocusRequester? = null
     /** Asked for by Back: the spot to return to, and a count that changes each time. */
     var returnTo: androidx.compose.ui.geometry.Offset? = null
     var returns by androidx.compose.runtime.mutableIntStateOf(0)
@@ -699,7 +701,6 @@ fun TvPanes(key: String, title: String, line: String, sections: List<Pair<String
                 }
             }
             }
-            HintLine(if (inPanel) "OK Choose  ·  Back Sections" else "OK Open  ·  Back Leave")
         }
         val shape = RoundedCornerShape(16.dp)
         Box(
@@ -756,9 +757,3 @@ private fun PaneTab(name: String, on: Boolean, modifier: Modifier, onLit: () -> 
     }
 }
 
-/** On a TV, the remote's keys for this screen, along the bottom: "OK Open · Menu More · Back Leave". */
-@Composable
-fun HintLine(text: String, modifier: Modifier = Modifier) {
-    if (!LocalTv.current) return
-    Text(text, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1, modifier = modifier.padding(top = 6.dp))
-}
