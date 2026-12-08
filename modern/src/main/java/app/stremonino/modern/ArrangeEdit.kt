@@ -194,6 +194,7 @@ private fun BrowseEditor(p: ArrangeEditPage, tv: Boolean) {
         ActionPanel(e.name, actions = listOf(
             Action("Move", main = true) { moving = item },
             Action(if (hidden) "Show on Browse" else "Hide from Browse") { ArrangeEdit.edit { dd, _ -> Layout.hideIn(dd, k, true, !hidden) } },
+            Action("Add or remove rows") { Pages.open(AddFromIndexPage) },
             Action("Rename") { naming = e },
             Action("To the top") { ArrangeEdit.edit { dd, _ -> Layout.shift(dd, Layout.FRONT, items, item, Int.MIN_VALUE) } },
             Action("To the bottom") { ArrangeEdit.edit { dd, _ -> Layout.shift(dd, Layout.FRONT, items, item, Int.MAX_VALUE) } },
@@ -293,6 +294,9 @@ fun AddFromIndexScreen(tv: Boolean) {
     val d = Shared.layout()
     val entries = HomeModel.entries()
     val homeOnBrowse = entries.filter { it.folder == null && !it.indexCopy }.map { ArrangeModel.keyOf(it) }.toSet()
+    // Rows the catalogue puts on Browse by itself (a pick of just that row): by the row's key, the pick's.
+    val pickOf = Layout.front(entries, d, withHiddenRows = true).filter { app.stremiolite.BrowsePicks.owns(it.addon) && app.stremiolite.BrowsePicks.copied(it) == null }
+        .mapNotNull { p -> app.stremiolite.BrowsePicks.partKeys(p.catalog.id).singleOrNull()?.let { it to ArrangeModel.keyOf(p) } }.toMap()
     val tree = Layout.tree(entries, d)
     val groups = mutableListOf<Pair<String, List<Folders.Entry>>>()
     fun walk(n: Layout.Node) { if (n.rows.isNotEmpty()) groups += Layout.parts(n.path).joinToString(" › ") to n.rows; n.folders.forEach { walk(it) } }
@@ -308,12 +312,21 @@ fun AddFromIndexScreen(tv: Boolean) {
             rows.distinctBy { ArrangeModel.keyOf(it) }.forEach { e ->
                 val k = ArrangeModel.keyOf(e)
                 val home = k in homeOnBrowse
-                val shown = if (home) k !in d.hideBrowse else k in d.copies
+                val pick = pickOf[k]
+                val shown = when {
+                    home -> k !in d.hideBrowse
+                    pick != null -> pick !in d.hideBrowse
+                    else -> k in d.copies
+                }
                 item(key = "r:$name:$k") {
                     SwitchLine(e.name, ArrangeModel.typeOf(e), shown, tv) {
                         ArrangeEdit.edit { dd, _ ->
                             // A row whose own place is Browse: shown or hidden there. Any other: listed on Browse too, or not.
-                            if (home) Layout.hideIn(dd, k, true, shown) else Layout.setCopy(dd, k, !shown)
+                            when {
+                                home -> Layout.hideIn(dd, k, true, shown)
+                                pick != null -> Layout.hideIn(dd, pick, true, shown)
+                                else -> Layout.setCopy(dd, k, !shown)
+                            }
                         }
                     }
                 }

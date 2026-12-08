@@ -51,6 +51,18 @@ object BrowsePicks {
         return null
     }
 
+    /**
+     * A copy's name on Browse: with its folder's name when the row's own name doesn't say it
+     * ("Popular" in Channels › Food Network shows as "Food Network · Popular").
+     */
+    private fun shownName(e: Folders.Entry): String {
+        val f = Layout.parts(e.folder).lastOrNull() ?: return e.name
+        return if (e.name.contains(f, ignoreCase = true)) e.name else "$f · ${e.name}"
+    }
+
+    /** The rows a pick shows, by row key, by the pick's catalogue id (one key for a pick of a single row). */
+    fun partKeys(pickId: String): List<String> = parts[pickId].orEmpty().map { Folders.rowKey(it.first, it.second) }
+
     /** The pick key for your own copy of the row [rowKey]. */
     fun copyKey(rowKey: String) = "c:$rowKey"
 
@@ -92,7 +104,7 @@ object BrowsePicks {
         layout?.copies?.forEach { k ->
             val e = base.firstOrNull { Folders.rowKey(it.addon, it.catalog) == k } ?: return@forEach
             if (e.folder == null || k in single) return@forEach
-            found[copyKey(k)] = e.name to listOf(e.addon to e.catalog)
+            found[copyKey(k)] = shownName(e) to listOf(e.addon to e.catalog)
         }
         val cats = found.map { (key, v) ->
             val types = v.second.map { it.second.type }.toSet()
