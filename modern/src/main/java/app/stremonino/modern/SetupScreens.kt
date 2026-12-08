@@ -469,7 +469,7 @@ private fun Streams(tv: Boolean) {
     var replace by remember { mutableStateOf(addons.any { StreamSetup.isAioStreams(it) }) }
     var ask by remember { mutableStateOf<String?>(null) }   // "update" or "create"
     var msg by remember { mutableStateOf("") }
-    Form(tv, "Your streams (AIOStreams)", "Makes an AIOStreams install with the stick-tuned settings, on ElfHosted's free server, with your debrid services, and adds it to your Stremio account.") {
+    Form(tv, "Your streams (AIOStreams)", "Makes an AIOStreams install (cached only, up to 4K) on ElfHosted's free server, with your debrid services, and adds it to your Stremio account.") {
         if (msg.isNotEmpty()) item { Text(msg, fontFamily = Mono, fontSize = T.meta, color = Ink.amber) }
         section("Your debrid services")
         note(if (keys.isEmpty()) "None yet: add one in Your keys first." else StreamSetup.names(keys).joinToString(", then "))
@@ -525,11 +525,13 @@ private fun Streams(tv: Boolean) {
 private fun createStreams(keys: List<Pair<String, String>>, pw: String, replace: Boolean) {
     val key = Account.authKey ?: return
     val p = SetupPage.Progress("Creating your streams"); p.lines += "Creating your AIOStreams… (this can take a minute)"; Pages.open(p)
-    ModernPlatform.async({ SetupFlow.createStreams(key, keys, pw, replace) }) { r ->
+    // Modern's streams come with 4K allowed (cached only): Play best picks it only where this TV shows it.
+    ModernPlatform.async({ SetupFlow.createStreams(key, keys, pw, replace, fourK = true) }) { r ->
         p.lines.clear(); p.finished = true
+        if (r.isSuccess) { Shared.putFlag("aio4k", true); Shared.send(); Setup.changed() }
         Say.it(if (r.isSuccess) "✓ Your streams are made" else "Couldn't create the streams")
         r.onSuccess { removed ->
-            p.lines += "Done. Your streams are on your Stremio account."
+            p.lines += "Done. Your streams are on your Stremio account: cached only, up to 4K where this TV shows it."
             if (removed > 0) p.lines += "Your old AIOStreams was taken off the account."
             p.lines += "Every device signed in to it uses them. Keep your password: it opens the settings on AIOStreams' page."
             Setup.refresh()

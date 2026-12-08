@@ -88,7 +88,10 @@ object StreamSetup {
      * Play best only picks 4K on a TV that shows it, over a connection fast enough. Classic's Play best
      * never picks 4K on the old stick, so the same install serves both. Dolby Vision-only files stay out.
      */
-    fun allow4k(installLink: String, password: String) = change(installLink, password, "allow 4K") { config ->
+    fun allow4k(installLink: String, password: String) = change(installLink, password, "allow 4K") { with4k(it) }
+
+    /** The settings with 4K (2160p, 1440p) allowed and put first, still cached only; Dolby Vision-only files stay out. */
+    private fun with4k(config: JSONObject) {
         val hi = setOf("2160p", "1440p")
         fun without(key: String) = config.optJSONArray(key)?.let { a -> JSONArray((0 until a.length()).map { a.optString(it) }.filter { it !in hi }) }
         without("excludedResolutions")?.let { config.put("excludedResolutions", it) }
@@ -121,10 +124,12 @@ object StreamSetup {
         if (pc >= 400 || runCatching { JSONObject(pt).optBoolean("success") }.getOrDefault(false) != true) fail(pc, pt, what)
     }
 
-    fun create(keys: List<Pair<String, String>>, password: String, server: String = SERVER): String {
+    /** [fourK] (Modern): made with 4K allowed from the start (still cached only); Classic's stays at 1080p. */
+    fun create(keys: List<Pair<String, String>>, password: String, server: String = SERVER, fourK: Boolean = false): String {
         val use = keys.filter { it.second.isNotBlank() && service(it.first) != null }.distinctBy { it.first }
         if (use.isEmpty()) throw AioRows.Failed("add a debrid key first")
         val config = preset()
+        if (fourK) with4k(config)
         putServices(config, use)
         val body = JSONObject().put("config", config).put("password", password)
         val (code, text) = Http.sendJson("$server/api/v1/user", "POST", body.toString(), timeoutMs = 120_000)

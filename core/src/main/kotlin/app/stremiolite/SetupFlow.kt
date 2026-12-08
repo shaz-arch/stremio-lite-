@@ -147,8 +147,8 @@ object SetupFlow {
     }
 
     /** A new AIOStreams added to the account; how many old ones were taken off. */
-    fun createStreams(authKey: String, keys: List<Pair<String, String>>, password: String, replace: Boolean): Int =
-        StreamSetup.install(authKey, StreamSetup.create(keys, password), replace)
+    fun createStreams(authKey: String, keys: List<Pair<String, String>>, password: String, replace: Boolean, fourK: Boolean = false): Int =
+        StreamSetup.install(authKey, StreamSetup.create(keys, password, fourK = fourK), replace)
 
     /** The current install, whose debrid services can be updated in place. */
     fun currentStreams(addons: List<Addon>): Addon? =
