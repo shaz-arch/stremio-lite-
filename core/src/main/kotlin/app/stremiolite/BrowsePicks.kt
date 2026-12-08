@@ -102,6 +102,13 @@ object BrowsePicks {
             if (c.index) { found["ui:" + c.id] = c.name to p; inIndex["ui:" + c.id] = Layout.COMBINED }
         }
         layout?.copies?.forEach { k ->
+            // A combined row listed in the Index only (one of the catalogue's): shown on Browse too.
+            if (k.startsWith("$NAME|")) {
+                val id = k.substringAfterLast('|')
+                val browseTwin = if (id.startsWith("i:")) "d:" + id.removePrefix("i:") else null
+                found[id]?.takeIf { browseTwin == null || browseTwin !in found }?.let { found[copyKey(k)] = it }
+                return@forEach
+            }
             val e = base.firstOrNull { Folders.rowKey(it.addon, it.catalog) == k } ?: return@forEach
             if (e.folder == null || k in single) return@forEach
             found[copyKey(k)] = shownName(e) to listOf(e.addon to e.catalog)

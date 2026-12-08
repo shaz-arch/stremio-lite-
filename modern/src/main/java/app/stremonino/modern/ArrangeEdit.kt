@@ -242,11 +242,11 @@ private fun EditRow(name: String, type: String, r: PosterRow, hidden: Boolean, m
                 // A phone moves it with these (a TV with ▲ ▼).
                 if (!tv) { ToolChip("▲") { move(-1) }; ToolChip("▼") { move(1) } }
             } else Glyph(Icons.Outlined.DragIndicator, Ink.dim, IconSize.inline)
-            Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Text(type, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
+            Column(Modifier.weight(1f)) {
+                Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(type, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
+            }
             if (moving) Pill("moving", Ink.amber, Ink.onAmber) else if (hidden) Pill("hidden", Ink.line, Ink.dim)
-            Spacer(Modifier.weight(1f))
             // The eye: shown or hidden (a phone taps it).
             Box(Modifier.clip(RoundedCornerShape(50)).then(if (tv) Modifier else Modifier.clickable(onClick = hide)).padding(6.dp)) {
                 Glyph(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, Ink.dim, IconSize.inline)
@@ -294,9 +294,20 @@ fun AddFromIndexScreen(tv: Boolean) {
     val d = Shared.layout()
     val entries = HomeModel.entries()
     val homeOnBrowse = entries.filter { it.folder == null && !it.indexCopy }.map { ArrangeModel.keyOf(it) }.toSet()
-    // Rows the catalogue puts on Browse by itself (a pick of just that row): by the row's key, the pick's.
-    val pickOf = Layout.front(entries, d, withHiddenRows = true).filter { app.stremiolite.BrowsePicks.owns(it.addon) && app.stremiolite.BrowsePicks.copied(it) == null }
-        .mapNotNull { p -> app.stremiolite.BrowsePicks.partKeys(p.catalog.id).singleOrNull()?.let { it to ArrangeModel.keyOf(p) } }.toMap()
+    // Rows the catalogue puts on Browse by itself: by the Index row's key, the Browse row's. A pick of
+    // just that row; or a combined row (Top 10 on Netflix), listed in the Index and on Browse as twins.
+    val picks = Layout.front(entries, d, withHiddenRows = true).filter { app.stremiolite.BrowsePicks.owns(it.addon) && app.stremiolite.BrowsePicks.copied(it) == null }
+    val pickById = picks.associateBy { it.catalog.id }
+    val pickOf = picks.mapNotNull { p -> app.stremiolite.BrowsePicks.partKeys(p.catalog.id).singleOrNull()?.let { it to ArrangeModel.keyOf(p) } }.toMap()
+    fun twinOf(e: Folders.Entry): String? {
+        if (!app.stremiolite.BrowsePicks.owns(e.addon)) return pickOf[ArrangeModel.keyOf(e)]
+        val id = e.catalog.id
+        return when {
+            id.startsWith("i:") -> pickById["d:" + id.removePrefix("i:")]
+            id.startsWith("ui:") -> pickById["ub:" + id.removePrefix("ui:")]
+            else -> null
+        }?.let { ArrangeModel.keyOf(it) }
+    }
     val tree = Layout.tree(entries, d)
     val groups = mutableListOf<Pair<String, List<Folders.Entry>>>()
     fun walk(n: Layout.Node) { if (n.rows.isNotEmpty()) groups += Layout.parts(n.path).joinToString(" › ") to n.rows; n.folders.forEach { walk(it) } }
@@ -312,10 +323,14 @@ fun AddFromIndexScreen(tv: Boolean) {
             rows.distinctBy { ArrangeModel.keyOf(it) }.forEach { e ->
                 val k = ArrangeModel.keyOf(e)
                 val home = k in homeOnBrowse
-                val pick = pickOf[k]
+                val pick = twinOf(e)
+                // One of your own combined rows with no Browse twin yet: its Browse switch.
+                val combo = e.catalog.id.takeIf { app.stremiolite.BrowsePicks.owns(e.addon) && it.startsWith("ui:") }?.removePrefix("ui:")
+                    ?.let { id -> d.combos.firstOrNull { it.id == id } }
                 val shown = when {
                     home -> k !in d.hideBrowse
                     pick != null -> pick !in d.hideBrowse
+                    combo != null -> combo.browse
                     else -> k in d.copies
                 }
                 item(key = "r:$name:$k") {
@@ -325,6 +340,7 @@ fun AddFromIndexScreen(tv: Boolean) {
                             when {
                                 home -> Layout.hideIn(dd, k, true, shown)
                                 pick != null -> Layout.hideIn(dd, pick, true, shown)
+                                combo != null -> dd.combos.firstOrNull { it.id == combo.id }?.browse = !shown
                                 else -> Layout.setCopy(dd, k, !shown)
                             }
                         }
