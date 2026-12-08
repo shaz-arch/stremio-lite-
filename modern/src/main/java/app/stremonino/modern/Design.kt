@@ -256,6 +256,8 @@ fun Modifier.focusLook(
     rest: Color = Color.Transparent,
     restWidth: Dp = 1.dp,
     grow: Boolean = false,
+    /** False for the menu's own items: the remote's place on the screen stays noted while it's on the menu. */
+    note: Boolean = true,
 ): Modifier = composed {
     val tv = LocalTv.current
     // The ring only when moving with keys (a TV, or a keyboard): a phone that's been tapped shows none.
@@ -282,7 +284,7 @@ fun Modifier.focusLook(
         .onFocusChanged {
             f.on = it.isFocused
             if (it.isFocused && glide != null) at?.let { c -> glide.moveTo(f, c, shape) }
-            if (it.isFocused && back != null) { FocusSpots.last = FocusSpots.live[back]; FocusSpots.lastBorn = FocusSpots.born[back] ?: 0L; FocusSpots.lastReq = back }
+            if (it.isFocused && back != null) { FocusSpots.last = FocusSpots.live[back]; FocusSpots.lastBorn = FocusSpots.born[back] ?: 0L; if (note) FocusSpots.lastReq = back }
         }
 }
 
@@ -294,7 +296,8 @@ fun Modifier.focusLook(
 object FocusSpots {
     val live = java.util.concurrent.ConcurrentHashMap<androidx.compose.ui.focus.FocusRequester, androidx.compose.ui.geometry.Offset>()
     var last: androidx.compose.ui.geometry.Offset? = null
-    /** The very thing the remote is on (or last was): a title page goes back to it on Back. */
+    /** The very thing the remote is on (or last was), off the menu: a title page goes back to it on Back,
+     *  and Right from the menu goes back to it. */
     @Volatile var lastReq: androidx.compose.ui.focus.FocusRequester? = null
     /** Asked for by Back: the spot to return to, and a count that changes each time. */
     var returnTo: androidx.compose.ui.geometry.Offset? = null

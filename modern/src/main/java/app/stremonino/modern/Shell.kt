@@ -31,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -397,6 +400,13 @@ private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content:
         Column(
             Modifier.width(width).fillMaxHeight().background(Ink.bar)
                 .onFocusChanged { railHas = it.hasFocus }
+                // Right goes back to the very thing the remote left on the screen (not whatever is nearest
+                // the menu item, which in a list was often the line below).
+                .onPreviewKeyEvent { e ->
+                    if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || e.key != androidx.compose.ui.input.key.Key.DirectionRight) return@onPreviewKeyEvent false
+                    val r = FocusSpots.lastReq?.takeIf { FocusSpots.live.containsKey(it) } ?: return@onPreviewKeyEvent false
+                    runCatching { r.requestFocus() }.isSuccess
+                }
                 .focusProperties { enter = { if (current in tabs) here else androidx.compose.ui.focus.FocusRequester.Default } }
                 .focusGroup()
                 .padding(horizontal = 12.dp, vertical = 32.dp),
@@ -432,7 +442,7 @@ private fun WhoItem(who: String, opened: Boolean, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(12.dp)
     Box(
-        Modifier.padding(bottom = 14.dp).fillMaxWidth().heightIn(min = 56.dp).focusLook(ring, shape).clip(shape)
+        Modifier.padding(bottom = 14.dp).fillMaxWidth().heightIn(min = 56.dp).focusLook(ring, shape, note = false).clip(shape)
             .background(if (ring.on) Ink.raised else Color.Transparent)
             .clickable { click() }
             .padding(horizontal = 16.dp),
@@ -455,7 +465,7 @@ private fun RailItem(t: Tab, on: Boolean, opened: Boolean, count: Int, modifier:
     val shape = RoundedCornerShape(12.dp)
     val color = if (on) Ink.onAmber else if (ring.on) Ink.text else Ink.dim
     Row(
-        modifier.fillMaxWidth().heightIn(min = buttonHeight(true)).focusLook(ring, shape).clip(shape)
+        modifier.fillMaxWidth().heightIn(min = buttonHeight(true)).focusLook(ring, shape, note = false).clip(shape)
             .background(if (on) Ink.amber else if (ring.on) Ink.raised else Color.Transparent)
             .clickable { click() }
             .padding(horizontal = 16.dp),
