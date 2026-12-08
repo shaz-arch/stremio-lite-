@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -246,7 +247,7 @@ private fun EditRow(name: String, type: String, r: PosterRow, hidden: Boolean, m
             if (moving) Pill("moving", Ink.amber, Ink.onAmber) else if (hidden) Pill("hidden", Ink.line, Ink.dim)
             Spacer(Modifier.weight(1f))
             // The eye: shown or hidden (a phone taps it).
-            Box(Modifier.clip(RoundedCornerShape(50)).then(if (tv) Modifier else Modifier.combinedClickable(onClick = hide)).padding(6.dp)) {
+            Box(Modifier.clip(RoundedCornerShape(50)).then(if (tv) Modifier else Modifier.clickable(onClick = hide)).padding(6.dp)) {
                 Glyph(if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, Ink.dim, IconSize.inline)
             }
         }
@@ -277,7 +278,7 @@ private fun AddLine(label: String, tv: Boolean, click: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().heightIn(min = buttonHeight(tv)).focusLook(ring, shape, rest = Ink.line).clip(shape)
             .background(if (ring.on) Ink.tileLit else androidx.compose.ui.graphics.Color.Transparent)
-            .combinedClickable(onClick = click),
+            .clickable(onClick = click),
         contentAlignment = Alignment.Center,
     ) { Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = Ink.dim) }
 }
