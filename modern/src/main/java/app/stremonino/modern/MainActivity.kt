@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
         CrashNote.watch(this)
         UiSounds.init(this)
         TrailerPreviews.init(this)
+        TrailerPreviews.initPlace()
+        TrailerPlayer.init(this)
         Perf.watch(this)
         Setup.init(this)
         Picture.init(this)
@@ -95,6 +97,12 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         WaitingCheck.lookedNow()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // In the background (or a film's player opened): the trailer's decoder is given back.
+        TrailerPlayer.release()
     }
 
     override fun onResume() {

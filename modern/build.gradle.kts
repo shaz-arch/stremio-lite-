@@ -70,5 +70,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // Posters and backdrops: loading, resizing and caching on disk.
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // Trailer previews: IMDb's own trailer files in our own player (cropped, faded, text over them). The start of our own video player.
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("com.google.zxing:core:3.3.3")
 }

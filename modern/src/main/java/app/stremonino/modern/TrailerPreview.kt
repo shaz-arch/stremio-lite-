@@ -24,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -33,10 +35,11 @@ import app.stremiolite.Trailer
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 
 /**
- * Trailer previews: rest on a poster on Browse and, after a few seconds, its trailer plays muted in a
- * window in the band, fading in only once it's really playing (no black box, no spinner) and away
- * when it ends or the remote moves on. Trailers are YouTube's, played in YouTube's own embedded
- * player with nothing drawn over it. On by default where there's memory for it; You › Watching.
+ * Trailer previews: rest on a poster on Browse and, after a few seconds, its trailer plays, fading in
+ * only once it's really moving (no black box, no spinner) and away when it ends or the remote moves on.
+ * Trailers are IMDb's own files, played in our own player ([TrailerPlayer]): behind the title in the
+ * band (Netflix's way) or in the poster itself, which widens to hold it (You › Watching). A title IMDb
+ * has none for falls back to YouTube's trailer in YouTube's own small window, with nothing over it.
  */
 object TrailerPreviews {
     private lateinit var prefs: android.content.SharedPreferences
@@ -51,23 +54,154 @@ object TrailerPreviews {
 
     fun toggle() { on = !on; prefs.edit().putBoolean("on", on).apply() }
 
-    /** Each title's trailer (its YouTube id; "" = none), found once. */
-    private val known = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Where a trailer plays: behind the title in the band (Netflix's way), or in the poster. */
+    var inPoster by mutableStateOf(false)
+        private set
+    /** The trailer's sound, brought up softly once it moves (off: it plays silent). */
+    var sound by mutableStateOf(false)
+        private set
+    val placeName get() = if (inPoster) "In the poster" else "Behind the title"
+    fun nextPlace() { inPoster = !inPoster; prefs.edit().putBoolean("inPoster", inPoster).apply() }
+    fun toggleSound() { sound = !sound; prefs.edit().putBoolean("sound", sound).apply() }
+    fun initPlace() { inPoster = prefs.getBoolean("inPoster", false); sound = prefs.getBoolean("sound", false) }
 
-    /** The trailer's YouTube id for [id]: the add-on's own link, else TMDB's (with your key). */
-    fun find(id: String, type: String, done: (String?) -> Unit) {
-        known[id]?.let { done(it.ifEmpty { null }); return }
-        ModernPlatform.async({
+    /** A title's trailer: IMDb's own file (played in our player), else a YouTube id (YouTube's window). */
+    class Found(val file: String?, val youtube: String?)
+    private class Known(val found: Found?, val at: Long)
+
+    /** Each title's trailer, found once (IMDb's links are signed: kept 3 hours). */
+    private val known = java.util.concurrent.ConcurrentHashMap<String, Known>()
+
+    /** [id]'s trailer: IMDb's own, else the add-on's YouTube link, else TMDB's (with your key). */
+    fun find(id: String, type: String, done: (Found?) -> Unit) {
+        known[id]?.takeIf { System.currentTimeMillis() - it.at < 3 * 3600_000L }?.let { done(it.found); return }
+        ModernPlatform.async<Pair<Found?, String>>({
+            val imdb = runCatching { Trailer.fromImdb(id.substringBefore(':')) }
+            val note = imdb.exceptionOrNull()?.let { "IMDb didn't answer (${app.stremiolite.Http.describe(it)})" }
+            imdb.getOrNull()?.let { v -> return@async Pair(Found(v.url, null), "IMDb's \"${v.name}\" (${v.seconds} s)") }
             val all = HomeModel.addonsNow()
             val full = runCatching { TitleDetails.load(all, HomeModel.metaSource(all, type, id), type, id) }.getOrNull()
             val url = full?.trailerUrl?.takeIf { it.isNotBlank() } ?: Trailer.fromTmdb(Shared.text("tmdbKey"), type, id)
-            url?.let { Trailer.youtubeId(it) }
+            val y = url?.let { Trailer.youtubeId(it) }
+            Pair(y?.let { Found(null, it) }, (note ?: "none on IMDb") + " · " + (y?.let { "YouTube $it" } ?: "none on YouTube"))
         }) { r ->
-            val y = r.getOrNull()
-            known[id] = y.orEmpty()
-            app.stremiolite.DebugLog.add("Trailer $id: " + (y?.let { "found $it" } ?: r.exceptionOrNull()?.let { "lookup failed: ${it.message}" } ?: "none (no link, and no TMDB key or no TMDB trailer)"))
-            done(y)
+            val f = r.getOrNull()
+            known[id] = Known(f?.first, System.currentTimeMillis())
+            app.stremiolite.DebugLog.add("Trailer $id: " + (f?.second ?: "lookup failed: ${r.exceptionOrNull()?.message}"))
+            done(f?.first)
         }
+    }
+}
+
+/**
+ * One player for every trailer (a stick has few video decoders): Media3, drawing into whichever
+ * [TrailerSurface] is on screen. [shown] is true once the first picture is drawn, so what covers the
+ * video lifts only then. Let go of when the app goes to the background (the film's player needs it).
+ */
+object TrailerPlayer {
+    private lateinit var app: android.content.Context
+    private var player: androidx.media3.exoplayer.ExoPlayer? = null
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    /** The title whose trailer is loaded (null: none). */
+    var titleId by mutableStateOf<String?>(null)
+        private set
+    /** The video is moving and its first picture is drawn. */
+    var shown by mutableStateOf(false)
+        private set
+    /** The video's shape (width / height), for cropping it to fill a space. */
+    var aspect by mutableStateOf(16f / 9f)
+        private set
+    private var lit = 0L
+
+    fun init(c: android.content.Context) { app = c.applicationContext }
+
+    private fun make(): androidx.media3.exoplayer.ExoPlayer = player ?: androidx.media3.exoplayer.ExoPlayer.Builder(app)
+        // A trailer needs little ahead of it: less memory on a stick, and it starts sooner.
+        .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 700, 1_500).build())
+        .build().also { p ->
+            p.volume = 0f
+            p.addListener(object : androidx.media3.common.Player.Listener {
+                override fun onRenderedFirstFrame() {
+                    if (titleId == null || shown) return
+                    shown = true
+                    app.stremiolite.DebugLog.add("Trailer: playing (${System.currentTimeMillis() - lit} ms to the first picture)")
+                    soundUp()
+                }
+                override fun onVideoSizeChanged(v: androidx.media3.common.VideoSize) {
+                    if (v.width > 0 && v.height > 0) aspect = v.width * v.pixelWidthHeightRatio / v.height
+                }
+                override fun onPlaybackStateChanged(s: Int) {
+                    if (s == androidx.media3.common.Player.STATE_ENDED) finish()
+                }
+                override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
+                    app.stremiolite.DebugLog.add("Trailer: couldn't play (${e.errorCodeName})")
+                    finish()
+                }
+            })
+            player = p
+        }
+
+    /** Plays [url] as [id]'s trailer (nothing if it's already the one playing). */
+    fun play(id: String, url: String) {
+        main.removeCallbacks(letGo)
+        if (titleId == id) return
+        val p = make()
+        main.removeCallbacks(rise)
+        shown = false; aspect = 16f / 9f; titleId = id; lit = System.currentTimeMillis()
+        p.volume = 0f
+        p.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+        p.prepare()
+        p.playWhenReady = true
+    }
+
+    /** Stops at once (the remote moved on, a page opened). */
+    fun stop() {
+        main.removeCallbacks(letGo); main.removeCallbacks(rise)
+        shown = false; titleId = null
+        player?.run { stop(); clearMediaItems() }
+    }
+
+    /** Ended or failed: what covered the video comes back, then the player stops (its last picture stays meanwhile). */
+    private fun finish() { shown = false; main.removeCallbacks(rise); main.postDelayed(letGo, 700) }
+    private val letGo = Runnable { titleId = null; player?.run { stop(); clearMediaItems() } }
+
+    /** The app went to the background: the decoder is given back. */
+    fun release() { stop(); player?.release(); player = null }
+
+    // The sound comes up softly to 70% over about 2 s (You › Watching › Trailer sound).
+    private var step = 0
+    private val rise: Runnable = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            step++
+            p.volume = 0.7f * (step / 20f).coerceAtMost(1f)
+            if (step < 20) main.postDelayed(this, 100)
+        }
+    }
+    private fun soundUp() { if (!TrailerPreviews.sound) return; step = 0; main.removeCallbacks(rise); main.post(rise) }
+
+    fun attach(v: android.view.TextureView) { make().setVideoTextureView(v) }
+    fun detach(v: android.view.TextureView) { player?.clearVideoTextureView(v) }
+}
+
+/**
+ * Where the trailer is drawn: the video cropped to fill [modifier]'s space (as a picture would be).
+ * Nothing fades or hides the video itself; whatever covers it lifts once [TrailerPlayer.shown].
+ */
+@Composable
+fun TrailerSurface(modifier: Modifier) {
+    val ctx = LocalContext.current
+    val view = remember { android.view.TextureView(ctx).apply { isFocusable = false; isFocusableInTouchMode = false } }
+    DisposableEffect(view) {
+        TrailerPlayer.attach(view)
+        onDispose { TrailerPlayer.detach(view) }
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+        val a = TrailerPlayer.aspect
+        val wide = maxWidth.value / maxHeight.value.coerceAtLeast(1f) > a
+        val w = if (wide) maxWidth else maxHeight * a
+        val h = if (wide) maxWidth / a else maxHeight
+        AndroidView({ view }, Modifier.requiredSize(w, h))
     }
 }
 

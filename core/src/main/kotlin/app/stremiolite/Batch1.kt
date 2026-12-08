@@ -23,6 +23,42 @@ object Trailer {
         val pick = vids.sortedWith(compareBy<JSONObject>({ it.optString("type") != "Trailer" }, { !it.optBoolean("official") })).firstOrNull() ?: return null
         return "https://www.youtube.com/watch?v=" + pick.optString("key")
     }
+
+    /** A trailer IMDb hosts itself: a plain MP4 any player can open. */
+    class Video(val url: String, val name: String, val seconds: Int)
+
+    /**
+     * Blocking: the best trailer IMDb hosts for [imdbId] (tt…), or null. IMDb keeps its own trailers on its
+     * own CDN, so these play in our own player (cropped, faded, with text over them), which YouTube's embed
+     * doesn't allow. Real trailers first, "official" ones, a sane length; 720p first (light on a stick).
+     * The links are signed and last about two days. Throws if the request itself failed.
+     */
+    fun fromImdb(imdbId: String): Video? {
+        if (!Regex("""tt\d{5,10}""").matches(imdbId)) return null
+        val q = "query{title(id:\"$imdbId\"){primaryVideos(first:10){edges{node{name{value} runtime{value} contentType{id} playbackURLs{url mimeType videoDefinition}}}}}}"
+        val (code, text) = Http.sendJson("https://api.graphql.imdb.com/", "POST", JSONObject().put("query", q).toString(), 10_000,
+            mapOf("x-imdb-client-name" to "imdb-web-next", "User-Agent" to "Mozilla/5.0"))
+        if (code >= 400) throw Http.HttpError(code)
+        val edges = JSONObject(text).optJSONObject("data")?.optJSONObject("title")?.optJSONObject("primaryVideos")?.optJSONArray("edges") ?: return null
+        class Found(val v: Video, val score: Int)
+        val found = (0 until edges.length()).mapNotNull { i ->
+            val n = edges.optJSONObject(i)?.optJSONObject("node") ?: return@mapNotNull null
+            val urls = n.optJSONArray("playbackURLs") ?: return@mapNotNull null
+            val byDef = HashMap<String, String>()
+            for (k in 0 until urls.length()) {
+                val u = urls.optJSONObject(k) ?: continue
+                if (u.optString("mimeType") == "video/mp4" && u.optString("url").isNotBlank()) byDef.putIfAbsent(u.optString("videoDefinition"), u.optString("url"))
+            }
+            val url = listOf("DEF_720p", "DEF_480p", "DEF_SD", "DEF_1080p", "DEF_240p").firstNotNullOfOrNull { byDef[it] } ?: byDef.values.firstOrNull() ?: return@mapNotNull null
+            val name = n.optJSONObject("name")?.optString("value").orEmpty().ifBlank { "Trailer" }
+            val run = n.optJSONObject("runtime")?.optInt("value") ?: 0
+            val low = name.lowercase()
+            val score = (if (n.optJSONObject("contentType")?.optString("id").orEmpty().contains("trailer")) 100 else 0) +
+                (if ("official" in low) 20 else 0) + (if ("trailer" in low) 10 else 0) + (if (run >= 50) 5 else 0)
+            Found(Video(url, name, run), score)
+        }
+        return found.maxByOrNull { it.score }?.v
+    }
 }
 
 /**

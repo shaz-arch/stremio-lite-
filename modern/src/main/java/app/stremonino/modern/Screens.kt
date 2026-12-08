@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -33,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -209,17 +211,30 @@ private fun InfoBand(marks: Map<String, String>) {
             AgeNow.ping()
         }
     }
-    // Resting a few seconds on a poster: its trailer, muted, in a window in the band (You › Watching).
+    // Resting a few seconds on a poster: its trailer (You › Watching): IMDb's in our own player, behind
+    // the title here or in the poster; else YouTube's in a small window here.
     var trailer by remember { mutableStateOf<String?>(null) }
     var trailerOn by remember { mutableStateOf(false) }
     val titleOpen = TitleOpen.id != null
+    // The remote moving on stops a trailer at once (the band itself follows a moment later).
+    LaunchedEffect(live?.id) { if (TrailerPlayer.titleId != null && TrailerPlayer.titleId != live?.id) TrailerPlayer.stop() }
     LaunchedEffect(m?.id, titleOpen, TrailerPreviews.on) {
-        trailer = null
+        trailer = null; trailerOn = false
+        if (TrailerPlayer.titleId != m?.id) TrailerPlayer.stop()
         val x = m ?: return@LaunchedEffect
-        if (!TrailerPreviews.on || titleOpen || !x.id.startsWith("tt")) return@LaunchedEffect
+        if (!TrailerPreviews.on || titleOpen || !x.id.startsWith("tt")) { TrailerPlayer.stop(); return@LaunchedEffect }
         kotlinx.coroutines.delay(2600)
-        TrailerPreviews.find(x.id, x.type) { y -> if (BrowseFocus.meta?.id == x.id && TitleOpen.id == null) trailer = y }
+        TrailerPreviews.find(x.id, x.type) { f ->
+            if (BrowseFocus.meta?.id != x.id || TitleOpen.id != null || f == null) return@find
+            if (f.file != null) TrailerPlayer.play(x.id, f.file) else trailer = f.youtube
+        }
     }
+    DisposableEffect(Unit) { onDispose { TrailerPlayer.stop() } }
+    // Behind the title: the trailer takes the backdrop's place (a little taller, into the lit row's
+    // name), the picture giving way to it once it moves, and coming back when it ends.
+    val ours = m != null && TrailerPlayer.titleId == m?.id && !TrailerPreviews.inPoster
+    val behind = ours && TrailerPlayer.shown
+    val veil by androidx.compose.animation.core.animateFloatAsState(if (behind) 0f else 1f, Motion.fade(if (behind) 900 else 450), label = "veil")
     val pictureAlpha by androidx.compose.animation.core.animateFloatAsState(if (trailerOn) 0.35f else 1f, Motion.fade(500), label = "dim")
     LaunchedEffect(m?.id) {
         BrowseFocus.flash = ""
@@ -227,15 +242,23 @@ private fun InfoBand(marks: Map<String, String>) {
         backdrop = m?.let { x -> x.background.ifEmpty { if (x.id.startsWith("tt")) "https://images.metahub.space/background/medium/${x.id}/img" else "" } }.orEmpty()
     }
     Box(Modifier.fillMaxWidth().height(232.dp)) {
-        androidx.compose.animation.Crossfade(backdrop, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight().graphicsLayer { alpha = pictureAlpha }, Motion.fade(420), label = "backdrop") { pic ->
+        if (ours) Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.66f).wrapContentHeight(Alignment.Top, unbounded = true).height(296.dp)) {
+            TrailerSurface(Modifier.fillMaxSize())
+            // Shaded into the page on the left (the title stays readable) and below (into the rows).
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Ink.ground, 0.32f to Ink.groundAt(0.6f), 0.6f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.6f to Color.Transparent, 1f to Ink.ground)))
+            // Until it moves (and as it ends) the page covers it.
+            if (veil > 0.01f) Box(Modifier.fillMaxSize().background(Ink.groundAt(veil)))
+        }
+        androidx.compose.animation.Crossfade(backdrop, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight().graphicsLayer { alpha = if (ours) pictureAlpha * veil else pictureAlpha }, Motion.fade(420), label = "backdrop") { pic ->
         if (pic.isNotEmpty()) Box(Modifier.fillMaxSize()) {
             AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Ink.ground, 0.45f to Ink.groundAt(0.55f), 1f to Ink.groundAt(0.15f))))
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to Color.Transparent, 1f to Ink.ground)))
         }
         }
-        // The trailer window, top right, with nothing over it (YouTube's player is never covered).
-        if (TrailerPreviews.on) Box(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 30.dp)) {
+        // YouTube's trailer (none on IMDb): its own small window, top right, with nothing over it.
+        if (TrailerPreviews.on && trailer != null) Box(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 30.dp)) {
             TrailerWindow(trailer, 190.dp) { trailerOn = it }
         }
         androidx.compose.animation.Crossfade(m, animationSpec = Motion.fade(220), label = "band") { m ->
@@ -451,7 +474,7 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
                     Poster(m, tv, mark = marks[m.id] ?: "", showName = false,
                         modifier = if (tv) Modifier.onPlayKey { BrowseFocus.checkout(m) }
                             .spotItem(spot, m.id, first = m.id == first, screen = "browse", key = "browse:" + row.key) else Modifier,
-                        onFocus = if (tv) ({ BrowseFocus.meta = m }) else null) { onOpen(m) }
+                        onFocus = if (tv) ({ BrowseFocus.meta = m }) else null, trailer = tv) { onOpen(m) }
                 }
                 if (tv) item(key = "all") { AllTile(row.title) { all() } }
             }
@@ -483,7 +506,7 @@ private fun AllTile(title: String, click: () -> Unit) {
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun Poster(
     m: Meta, tv: Boolean, caption: String = "", progress: Float = 0f, mark: String = "",
-    showName: Boolean = true, modifier: Modifier = Modifier, onFocus: (() -> Unit)? = null, click: () -> Unit,
+    showName: Boolean = true, modifier: Modifier = Modifier, onFocus: (() -> Unit)? = null, trailer: Boolean = false, click: () -> Unit,
 ) {
     // Hold OK (or Menu) on a TV, a long press on a phone: Open, and in or out of Checkout.
     var menu by remember { mutableStateOf(false) }
@@ -495,17 +518,26 @@ fun Poster(
     val shape = RoundedCornerShape(if (tv) 10.dp else 8.dp)
     val ring = rememberFocus()
     if (onFocus != null) LaunchedEffect(ring.on) { if (ring.on) onFocus() }
-    Column(Modifier.width(w), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // In the poster (You › Watching): the lit poster widens into a 16:9 card once its trailer moves,
+    // the poster giving way to it; back to a poster when it ends or the remote moves on.
+    val card = trailer && TrailerPreviews.inPoster && TrailerPlayer.titleId == m.id
+    val open = card && TrailerPlayer.shown
+    val tw by androidx.compose.animation.core.animateDpAsState(if (open) w * 1.5f * 16f / 9f else w, Motion.glide(520), label = "card")
+    val veil by androidx.compose.animation.core.animateFloatAsState(if (open) 0f else 1f, Motion.fade(if (open) 700 else 350), label = "veil")
+    Column(Modifier.width(tw), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
-            modifier.size(w, w * 1.5f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised)
+            modifier.size(tw, w * 1.5f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised)
                 .then(if (tv) Modifier.onMenuKey({ menu = true }, click) else Modifier)
                 .combinedClickable(onClick = click, onLongClick = { menu = true }),
             contentAlignment = Alignment.BottomStart,
         ) {
+            if (card) TrailerSurface(Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().then(if (card) Modifier.graphicsLayer { alpha = veil }.background(Ink.raised) else Modifier), contentAlignment = Alignment.BottomStart) {
             // The name shows until (or instead of) the picture.
             Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.meta, color = Ink.dim,
                 maxLines = 3, modifier = Modifier.padding(8.dp))
             PosterImage(m.id, m.type, m.poster, Modifier.fillMaxSize(), m.background)
+            }
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
             KindTag(m.type, Modifier.align(Alignment.BottomEnd))
             // Where it is in your queue (watched, ready, waiting…), as a plain mark.
