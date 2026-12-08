@@ -94,6 +94,19 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
             if (r != null && runCatching { r.requestFocus() }.isSuccess && n >= 24) return@LaunchedEffect
         }
     }
+    // Something new opened (a page, or a tab picked from the menu), a TV: the remote goes into it (its
+    // first thing, top left), unless the screen has already put it somewhere of its own.
+    val lands = FocusSpots.lands
+    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.toPx() }
+    LaunchedEffect(lands) {
+        if (!tv || lands == 0) return@LaunchedEffect
+        val mark = FocusSpots.mark
+        repeat(50) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (FocusSpots.lastBorn > mark) return@LaunchedEffect   // it's in the new screen
+            FocusSpots.firstNew(mark, railEdge, rowPx)?.let { r -> runCatching { r.requestFocus() } }
+        }
+    }
     val askedTitle = TabNav.title
     LaunchedEffect(askedTitle) { if (askedTitle != null) { if (open?.id != askedTitle.id) open = askedTitle; TabNav.title = null } }
     // Newly Ready titles, said once (a pop-up: a TV has no notifications), as the library changes.
@@ -235,7 +248,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
     } }
     // Pages grow out of the tile they were opened from and shrink back into it (PageMotion); the tab
     // under them fades back. One menu (TV) or tab bar (phone) stays put throughout.
-    val pick: (Tab) -> Unit = { if (it == Tab.Search) SearchModel.fresh(); PageMotion.forward = true; Pages.stack.clear(); setTab(it) }
+    val pick: (Tab) -> Unit = { if (it == Tab.Search) SearchModel.fresh(); PageMotion.forward = true; Pages.stack.clear(); setTab(it); FocusSpots.landNew() }
     val moving: @Composable () -> Unit = {
         var box by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
         fun origin(o: Offset?): androidx.compose.ui.graphics.TransformOrigin =

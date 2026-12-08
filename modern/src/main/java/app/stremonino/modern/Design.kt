@@ -266,9 +266,9 @@ fun Modifier.focusLook(
     var at by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     // Every focusable thing on a TV says where it is, so Back can put the remote back on what opened a page.
     val back = if (tv) remember { androidx.compose.ui.focus.FocusRequester() } else null
-    if (back != null) androidx.compose.runtime.DisposableEffect(back) { onDispose { FocusSpots.live.remove(back) } }
+    if (back != null) androidx.compose.runtime.DisposableEffect(back) { onDispose { FocusSpots.live.remove(back); FocusSpots.born.remove(back) } }
     this
-        .then(if (back != null) Modifier.focusRequester(back).onGloballyPositioned { c -> if (c.isAttached) FocusSpots.live[back] = c.boundsInWindow().center } else Modifier)
+        .then(if (back != null) Modifier.focusRequester(back).onGloballyPositioned { c -> if (c.isAttached) { FocusSpots.live[back] = c.boundsInWindow().center; FocusSpots.born.getOrPut(back) { ++FocusSpots.count } } } else Modifier)
         .then(if (grow && tv) Modifier.graphicsLayer { scaleX = scale; scaleY = scale } else Modifier)
         .then(if (glide != null) Modifier.onGloballyPositioned { c -> if (f.on) glide.moveTo(f, c, shape) } else Modifier)
         .border(if (lit && glide == null) 3.dp else if (rest == Color.Transparent) 0.dp else restWidth, if (lit && glide == null) Ink.text else rest, shape)
@@ -276,7 +276,7 @@ fun Modifier.focusLook(
         .onFocusChanged {
             f.on = it.isFocused
             if (it.isFocused && glide != null) at?.let { c -> glide.moveTo(f, c, shape) }
-            if (it.isFocused && back != null) FocusSpots.last = FocusSpots.live[back]
+            if (it.isFocused && back != null) { FocusSpots.last = FocusSpots.live[back]; FocusSpots.lastBorn = FocusSpots.born[back] ?: 0L }
         }
 }
 
@@ -291,6 +291,20 @@ object FocusSpots {
     /** Asked for by Back: the spot to return to, and a count that changes each time. */
     var returnTo: androidx.compose.ui.geometry.Offset? = null
     var returns by androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** When each thing first appeared (a running count), and the count for what has the remote. */
+    val born = java.util.concurrent.ConcurrentHashMap<androidx.compose.ui.focus.FocusRequester, Long>()
+    @Volatile var count = 0L
+    @Volatile var lastBorn = 0L
+    /** Something new opened (a page, or a tab from the menu): the remote should go into it. */
+    var mark = 0L
+    var lands by androidx.compose.runtime.mutableIntStateOf(0)
+    fun landNew() { mark = count; lands++ }
+
+    /** The first thing (top, then left) that appeared since [since], off the menu. */
+    fun firstNew(since: Long, leftEdge: Float, rowPx: Float): androidx.compose.ui.focus.FocusRequester? =
+        live.entries.filter { (born[it.key] ?: 0L) > since && it.value.x > leftEdge }
+            .minWithOrNull(compareBy({ (it.value.y / rowPx).toInt() }, { it.value.x }))?.key
 
     /** The thing nearest [p] (off the menu, which sits at the left edge), within [near] if given. */
     fun nearest(p: androidx.compose.ui.geometry.Offset, leftEdge: Float, near: Float? = null): androidx.compose.ui.focus.FocusRequester? =

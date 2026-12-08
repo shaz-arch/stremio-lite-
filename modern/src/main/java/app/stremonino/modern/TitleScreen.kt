@@ -1,5 +1,6 @@
 package app.stremonino.modern
 
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.outlined.PushPin
 
 import androidx.activity.compose.BackHandler
@@ -850,8 +851,10 @@ private fun EpisodeCards(
 ) {
     // A week back: episodes out since then (and not watched) say NEW.
     val weekAgo = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() - 7 * 86_400_000L)) }
-    PinOnTv(true, 0.dp) {
-        LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+    // The row starts 14dp further left (with that much padding), so the lit card's ring isn't cut off.
+    PinOnTv(true, 14.dp) {
+        LazyRow(Modifier.offset(x = (-14).dp).fillMaxWidth(), state = state, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 48.dp)) {
             itemsIndexed(these, key = { _, v -> v.id }) { k, v ->
                 EpisodeCard(v, today, weekAgo, watched, item, v.id == target?.id, onLit = { onLit(v) }, menu = { menu(v) },
                     modifier = Modifier.focusRequester(nav.epReq(v.id)).onFocusChanged { nav.held("ep:" + v.id, it.isFocused); if (it.isFocused) { nav.at = Zone.EPISODES; nav.ep = k } }) { click(v) }
@@ -874,8 +877,9 @@ private fun ShelfLabel(label: String) {
 private fun LikeRow(likes: List<ForYou.Pick>, nav: TitleNav, open: (ForYou.Pick) -> Unit) {
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("More like this", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-        PinOnTv(true, 0.dp) {
-            LazyRow(state = nav.likeRow, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+        PinOnTv(true, 14.dp) {
+            LazyRow(Modifier.offset(x = (-14).dp).fillMaxWidth(), state = nav.likeRow, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 48.dp)) {
                 itemsIndexed(likes, key = { _, p -> p.id }) { k, p ->
                     val mm = Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id))
                     Box(Modifier.focusRequester(nav.likeReq(p.id)).onFocusChanged { nav.held("like:" + p.id, it.hasFocus); if (it.hasFocus) { nav.at = Zone.LIKES; nav.like = k } }) {

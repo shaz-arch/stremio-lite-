@@ -84,7 +84,7 @@ abstract class Page {
 /** The pages open, most recent last (a title opened from one goes on top of all of them). */
 object Pages {
     val stack = mutableStateListOf<Page>()
-    fun open(p: Page) { PageMotion.forward = true; if (p.openedAt == null) p.openedAt = FocusSpots.last; stack += p }
+    fun open(p: Page) { PageMotion.forward = true; if (p.openedAt == null) p.openedAt = FocusSpots.last; stack += p; FocusSpots.landNew() }
     fun back() {
         if (stack.isEmpty()) return
         PageMotion.forward = false
