@@ -99,7 +99,7 @@ object TrailerPreviews {
  * video lifts only then. Let go of when the app goes to the background (the film's player needs it).
  */
 object TrailerPlayer {
-    private lateinit var app: android.content.Context
+    private lateinit var appCtx: android.content.Context
     private var player: androidx.media3.exoplayer.ExoPlayer? = null
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     /** The title whose trailer is loaded (null: none). */
@@ -113,9 +113,9 @@ object TrailerPlayer {
         private set
     private var lit = 0L
 
-    fun init(c: android.content.Context) { app = c.applicationContext }
+    fun init(c: android.content.Context) { appCtx = c.applicationContext }
 
-    private fun make(): androidx.media3.exoplayer.ExoPlayer = player ?: androidx.media3.exoplayer.ExoPlayer.Builder(app)
+    private fun make(): androidx.media3.exoplayer.ExoPlayer = player ?: androidx.media3.exoplayer.ExoPlayer.Builder(appCtx)
         // A trailer needs little ahead of it: less memory on a stick, and it starts sooner.
         .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 700, 1_500).build())
         .build().also { p ->
