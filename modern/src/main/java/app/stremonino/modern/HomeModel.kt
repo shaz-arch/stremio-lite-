@@ -69,7 +69,7 @@ object HomeModel {
             val synced = runCatching { Shared.syncIn() }
             val layout = Shared.layout()
             val hidden = Shared.hiddenRows()
-            val entries = Folders.entries(ComingRows.with(list), hidden, layout)
+            val entries = Folders.entries(ComingRows.with(list), hidden, layout, indexAll = true)
             val front = Layout.front(entries, layout).distinctBy { Folders.rowKey(it.addon, it.catalog) }
             // Why Browse could be empty, in numbers (shown only then).
             val rowAddons = Folders.rowAddons(list).filter { !it.isLocal }
@@ -120,7 +120,7 @@ object HomeModel {
         all.filter { !it.isLocal && it.supports("meta", type, id) }.sortedBy { if (it.stickRows) 0 else if (app.stremiolite.AioRows.isAio(it)) 1 else 2 }.firstOrNull()
 
     /** Every row with its folder (hidden ones left out), from the add-ons and settings here. */
-    fun entries(): List<Folders.Entry> = Folders.entries(ComingRows.with(addons), Shared.hiddenRows(), Shared.layout())
+    fun entries(): List<Folders.Entry> = Folders.entries(ComingRows.with(addons), Shared.hiddenRows(), Shared.layout(), indexAll = true)
 
     /** After rows were arranged: Browse and the Index again, from the settings here. */
     fun rearranged() {

@@ -80,15 +80,34 @@ object StreamSetup {
     fun update(installLink: String, password: String, keys: List<Pair<String, String>>) {
         val use = keys.filter { it.second.isNotBlank() && service(it.first) != null }.distinctBy { it.first }
         if (use.isEmpty()) throw AioRows.Failed("add a debrid key first")
-        val (server, uuid) = installOf(installLink) ?: throw AioRows.Failed("this AIOStreams can't be updated from here: use 'Create my streams'")
+        change(installLink, password, "save the new keys") { putServices(it, use) }
+    }
+
+    /**
+     * Lets your install offer 4K (2160p and 1440p), still cached only (blocking): for Modern, whose
+     * Play best only picks 4K on a TV that shows it, over a connection fast enough. Classic's Play best
+     * never picks 4K on the old stick, so the same install serves both. Dolby Vision-only files stay out.
+     */
+    fun allow4k(installLink: String, password: String) = change(installLink, password, "allow 4K") { config ->
+        val hi = setOf("2160p", "1440p")
+        fun without(key: String) = config.optJSONArray(key)?.let { a -> JSONArray((0 until a.length()).map { a.optString(it) }.filter { it !in hi }) }
+        without("excludedResolutions")?.let { config.put("excludedResolutions", it) }
+        val pref = config.optJSONArray("preferredResolutions")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        config.put("preferredResolutions", JSONArray(listOf("2160p", "1440p") + pref.filter { it !in hi }))
+        config.put("excludeUncached", true)
+    }
+
+    /** Reads the install's settings with its password, changes them with [edit], and saves them (blocking). */
+    private fun change(installLink: String, password: String, what: String, edit: (JSONObject) -> Unit) {
+        val (server, uuid) = installOf(installLink) ?: throw AioRows.Failed("this AIOStreams can't be changed from here: use 'Create my streams'")
         val auth = mapOf("Authorization" to "Basic " + Http.base64("$uuid:$password".toByteArray(Charsets.UTF_8)))
-        fun fail(code: Int, text: String, what: String): Nothing {
+        fun fail(code: Int, text: String, doing: String): Nothing {
             val err = runCatching { JSONObject(text).optJSONObject("error") }.getOrNull()
             val msg = listOf(err?.optString("message"), err?.optString("code")).firstOrNull { !it.isNullOrBlank() && it != "null" }.orEmpty()
             throw AioRows.Failed(when {
                 code == 401 || code == 403 || "password" in msg.lowercase() || "auth" in msg.lowercase() -> "the AIOStreams password didn't match"
                 msg.isNotBlank() -> msg
-                else -> "couldn't $what (the server answered $code)"
+                else -> "couldn't $doing (the server answered $code)"
             })
         }
         // Read the install's settings with its password (sent in the header, never in the link).
@@ -96,10 +115,10 @@ object StreamSetup {
         val got = runCatching { JSONObject(gt) }.getOrNull()
         val config = got?.optJSONObject("data")?.optJSONObject("userData")
         if (gc >= 400 || got?.optBoolean("success") != true || config == null) fail(gc, gt, "read your streams' settings")
-        putServices(config, use)
+        edit(config)
         val body = JSONObject().put("config", config)
         val (pc, pt) = Http.sendJson("$server/api/v1/user", "PUT", body.toString(), 120_000, auth)
-        if (pc >= 400 || runCatching { JSONObject(pt).optBoolean("success") }.getOrDefault(false) != true) fail(pc, pt, "save the new keys")
+        if (pc >= 400 || runCatching { JSONObject(pt).optBoolean("success") }.getOrDefault(false) != true) fail(pc, pt, what)
     }
 
     fun create(keys: List<Pair<String, String>>, password: String, server: String = SERVER): String {

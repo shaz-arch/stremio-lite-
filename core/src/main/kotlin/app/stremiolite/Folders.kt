@@ -42,21 +42,28 @@ object Folders {
         return list.filter { it.stickRows || it.id !in replaced }
     }
 
-    /** A row with the folder it belongs in (null = the front page) and its name without the prefix. */
-    class Entry(val addon: Addon, val catalog: Addon.Catalog, val folder: String?, val name: String)
+    /**
+     * A row with the folder it belongs in (null = the front page) and its name without the prefix.
+     * [indexCopy]: the Index's listing of a row whose own place is Browse (the Index has every row).
+     */
+    class Entry(val addon: Addon, val catalog: Addon.Catalog, val folder: String?, val name: String, val indexCopy: Boolean = false)
 
     /** "addonName|type|id", the key hidden rows are stored under. */
     fun rowKey(a: Addon, c: Addon.Catalog) = "${a.name}|${c.type}|${c.id}"
 
     /** Every openable, not hidden row, with its folder. */
-    fun entries(list: List<Addon>, hidden: Set<String>, layout: Layout.Data? = null): List<Entry> {
-        val base = auto(list, hidden).let { if (layout == null) it else Layout.apply(it, layout) }
+    fun entries(list: List<Addon>, hidden: Set<String>, layout: Layout.Data? = null, indexAll: Boolean = false): List<Entry> {
+        val arranged = auto(list, hidden, indexAll).let { if (layout == null) it else Layout.apply(it, layout) }
+        // A Browse row moved into a folder of yours is in the Index already: no second listing of it.
+        val inFolders = arranged.filter { !it.indexCopy && it.folder != null }.map { rowKey(it.addon, it.catalog) }.toSet()
+        val base = arranged.filter { !it.indexCopy || rowKey(it.addon, it.catalog) !in inFolders }
         // Browse picks (copies of Index rows, and combined rows) after them, arranged the same way.
         val picks = BrowsePicks.entries(list, base, layout, hidden).let { if (layout == null) it else Layout.apply(it, layout) }
         return base + picks
     }
 
-    private fun auto(list: List<Addon>, hidden: Set<String>): List<Entry> {
+    /** [indexAll] (Modern): the Index lists Browse's rows too, each in its topic's folder. */
+    private fun auto(list: List<Addon>, hidden: Set<String>, indexAll: Boolean = false): List<Entry> {
         val pairs = rowAddons(list).filter { !it.isLocal }.flatMap { a ->
             a.catalogs.filter { openable(it) && rowKey(a, it) !in hidden }.map { a to it }
         }
@@ -73,6 +80,34 @@ object Folders {
                 ?: (if (a.id == CINEMETA && othersOnBrowse) "Cinemeta" else null)
                 ?: prefix ?: if (c.required.isEmpty()) null else autoFolder(c.name)
             Entry(a, c, folder, rest)
+        }.let { rows ->
+            // The Index has every row: each Browse row is listed there too, in its topic's folder.
+            if (!indexAll) rows else rows + rows.filter { it.folder == null }.map { Entry(it.addon, it.catalog, topicOf(it.catalog), it.name, indexCopy = true) }
+        }
+    }
+
+    /**
+     * The Index folder for a row whose own place is Browse, by what its name says it is ("Great
+     * Directors" → Directors). Rows that fit none go in More rows; you can move any of them.
+     */
+    fun topicOf(c: Addon.Catalog): String {
+        val n = c.name.lowercase(); val id = c.id.lowercase()
+        fun has(vararg w: String) = w.any { it in n }
+        return when {
+            isPersonal(c) -> "Your lists"
+            has("director") -> "Directors"
+            has("actor", "starring") -> "Actors"
+            has("anime") -> "Anime"
+            has("doc", "true crime", "nature", "history", "space ", "war ") || "docs_" in id -> "Documentaries"
+            has("kids", "family", "animation", "cartoon") -> "Kids & Family"
+            has("collection", "franchise", "saga") || id.startsWith("tmdb.collection") -> "Collections"
+            has("top 10", "top 100", "trending", "chart", "popular", "most watched") -> "Charts"
+            has("latest", "new ", "cinema", "coming", "upcoming", "release") -> "New & Latest"
+            Regex("""\b(19|20)\d0s\b""").containsMatchIn(n) || has("decade") -> "Decades"
+            has("based on", "gems", "true stor", "book", "award", "oscar") -> "Themes"
+            has("sitcom") -> "Sitcoms"
+            has("reality") -> "Reality"
+            else -> "More rows"
         }
     }
 

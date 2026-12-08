@@ -54,6 +54,8 @@ object ArrangeModel {
     var note by mutableStateOf("")
     var busy by mutableStateOf(false)
         private set
+    /** On while the Browse or Index editor is open: changes wait for its Done (or go with its Cancel). */
+    var editing = false
 
     /** Takes the account's latest settings when Arrange opens (so changes made in Classic meanwhile aren't undone). */
     fun start() {
@@ -73,6 +75,7 @@ object ArrangeModel {
         HomeModel.rearranged()
         version++
         note = what
+        if (editing) return
         val token = ++sendToken
         app.stremiolite.Platform.async.later(1_200) {
             if (token != sendToken) return@later
@@ -402,7 +405,7 @@ private fun HiddenRows(tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
     val hidden = Shared.hiddenRows()
     // Every row (hidden ones included), to show the hidden ones by name.
-    val all = Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), Shared.layout()).filter { ArrangeModel.keyOf(it) in hidden }
+    val all = Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), Shared.layout(), indexAll = true).filter { ArrangeModel.keyOf(it) in hidden }
     ArrangeColumn(tv, "Hidden rows", "Hidden on every device. Choose one to show it again.") {
         items(all, key = { ArrangeModel.keyOf(it) }) { e ->
             ListLine(e.name, e.addon.name.substringBefore('|').trim() + " · " + ArrangeModel.typeOf(e) + " · show", tv) {
@@ -442,7 +445,7 @@ private fun hiddenIn(browse: Boolean, where: (String?) -> Boolean): List<Folders
     val d = Shared.layout()
     val here = if (browse) d.hideBrowse else d.hideIndex
     if (everywhere.isEmpty() && here.isEmpty()) return emptyList()
-    return Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), d)
+    return Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), d, indexAll = true)
         .filter { val k = ArrangeModel.keyOf(it); (k in everywhere || k in here) && where(it.folder) }
 }
 
@@ -482,7 +485,7 @@ private fun HideIn(browse: Boolean, tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
     val d = Shared.layout()
     val everywhere = Shared.hiddenRows()
-    val all = Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), d)
+    val all = Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), d, indexAll = true)
     fun line(e: Folders.Entry): Pair<String, Boolean> {
         val k = ArrangeModel.keyOf(e)
         val hidden = k in everywhere || k in (if (browse) d.hideBrowse else d.hideIndex)
@@ -602,7 +605,7 @@ private fun ComboEdit(p: ArrangePage.ComboEdit, tv: Boolean) {
     var problem by remember { mutableStateOf("") }
     // Every row you have (hidden ones too), except the app's own and other combined rows.
     val all = remember {
-        Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), Shared.layout())
+        Folders.entries(ComingRows.with(HomeModel.addons), emptySet(), Shared.layout(), indexAll = true)
             .filter { !app.stremiolite.BrowsePicks.owns(it.addon) && it.addon !== ComingRows.addon && it.addon !== ForYouRows.addon && !it.addon.isLocal }
     }
     ArrangeColumn(tv, if (p.id == null) "Make a combined row" else "Change combined row",

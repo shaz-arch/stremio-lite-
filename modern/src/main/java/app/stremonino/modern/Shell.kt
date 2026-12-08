@@ -232,6 +232,8 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 Page.Search -> SearchScreen(tv) { openTitle(it) }
                 is Page.SearchGroup -> SearchGroupScreen(page, tv) { openTitle(it) }
                 is ArrangePage -> ArrangeScreen(page, tv)
+                is ArrangeEditPage -> ArrangeEditScreen(page, tv)
+                is AddFromIndexPage -> AddFromIndexScreen(tv)
                 is SetupPage -> SetupScreen(page, tv)
                 is KidsPage -> KidsScreen(page, tv)
                 is PlayerPage -> PlayerScreen(tv)

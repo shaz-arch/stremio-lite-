@@ -24,6 +24,8 @@ object Layout {
         val hidden: MutableSet<String> = LinkedHashSet(),
         /** Index rows (row keys) also shown on Browse, staying in their folders too ([BrowsePicks]). */
         val copies: MutableList<String> = mutableListOf(),
+        /** The Index folder of a row whose own place is Browse (its listing there), if you moved it. */
+        val homeFolder: MutableMap<String, String> = LinkedHashMap(),
         /** Your own combined rows ([BrowsePicks] serves them). */
         val combos: MutableList<Combo> = mutableListOf(),
         /**
@@ -33,7 +35,7 @@ object Layout {
         val hideBrowse: MutableSet<String> = LinkedHashSet(),
         val hideIndex: MutableSet<String> = LinkedHashSet(),
     ) {
-        val isEmpty get() = folder.isEmpty() && name.isEmpty() && order.isEmpty() && hidden.isEmpty() && copies.isEmpty() && combos.isEmpty() &&
+        val isEmpty get() = folder.isEmpty() && name.isEmpty() && order.isEmpty() && hidden.isEmpty() && copies.isEmpty() && homeFolder.isEmpty() && combos.isEmpty() &&
             hideBrowse.isEmpty() && hideIndex.isEmpty()
     }
 
@@ -61,6 +63,7 @@ object Layout {
         }
         o.optJSONArray("hidden")?.let { a -> (0 until a.length()).forEach { d.hidden += a.optString(it) } }
         o.optJSONArray("copies")?.let { a -> (0 until a.length()).forEach { d.copies += a.optString(it) } }
+        o.optJSONObject("homeFolder")?.let { h -> h.keys().forEach { k -> d.homeFolder[k] = h.optString(k) } }
         o.optJSONArray("combos")?.let { a -> (0 until a.length()).forEach { i -> a.optJSONObject(i)?.let { d.combos += Combo.from(it) } } }
         o.optJSONArray("hideBrowse")?.let { a -> (0 until a.length()).forEach { d.hideBrowse += a.optString(it) } }
         o.optJSONArray("hideIndex")?.let { a -> (0 until a.length()).forEach { d.hideIndex += a.optString(it) } }
@@ -76,6 +79,7 @@ object Layout {
         o.put("order", ord)
         o.put("hidden", JSONArray(d.hidden.toList()))
         if (d.copies.isNotEmpty()) o.put("copies", JSONArray(d.copies))
+        if (d.homeFolder.isNotEmpty()) o.put("homeFolder", JSONObject(d.homeFolder as Map<*, *>))
         if (d.combos.isNotEmpty()) o.put("combos", JSONArray(d.combos.map { it.json() }))
         if (d.hideBrowse.isNotEmpty()) o.put("hideBrowse", JSONArray(d.hideBrowse.toList()))
         if (d.hideIndex.isNotEmpty()) o.put("hideIndex", JSONArray(d.hideIndex.toList()))
@@ -100,10 +104,16 @@ object Layout {
         if (d.isEmpty) return entries
         return entries.map { e ->
             val key = Folders.rowKey(e.addon, e.catalog)
-            val f = d.folder[key]
             val n = d.name[key]
-            if (f == null && n == null) e
-            else Folders.Entry(e.addon, e.catalog, if (f == null) e.folder else f.ifEmpty { null }, n ?: e.name)
+            if (e.indexCopy) {
+                // Its listing in the Index: its own folder there (never Browse, which is its own place).
+                val f = d.homeFolder[key]?.ifEmpty { null }
+                if (f == null && n == null) e else Folders.Entry(e.addon, e.catalog, f ?: e.folder, n ?: e.name, indexCopy = true)
+            } else {
+                val f = d.folder[key]
+                if (f == null && n == null) e
+                else Folders.Entry(e.addon, e.catalog, if (f == null) e.folder else f.ifEmpty { null }, n ?: e.name)
+            }
         }
     }
 
@@ -163,6 +173,17 @@ object Layout {
     fun setCopy(d: Data, key: String, on: Boolean) {
         d.copies.remove(key)
         if (on) d.copies += key
+    }
+
+    /**
+     * Moves a row within the Index to [path]. A row whose own place is Browse only moves its Index
+     * listing (it stays on Browse); any other row moves as [moveRow] does.
+     */
+    fun moveInIndex(d: Data, entries: List<Folders.Entry>, key: String, path: String) {
+        if (entries.none { it.indexCopy && Folders.rowKey(it.addon, it.catalog) == key }) { moveRow(d, entries, key, path); return }
+        d.homeFolder[key] = path
+        d.order.forEach { (p, list) -> if (p != FRONT) list.remove(rowItem(key)) }
+        d.order.getOrPut(path) { mutableListOf() }.add(rowItem(key))
     }
 
     /** Finds the folder at [path] ("" = the top). */

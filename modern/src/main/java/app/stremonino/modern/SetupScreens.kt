@@ -1,6 +1,10 @@
 package app.stremonino.modern
 
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Folder
 import app.stremiolite.Addon
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
@@ -8,6 +12,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -885,5 +892,162 @@ private fun Transfer(tv: Boolean) {
             if (pw.isNullOrEmpty()) return@AskText
             if (what == "export") exportWith(pw, exportTo) else runImport(pw)
         }
+    }
+}
+
+// ── You › Streams: the three parts that find streams, as cards ──────────
+
+/** Adds Torrentio (with your debrid keys) to the account, or updates it with them. */
+private fun addFailsafe(keys: List<Pair<String, String>>, had: Boolean) {
+    val link = SetupFlow.failsafeLink(keys); val key = Account.authKey
+    when {
+        link == null -> Say.it("Add a debrid key first")
+        key == null -> Say.it("Sign in first")
+        else -> {
+            Say.it(if (had) "Updating Torrentio with your keys…" else "Adding Torrentio…")
+            ModernPlatform.async({ Stremio.installAddon(key, link) }) { r ->
+                Say.it(if (r.isFailure) "Couldn't add it: " + Http.describe(r.exceptionOrNull()!!) else "✓ Torrentio added: used only when AIOStreams gives nothing")
+                Setup.refresh()
+            }
+        }
+    }
+}
+
+/**
+ * You › Streams: Debrid keys, then AIOStreams (the main streams, cached only), then Torrentio (the
+ * fail-safe), in the order they work; each says whether it's set up, and OK opens it. AIOStreams made
+ * for the old stick stops at 1080p: Allow 4K lifts that (still cached only), and Play best picks 4K
+ * only on a TV that shows it.
+ */
+@Composable
+fun StreamCards(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = Setup.version
+    val addons = Setup.addons()
+    val keys = Setup.debrid()
+    val aio = SetupFlow.currentStreams(addons.filter { StreamSetup.isAioStreams(it) })
+    val torrentio = addons.firstOrNull { Failsafe.isTorrentio(it) }
+    val fourK = Shared.flag("aio4k")
+    var ask by remember { mutableStateOf(false) }
+    fun allow(pw: String) {
+        val link = aio?.transportUrl ?: return
+        Say.it("Allowing 4K in your AIOStreams…")
+        ModernPlatform.async({ StreamSetup.allow4k(link, pw) }) { r ->
+            r.onSuccess { SetupFlow.offer(pw); Shared.putFlag("aio4k", true); Shared.send(); Setup.changed(); Say.it("✓ Up to 4K, cached only: Play best picks it where this TV shows it") }
+                .onFailure { e -> Say.it("Couldn't: " + SetupFlow.errorText(e)) }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        StreamCard(1, "Debrid keys",
+            if (keys.isEmpty()) "None yet: TorBox, Real-Debrid and others" else StreamSetup.names(keys).joinToString(", then "),
+            if (keys.isEmpty()) "set up" else "✓ ${keys.size} key" + (if (keys.size == 1) "" else "s"), keys.isNotEmpty(), tv) { Pages.open(SetupPage.Keys) }
+        StreamCard(2, "Main · AIOStreams",
+            when { aio == null -> "Made for you from your debrid keys"; fourK -> "Cached only · up to 4K"; else -> "Cached only · up to 1080p (the old stick's setup)" },
+            when { aio == null -> "set up"; fourK -> "✓ up to 4K"; else -> "up to 1080p" }, aio != null && fourK, tv,
+            action = if (aio != null && !fourK) "Allow 4K · cached only" else null,
+            onAction = { val pw = SetupFlow.password; if (pw != null) allow(pw) else ask = true }) { Pages.open(SetupPage.Streams) }
+        StreamCard(3, "Fail-safe · Torrentio", "Used only when AIOStreams finds nothing that plays",
+            if (torrentio != null) "✓ added" else "add", torrentio != null, tv) {
+            if (keys.isEmpty()) Pages.open(SetupPage.Keys) else addFailsafe(keys, torrentio != null)
+        }
+    }
+    if (ask) AskText("AIOStreams password", "The one you chose when your streams were made.", secret = true, tv = tv) { pw ->
+        ask = false
+        if (!pw.isNullOrEmpty()) allow(pw)
+    }
+}
+
+/** One of You › Streams' cards: its step, name and line, whether it's set up, and an action under it. */
+@Composable
+private fun StreamCard(step: Int, title: String, line: String, status: String, ok: Boolean, tv: Boolean,
+                       action: String? = null, onAction: () -> Unit = {}, click: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().focusLook(ring, shape, rest = Ink.line).clip(shape)
+                .background(if (ring.on) Ink.tileLit else Ink.ground).clickable(onClick = click).padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            androidx.compose.foundation.layout.Box(
+                Modifier.size(34.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                    .background(if (ok) Ink.amberTint else Ink.ground).border(1.dp, if (ok) Ink.amber else Ink.line, androidx.compose.foundation.shape.RoundedCornerShape(50)),
+                contentAlignment = Alignment.Center,
+            ) { Text("$step", fontFamily = Mono, fontSize = T.meta, color = if (ok) Ink.amber else Ink.dim) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.body, color = Ink.text)
+                Text(line, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            Text(status, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = if (ok) Ink.green else Ink.amber, maxLines = 1)
+            Glyph(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, Ink.dim, IconSize.inline)
+        }
+        if (action != null) Row(Modifier.padding(start = 68.dp)) { Button(action, primary = true) { onAction() } }
+    }
+}
+
+// ── You › Catalogue: where the rows come from, and what you see ─────────
+
+/**
+ * You › Catalogue: AIOMetadata (where the rows come from: import or update it, start from
+ * Stremonino's catalogue, or tailor it on its site); then the Index (every row) and Browse (your
+ * picks from it), each opening its editor on the screen itself.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun CatalogueCards(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val v = Setup.version
+    @Suppress("UNUSED_VARIABLE") val av = ArrangeModel.version
+    val addons = Setup.addons()
+    val installs = SetupFlow.aioRows(addons)
+    val tree = HomeModel.tree
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(Ink.ground).border(1.dp, Ink.line, shape).padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("AIOMetadata", fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.body, color = Ink.text)
+                    Text(if (installs.isEmpty()) "Where your rows come from: not set up yet" else "Your setup · ${tree?.count ?: 0} rows",
+                        fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1)
+                }
+                Text(if (installs.isEmpty()) "set up" else "✓ imported", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta,
+                    color = if (installs.isEmpty()) Ink.amber else Ink.green)
+            }
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(if (installs.isEmpty()) "Import mine" else "Import or update", primary = installs.isEmpty()) { HomeModel.loadOnce(); Pages.open(SetupPage.Rows) }
+                Button("Start from Stremonino's catalogue", kind = Kind.Quiet) { Pages.open(SetupPage.Checklist(RowSetup.defaults(), null, null)) }
+                Button("Tailor on AIOMetadata's site ›", kind = Kind.Quiet) { HomeModel.loadOnce(); Pages.open(SetupPage.Tailor) }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CatalogueTile(androidx.compose.material.icons.Icons.Outlined.Folder, "Index",
+                "Every row, in ${tree?.folders?.size ?: 0} folders · ${tree?.count ?: 0} rows", "Arrange the Index ›", Modifier.weight(1f)) {
+                HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangeEditPage(false))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Glyph(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowForward, Ink.amber, IconSize.inline)
+                Text("picks", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
+            }
+            CatalogueTile(androidx.compose.material.icons.Icons.Outlined.GridView, "Browse",
+                "Your picks from the Index · ${HomeModel.rows.size} rows", "Arrange Browse ›", Modifier.weight(1f)) {
+                HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangeEditPage(true))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogueTile(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, line: String, action: String, modifier: Modifier, click: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+    Column(
+        modifier.clip(shape).background(Ink.ground).border(1.dp, Ink.line, shape).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Glyph(icon, Ink.amber, IconSize.big)
+        Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        Text(line, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 2, minLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Row(Modifier.padding(top = 4.dp)) { Button(action) { click() } }
     }
 }

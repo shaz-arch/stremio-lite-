@@ -46,6 +46,12 @@ import app.stremiolite.Sleep
 import app.stremiolite.SetupFlow
 import app.stremiolite.WhatsNew
 
+/** A small heading inside a section (Streams' "Play best on this TV"). */
+private fun LazyListScope.sub(text: String) = item(key = "s:$text") {
+    Text(text.uppercase(), fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp,
+        modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 2.dp))
+}
+
 private fun LazyListScope.head(text: String) = item(key = "h:$text") {
     // A section's name: small, spaced capitals above its tiles.
     Text(text.uppercase(), fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp,
@@ -108,30 +114,6 @@ private fun SettingLine(label: String, tv: Boolean, click: () -> Unit, hot: Bool
     }
 }
 
-/** Who's watching, at the top of You: a round initial, the name and the account, and Switch. */
-@Composable
-private fun ProfileCard(tv: Boolean) {
-    val me = Profiles.current()
-    val name = me?.name?.ifBlank { null } ?: "You"
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
-    androidx.compose.foundation.layout.Row(
-        Modifier.fillMaxWidth().clip(shape).background(Ink.tile).padding(14.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        androidx.compose.foundation.layout.Box(
-            Modifier.size(48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(Ink.amber),
-            contentAlignment = androidx.compose.ui.Alignment.Center,
-        ) { Text(name.take(1).uppercase(), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.onAmber) }
-        Column(Modifier.weight(1f)) {
-            Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1)
-            Text(Account.email.ifEmpty { "signed in" } + (if (Kids.state().isLocked(me?.id ?: "")) "  ·  kids lock on" else ""),
-                fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
-        ToolChip("Switch") { WhoNav.ask() }
-    }
-}
-
 /** An on/off switch drawn in the app's colours. */
 @Composable
 private fun Switch(on: Boolean) {
@@ -167,7 +149,6 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
     var unlocked by remember { mutableStateOf(false) }
     var confirmOut by remember { mutableStateOf(false) }
     var reloadNote by remember { mutableStateOf("") }
-    var showMore by remember { mutableStateOf(false) }
     // Subtitles: the languages as a list to pick from (OK used to step through them one by one).
     var pickLang by remember { mutableStateOf(false) }
     if (pickLang) {
@@ -199,19 +180,23 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         }
         return
     }
-    val me = Profiles.current()
     val addons = HomeModel.addons
-    val setupLeft = addons.isNotEmpty() && (!SetupFlow.hasStreams(addons) || SetupFlow.aioRows(addons).isEmpty() || Setup.debrid().isEmpty())
     // Everything you rarely need, folded under one line (a phone) or its own section (a TV).
-    val more: LazyListScope.() -> Unit = {
-        line("Get started", "debrid, streams, rows ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Start) }
-        line("Your keys", "TMDB, debrid, MDBList, Gemini ›", tv) { Pages.open(SetupPage.Keys) }
-        line("Your add-ons", "${addons.size} ›", tv) { HomeModel.loadOnce(); Pages.open(AddonsPage()) }
-        line("Ratings", "which scores, in what order ›", tv) { Pages.open(RatingsPage) }
-        choice("Theme and clock", if (Shared.flag("lookLocal")) "this device only" else "all your devices", tv) {
-            Shared.putFlag("lookLocal", !Shared.flag("lookLocal")); if (!Shared.flag("lookLocal")) Shared.send(); ver++
+    // Checks: everything to look into or fix, and the rarely needed.
+    val checks: LazyListScope.() -> Unit = {
+        line("Is everything working?", StreamWatch.line() + " ›", tv) { Pages.open(HealthPage()) }
+        line("Stream speed", Speed.summary() + " ›", tv) { HomeModel.loadOnce(); Pages.open(SpeedPage) }
+        line("Setup check", "rows, streams, keys ›", tv) { Pages.open(SetupPage.Check) }
+        line("Refresh all", RefreshAll.line(), tv) { RefreshAll.go() }
+        line("Reload rows and add-ons", reloadNote.ifEmpty { "${HomeModel.rows.size} on Browse" + (HomeModel.tree?.count?.let { " · $it in the Index" } ?: "") }, tv) {
+            reloadNote = "reloading…"
+            HomeModel.reload { reloadNote = if (HomeModel.status.startsWith("Couldn't")) HomeModel.status else "reloaded ✓" }
+            StreamWatch.check(force = true)
         }
-        line("Share Stremonino", "Downloader ${app.stremiolite.AppLinks.MODERN_CODE} ›", tv) { Pages.open(SharePage()) }
+        line("Guided setup", "debrid, streams, rows ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Start) }
+        line("Your add-ons", "${addons.size} ›", tv) { HomeModel.loadOnce(); Pages.open(AddonsPage()) }
+        line("Other keys", "TMDB, MDBList, Gemini ›", tv) { Pages.open(SetupPage.Keys) }
+        line("Ratings", "which scores, in what order ›", tv) { Pages.open(RatingsPage) }
         if (WaitingCheck.isPhone(c)) {
             val last = WaitingCheck.lastRun()
             line("Notifications", (if (last == 0L) "check hasn't run yet" else "checked " + StreamWatchAgo(System.currentTimeMillis() - last)) + " · test ›", tv) {
@@ -223,8 +208,6 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
                 ModernPlatform.async({ WaitingCheck.runAll(c.applicationContext) }) { r -> bg = r.getOrNull() ?: ("couldn't: " + r.exceptionOrNull()?.let { app.stremiolite.Http.describe(it) }) }
             }
         }
-        line("Refresh all", RefreshAll.line(), tv) { RefreshAll.go() }
-        line("Setup check", "rows, streams, keys ›", tv) { Pages.open(SetupPage.Check) }
         line("Timings", "this device's speed ›", tv) { Pages.open(TimingsPage) }
         line("Debug log", "what each check did ›", tv) { Pages.open(DebugLogPage) }
     }
@@ -246,24 +229,17 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             if (!tv) line("Downloads", "quality, Wi-Fi ›", tv) { Pages.open(DownloadPage.Settings) }
         },
         sec("Streams") {
-            if (setupLeft) urgent("Finish setting up", "Get started", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Start) }
-            line("Your streams", "AIOStreams ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Streams) }
-            line("Is everything working?", StreamWatch.line() + " ›", tv) { Pages.open(HealthPage()) }
+            // Debrid keys, AIOStreams, Torrentio: the three parts that find streams, in the order they work.
+            item(key = "streamcards") { StreamCards(tv) }
+            sub("Play best on this TV")
             @Suppress("UNUSED_VARIABLE") val pv = Picture.version
             line("Picture", Picture.modeNames[Picture.mode] + " · " + Picture.summary() + " ›", tv) { Pages.open(PicturePage) }
-            line("Stream speed", Speed.summary() + " ›", tv) { HomeModel.loadOnce(); Pages.open(SpeedPage) }
             choice("Look when a title opens", PlaySettings.titleLookNames[PlaySettings.titleLook], tv) { PlaySettings.nextTitleLook() }
         },
-        sec("Rows") {
-            line("Arrange your rows", "Browse and the Index ›", tv) { HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(ArrangePage.Top) }
-            line("Your rows", "AIOMetadata ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Rows) }
-            line("Tailor your rows", "on AIOMetadata's site ›", tv) { HomeModel.loadOnce(); Pages.open(SetupPage.Tailor) }
+        sec("Catalogue") {
+            // AIOMetadata (where the rows come from), then the Index (every row) and Browse (your picks from it).
+            item(key = "catalogue") { CatalogueCards(tv) }
             toggle("Show watched films", !Shared.flag("hideWatched"), tv) { Shared.putFlag("hideWatched", !Shared.flag("hideWatched")); Shared.send(); ver++ }
-            line("Reload rows and add-ons", reloadNote.ifEmpty { "${HomeModel.rows.size} on Browse" + (HomeModel.tree?.count?.let { " · $it in the Index" } ?: "") }, tv) {
-                reloadNote = "reloading…"
-                HomeModel.reload { reloadNote = if (HomeModel.status.startsWith("Couldn't")) HomeModel.status else "reloaded ✓" }
-                StreamWatch.check(force = true)
-            }
         },
         sec("App") {
             // One place for both, so the remote stays on it when a check finds a new build.
@@ -273,11 +249,16 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             line("What's new", "›", tv) { Pages.open(WhatsNewPage) }
             choice("Theme", Look.modeLabel(), tv) { Look.nextMode() }
             choice("Clock", Look.clock().first, tv) { Look.nextClock() }
+            choice("Theme and clock for", if (Shared.flag("lookLocal")) "this device only" else "all your devices", tv) {
+                Shared.putFlag("lookLocal", !Shared.flag("lookLocal")); if (!Shared.flag("lookLocal")) Shared.send(); ver++
+            }
+            line("Share Stremonino", "Downloader ${app.stremiolite.AppLinks.MODERN_CODE} ›", tv) { Pages.open(SharePage()) }
             line(if (confirmOut) "Yes, sign out" else "Sign out", if (confirmOut) "press again" else "", tv) {
                 if (confirmOut) onSignOut() else confirmOut = true
             }
         },
-    ) + (if (tv) listOf(sec("More", more)) else emptyList())
+        sec("Checks", checks),
+    )
     // Each section's lines are built from settings kept outside Compose (Shared): reading [ver] as they're
     // built is what redraws them when one changes (without it a press seemed to do nothing, and the
     // next press undid it). Wrapped once here for every section.
@@ -285,20 +266,11 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         val w: LazyListScope.() -> Unit = { @Suppress("UNUSED_VARIABLE") val seen = ver; body() }
         n to w
     }
-    val moreLive: LazyListScope.() -> Unit = { @Suppress("UNUSED_VARIABLE") val seen = ver; more() }
     // A TV: the sections down the left, the lit one on the right (as the Basket). A phone: one list.
     if (tv) TvPanes("you", "You", who, live)
     else YouList(tv, youScroll) {
         item(key = "head") { ScreenTop("You", tv) }
-        item(key = "card") { ProfileCard(tv) }
         live.forEach { (name, lines) -> head(name); lines() }
-        head("More")
-        item(key = "more") {
-            SettingLine(if (showMore) "Less" else "Keys, add-ons, checks and more", tv, { showMore = !showMore }) {
-                Glyph(if (showMore) androidx.compose.material.icons.Icons.Outlined.KeyboardArrowUp else androidx.compose.material.icons.Icons.Outlined.KeyboardArrowDown, Ink.dim, IconSize.inline)
-            }
-        }
-        if (showMore) moreLive()
         item(key = "foot") {
             Text("Stremonino Modern · build ${BuildConfig.VERSION_NAME}", fontFamily = Mono, fontSize = T.small, color = Ink.dim,
                 modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
