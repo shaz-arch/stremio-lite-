@@ -67,6 +67,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -563,8 +564,10 @@ private fun Heads(
     }
     if (f != null && lit != null) {
         // Down in the episodes (TV): the lit episode's story, two lines (its name and date are by the poster).
-        Text(lit.overview.ifBlank { " " }, fontFamily = Body, fontSize = T.body, lineHeight = 24.sp, color = Ink.text,
-            maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
+        // With spoilers hidden, an episode not watched yet keeps its story to itself.
+        val hide = Spoilers.hides(lit, WatchState.watched(f, item), item)
+        Text(if (hide) "story hidden" else lit.overview.ifBlank { " " }, fontFamily = if (hide) Mono else Body, fontSize = if (hide) T.meta else T.body,
+            lineHeight = 24.sp, color = if (hide) Ink.dim else Ink.text, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
     } else {
         // What the row already knew, until the details come: the facts and the story keep their places
         // (no line arriving later and pushing Play best down).
@@ -623,7 +626,7 @@ private fun Heads(
             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = w != null, onClick = onStreams).padding(vertical = 6.dp))
     }
     Column(Modifier.rise(3), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TitleActions(m, f, item, w, tv, target?.kind == WatchState.Kind.RESUME, onFromStart, onCheck, nav)
+        TitleActions(m, f, item, w, tv, target?.kind == WatchState.Kind.RESUME, onFromStart, onCheck, nav, onStreams)
     }
     if (!tv && f != null && f.type != "movie" && WatchState.episodes(f).isNotEmpty()) {
         Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
@@ -956,8 +959,11 @@ private fun EpisodeCard(
                 .onMenuKey(menu) { if (aired) click() }
                 .clickable { if (aired) click() },
         ) {
+            // With spoilers hidden, an aired episode not watched yet shows its picture blurred (dimmed where there's no blur).
+            val hide = aired && Spoilers.hides(v, watched, item)
             if (v.thumbnail.isNotBlank()) AsyncImage(model = v.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(), alpha = if (aired) 1f else 0.45f)
+                modifier = Modifier.fillMaxSize().then(if (hide && CAN_BLUR) Modifier.blur(18.dp) else Modifier), alpha = if (aired) 1f else 0.45f)
+            if (hide && !CAN_BLUR && v.thumbnail.isNotBlank()) Box(Modifier.fillMaxSize().background(Ink.groundAt(0.82f)))
             else Text("E${v.episode}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 40.sp, color = Ink.dim,
                 modifier = Modifier.align(Alignment.Center))
             if (mark.isNotEmpty()) Text(mark, fontFamily = Mono, fontSize = T.small, color = if (loud) Ink.onAmber else Ink.onScrim,
@@ -1010,7 +1016,7 @@ private fun StreamStrip(w: Watch, startAt: Long) {
                 StreamCard(s.summary, detail, if (picked) "PLAY BEST'S PICK" else "", picked, score == null) { Playback.play(w, s, startAt) }
             }
             if (mine && f!!.done && ranked.isEmpty()) item(key = "none") {
-                StreamCard("Nothing found", "More › Check streams again, or Follow a stream", "", false, true) { Playback.look(w, fresh = true) }
+                StreamCard("Nothing found", "More › Check streams, or Follow a stream", "", false, true) { Playback.look(w, fresh = true) }
             }
         }
         }
@@ -1099,7 +1105,7 @@ private fun RoundAction(icon: ImageVector, label: String, on: Boolean, tv: Boole
  */
 @Composable
 private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?, tv: Boolean, resuming: Boolean,
-                         onFromStart: () -> Unit, onCheck: () -> Unit, nav: TitleNav? = null) {
+                         onFromStart: () -> Unit, onCheck: () -> Unit, nav: TitleNav? = null, onStreams: () -> Unit = {}) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     @Suppress("UNUSED_VARIABLE") val version = Library.version
     @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
@@ -1273,7 +1279,9 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
             ActionPanel(name, actions = buildList {
                 if (resuming) add(Action("Play from the start", main = true) { onFromStart() })
                 if (canTrailer) add(Action("Trailer", main = !resuming) { trailer() })
-                if (w != null) add(Action("Check streams again") { onCheck(); note = "Looking for streams again…" })
+                // On the stick the other streams are here (a phone has its link under Play best).
+                if (tv && w != null) add(Action("Other streams") { onStreams() })
+                if (w != null) add(Action("Check streams") { onCheck(); note = "Looking for streams again…" })
                 if (!tv && w != null && Offline.item(w.videoId) == null) add(Action("Download" + if (w.label.isNotEmpty()) " " + w.label else "") { Pages.open(DownloadPage.Choose(w)) })
                 if (!tv && f != null && f.type != "movie" && f.videos.isNotEmpty()) add(Action("Download episodes") {
                     Pages.open(DownloadPage.Episodes(f) { v -> TitleWatch.of(f, v) })
@@ -1534,3 +1542,12 @@ private fun EpisodeDetails(f: Full, v: Video, episodes: List<Video>, tv: Boolean
     }
 }
 
+
+
+/** Hide spoilers (You › Watching): episodes not watched yet keep their pictures blurred and their stories hidden. */
+object Spoilers {
+    val on: Boolean get() = Shared.flag("hideSpoilers")
+    /** [v] is hidden: the setting's on, it isn't watched and it isn't started. */
+    fun hides(v: Video, watched: Set<String>, item: LibraryItems.Info?): Boolean =
+        on && v.id !in watched && WatchState.progress(item, v.id) == null
+}

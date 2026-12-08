@@ -29,6 +29,16 @@ object Posters {
         runCatching { java.net.URLDecoder.decode(url, "UTF-8") }.getOrDefault(url).contains("missing_poster", ignoreCase = true)
 
     /** The poster to show: one fetched for [id] if its own failed or was a stand-in, else [given]. */
+    /**
+     * The picture at about the size a poster is shown (a few hundred pixels wide), not the full-size
+     * original: TMDB's and Metahub's come in sizes by address, so the smaller one is asked for.
+     */
+    fun sized(url: String): String = when {
+        "image.tmdb.org/t/p/" in url -> url.replace(Regex("/t/p/(original|w500|w780|w1280)/"), "/t/p/w342/")
+        "images.metahub.space/poster/large/" in url -> url.replace("/poster/large/", "/poster/medium/")
+        else -> url
+    }
+
     fun of(id: String, given: String): String = found[id]?.takeIf { it.isNotEmpty() } ?: given
 
     /** [given] for [id] is missing or didn't load: look for the title's own. */
@@ -70,7 +80,7 @@ fun PosterImage(id: String, type: String, url: String, modifier: Modifier, backg
     if (own.isEmpty()) androidx.compose.runtime.LaunchedEffect(id) { Posters.missing(id, type) }
     if (shown.isEmpty()) return
     coil.compose.AsyncImage(
-        model = shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.flySource(id, shown),
+        model = Posters.sized(shown), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.flySource(id, shown),
         onError = { if (shown == own) Posters.missing(id, type) },
     )
 }
