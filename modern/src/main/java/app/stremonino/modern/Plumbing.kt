@@ -67,6 +67,15 @@ object ModernPlatform {
         ReadyNote.init(c)
     }
 
+    /** Quick reads from this device's own storage: never queued behind network requests. */
+    private val disk = Executors.newFixedThreadPool(2)
+    fun <T> asyncDisk(work: () -> T, done: (Result<T>) -> Unit) {
+        disk.execute {
+            val result = runCatching(work)
+            main.post { done(result) }
+        }
+    }
+
     /** Runs [work] in the background, then [done] on the screen's thread. */
     fun <T> async(work: () -> T, done: (Result<T>) -> Unit) {
         pool.execute {

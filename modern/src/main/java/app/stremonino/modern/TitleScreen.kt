@@ -502,15 +502,18 @@ private fun Backdrop(url: String?, tv: Boolean, page: Color = Ink.ground, traile
     if (url.isNullOrEmpty() && !ours) return
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // A slow drift (a few percent over twenty seconds), so the picture feels alive without moving anything else.
-    val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
-    val k by drift.animateFloat(1f, 1.06f, androidx.compose.animation.core.infiniteRepeatable(
-        androidx.compose.animation.core.tween(20_000, easing = androidx.compose.animation.core.LinearEasing),
-        androidx.compose.animation.core.RepeatMode.Reverse), label = "k")
+    // (A phone only: on a stick it kept the whole page redrawing every frame, faster than it can.)
+    val kState: androidx.compose.runtime.State<Float>? = if (tv) null else {
+        val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
+        drift.animateFloat(1f, 1.06f, androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(20_000, easing = androidx.compose.animation.core.LinearEasing),
+            androidx.compose.animation.core.RepeatMode.Reverse), label = "k")
+    }
     val pic: @Composable () -> Unit = {
         if (ours) TrailerSurface(Modifier.fillMaxSize())
         if (!url.isNullOrEmpty()) AsyncImage(model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(Motion.ms(450)).build() },
             contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = k; scaleY = k; alpha = if (ours) veil else 1f })
+            modifier = Modifier.fillMaxSize().graphicsLayer { val k = kState?.value ?: 1f; scaleX = k; scaleY = k; alpha = if (ours) veil else 1f })
     }
     if (tv) Box(Modifier.fillMaxSize()) {
         // The right of the screen only: the left stays clear for the words.

@@ -34,7 +34,14 @@ object AlertsModel {
         ModernPlatform.async({ file()?.writeText(t.toString()) }) {}
     }
 
-    fun alerts(): List<Alerts.Alert> = Alerts.read(AccountLibrary.raw(Alerts.ID)).alerts
+    // The feed is read once per change (the Basket asks for it on every redraw).
+    private var lastRaw: String? = null
+    private var lastAlerts: List<Alerts.Alert> = emptyList()
+    fun alerts(): List<Alerts.Alert> {
+        val raw = AccountLibrary.raw(Alerts.ID)
+        if (raw !== lastRaw || lastRaw == null) { lastAlerts = Alerts.read(raw).alerts; lastRaw = raw }
+        return lastAlerts
+    }
 
     /**
      * "Act on": a stream turning up (Ready), a title checked in Check out or added from your

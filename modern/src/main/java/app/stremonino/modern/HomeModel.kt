@@ -164,7 +164,8 @@ object HomeModel {
         val savedDone = Perf.start("Browse row: saved posters")
         val freshDone = Perf.start("Browse row: from the add-on")
         // Last time's posters at once, then this time's.
-        ModernPlatform.async({ runCatching { rowFile(url)?.takeIf { it.exists() }?.readText() }.getOrNull()?.let { MetaParse.parse(it) } }) { saved ->
+        // (Read on the device's own queue: on the network one it waited behind every row's request.)
+        ModernPlatform.asyncDisk({ runCatching { rowFile(url)?.takeIf { it.exists() }?.readText() }.getOrNull()?.let { MetaParse.parse(it) } }) { saved ->
             saved.getOrNull()?.takeIf { it.isNotEmpty() && r.items == null }?.let { savedDone(); r.items = it.distinctBy { m -> m.id } }
             ModernPlatform.async({
                 // A Browse pick (a copy, or rows combined): its rows' pages taken in turn.
@@ -174,7 +175,9 @@ object HomeModel {
                 metas
             }) { res ->
                 r.loading = false
-                res.onSuccess { freshDone(); r.items = it.distinctBy { m -> m.id } }.onFailure { if (r.items == null) r.failed = true }
+                // The same posters as last time: left as they are (no second redraw of the row).
+                res.onSuccess { freshDone(); val fresh = it.distinctBy { m -> m.id }; if (r.items?.map { m -> m.id + m.poster + m.name } != fresh.map { m -> m.id + m.poster + m.name }) r.items = fresh }
+                    .onFailure { if (r.items == null) r.failed = true }
             }
         }
     }
