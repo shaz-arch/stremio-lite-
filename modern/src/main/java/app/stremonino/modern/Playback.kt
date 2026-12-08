@@ -64,13 +64,13 @@ object Playback {
     const val MPV = "is.xyz.mpv"
 
     /** The player's name, for lines and Settings. */
-    fun playerName(p: String = player) = when (p) { JUST -> "Just Player"; MPV -> "mpv"; else -> "VLC" }
+    fun playerName(p: String = player) = when (p) { OwnPlayer.ID -> "Stremonino"; JUST -> "Just Player"; MPV -> "mpv"; else -> "VLC" }
 
     /** Settings › Player: VLC → Just Player → mpv → VLC. */
-    fun nextPlayer(): String = when (player) { VLC -> JUST; JUST -> MPV; else -> VLC }
+    fun nextPlayer(): String = when (player) { OwnPlayer.ID -> VLC; VLC -> JUST; JUST -> MPV; else -> OwnPlayer.ID }
 
     /** The player (Settings › Player): VLC, or Just Player, which loads subtitle links itself. */
-    var player by mutableStateOf(VLC)
+    var player by mutableStateOf(OwnPlayer.ID)
         private set
     fun choosePlayer(p: String) { player = p; prefs.edit().putString("player", p).apply() }
     fun installed(pkg: String): Boolean = runCatching { context?.packageManager?.getPackageInfo(pkg, 0) != null }.getOrDefault(false)
@@ -105,7 +105,9 @@ object Playback {
     fun init(c: Context) {
         prefs = c.getSharedPreferences("playback", Context.MODE_PRIVATE)
         context = c.applicationContext
-        player = prefs.getString("player", VLC) ?: VLC
+        // Stremonino's own player is everyone's to start with (once): VLC, Just Player and mpv stay as choices.
+        if (!prefs.getBoolean("ownOffered", false)) prefs.edit().putString("player", OwnPlayer.ID).putBoolean("ownOffered", true).apply()
+        player = prefs.getString("player", OwnPlayer.ID) ?: OwnPlayer.ID
     }
 
     /** The streams for [w] (fetching them if they aren't here yet), without playing. */
@@ -163,6 +165,13 @@ object Playback {
         status = "Playing your download" + (if (subLang.isNotEmpty()) " · ${Languages.name(subLang)} subtitles" else "")
         prefs.edit().putString("pending", w.json().toString()).putString("stream", url)
             .putLong("launched", System.currentTimeMillis()).apply()
+        if (player == OwnPlayer.ID) {
+            val off = subLang.isEmpty() || SubChoice.of(w.id) == SubChoice.OFF
+            OwnPlayer.request = OwnPlayer.Request(url, w.name, w.label, startAt,
+                listOfNotNull(subUrl?.let { OwnPlayer.Sub(it, subLang, Languages.name(subLang)) }), listOf("en", "eng"),
+                if (off) emptyList() else listOf(subLang), off)
+            try { launcher.launch(Intent(context, PlayerActivity::class.java)); Sleep.started(startAt); Kids.arm(); return } catch (e: Exception) { /* another player */ }
+        }
         val video = Uri.parse(url)
         // The player may read the file (and its subtitles) only because it's told it can.
         fun grant(i: Intent): Intent = i.apply {
@@ -446,6 +455,7 @@ object Playback {
     }
 
     private fun launch(s: Stream, w: Watch, startAt: Long, playing: String, subFile: String? = null) {
+        if (player == OwnPlayer.ID) { launchOwn(s, w, startAt, playing); return }
         if ((player == JUST || player == MPV) && installed(player)) { launchJust(s, w, startAt, playing); return }
         val first = subtitle()
         // VLC only takes a subtitle file on the device: fetch it and save it first.
@@ -496,6 +506,39 @@ object Playback {
         }
     }
 
+    /**
+     * Stremonino's own player: the subtitles found in your language (up to six, the chosen add-on's
+     * first, the first switched on), and the languages to choose from the file itself: English sound,
+     * subtitles in your language (the file's own when no add-on had any).
+     */
+    private fun launchOwn(s: Stream, w: Watch, startAt: Long, playing: String) {
+        status = playing
+        prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
+            .putLong("launched", System.currentTimeMillis()).apply()
+        val choice = SubChoice.of(titleId)
+        val mine = mineFound().take(6)
+        val usual = SubChoice.lang(titleId) ?: usualLanguage()
+        val off = choice == SubChoice.OFF || usual.codes.isEmpty()
+        subNote = when {
+            off -> "subtitles off"
+            mine.isNotEmpty() -> "${Languages.name(mine[0].lang)} subtitles (${mine.size} found, ${mine[0].addon})"
+            else -> "${usual.name} subtitles from the file, if it has them"
+        }
+        status += " · $subNote"
+        OwnPlayer.request = OwnPlayer.Request(
+            s.url, w.name, listOf(w.label, s.quality.trim()).filter { it.isNotEmpty() }.joinToString("  ·  "), startAt,
+            mine.map { OwnPlayer.Sub(it.url, it.lang, Languages.name(it.lang) + " · " + it.addon) },
+            audio = listOf("en", "eng"), text = if (off) emptyList() else usual.codes, subsOff = off,
+        )
+        val c = context ?: return
+        try {
+            launcher.launch(Intent(c, PlayerActivity::class.java))
+            Sleep.started(startAt); Kids.arm()
+        } catch (e: Exception) {
+            status = "The player didn't open: " + (e.message ?: "unknown")
+        }
+    }
+
     private fun launchJust(s: Stream, w: Watch, startAt: Long, playing: String) {
         status = playing
         prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
@@ -541,7 +584,7 @@ object Playback {
         )
         videoId = w.videoId
         titleId = w.id
-        if (o.failed) {
+        if (o.failed || extras?.getBoolean("own_failed") == true) {
             val r = retry
             retry = null
             if (r?.invoke() == true) return

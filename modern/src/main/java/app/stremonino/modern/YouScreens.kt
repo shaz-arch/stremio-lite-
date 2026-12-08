@@ -302,7 +302,8 @@ fun PlayerScreen(tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val p = Playback.player
     YouList(tv, PlayerPage.list) {
         item { ScreenTop("Player", tv, back = { Pages.back() }) }
-        note("Subtitles are automatic: a subtitle file in your language when your add-ons have one, otherwise the video's own.")
+        line((if (Playback.player == OwnPlayer.ID) "✓ " else "    ") + "Stremonino", "built in", tv) { Playback.choosePlayer(OwnPlayer.ID) }
+        note("Built in: English sound and subtitles in your language are chosen before it starts, and Back closes it. Nothing else to install.")
         listOf(Playback.MPV, Playback.JUST, Playback.VLC).forEach { pkg ->
             val name = Playback.playerName(pkg)
             val has = Playback.installed(pkg)

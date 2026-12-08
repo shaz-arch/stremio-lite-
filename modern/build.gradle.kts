@@ -72,5 +72,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     // Trailer previews: IMDb's own trailer files in our own player (cropped, faded, text over them). The start of our own video player.
     implementation("androidx.media3:media3-exoplayer:1.5.1")
+    // Stremonino's own player: its picture surface and subtitles.
+    implementation("androidx.media3:media3-ui:1.5.1")
     implementation("com.google.zxing:core:3.3.3")
 }
