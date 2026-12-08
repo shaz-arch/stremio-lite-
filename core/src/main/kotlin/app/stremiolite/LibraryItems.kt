@@ -76,6 +76,9 @@ object LibraryItems {
         now: Long = System.currentTimeMillis(),
     ): JSONObject {
         val item = existing ?: Sync.newItem(id, type, name)
+        // Taken off the Library earlier (removed, not temp): playing it puts it back in your history, as
+        // Stremio's own player does, or it would never show in Continue watching.
+        if (item.optBoolean("removed", false) && !item.optBoolean("temp", false)) item.put("temp", true)
         item.put("name", name).put("type", type).put("_mtime", Sync.iso(now))
         val st = item.optJSONObject("state") ?: JSONObject().also { item.put("state", it) }
         st.put("lastWatched", Sync.iso(now))

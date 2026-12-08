@@ -62,7 +62,7 @@ object Library {
     fun pull(force: Boolean = false) {
         // Only a pull that changed something redraws (through onChanged): one that found nothing new
         // leaves the screens as they are.
-        AccountLibrary.pull(Account.authKey, force, prepare = { }) { }
+        AccountLibrary.pull(Account.authKey, force, prepare = { }) { AccountLibrary.repairPlayed(Account.authKey) }
     }
 
     fun info(id: String): LibraryItems.Info? = AccountLibrary.info(id)

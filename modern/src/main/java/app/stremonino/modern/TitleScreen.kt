@@ -1251,7 +1251,11 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
                         if (better) { MyQueue.removeWaiting(id); note = "Stopped following" } else waitForBetter()
                     })
                 } else {
+                    // Waiting for its first stream (New streams) is a follow too: choosing how to follow, or
+                    // stopping, takes it off that list so it's in one place only.
+                    val streamWait = app.stremiolite.WaitingList.parse(AccountLibrary.raw(app.stremiolite.WaitingList.ID)).any { it.id == id }
                     fun follow(how: String, said: String) {
+                        if (streamWait) MyQueue.removeWaiting(id)
                         AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, id, name, how)); note = said
                     }
                     add(Action(if (mode == app.stremiolite.Following.EPISODES) "Following: new episodes ✓" else "Follow: new episodes", main = mode.isEmpty()) {
@@ -1260,7 +1264,8 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
                     add(Action(if (mode == app.stremiolite.Following.SEASONS) "Following: new seasons ✓" else "Follow: only new seasons") {
                         if (mode != app.stremiolite.Following.SEASONS) follow(app.stremiolite.Following.SEASONS, "Following: you'll hear when a new season starts")
                     })
-                    if (followed && mode.isNotEmpty()) add(Action("Stop following") {
+                    if ((followed && mode.isNotEmpty()) || streamWait) add(Action("Stop following") {
+                        if (streamWait) MyQueue.removeWaiting(id)
                         AccountLibrary.put(Account.authKey, app.stremiolite.Following.unfollow(rec, id)); note = "Stopped following $name"
                     })
                 }

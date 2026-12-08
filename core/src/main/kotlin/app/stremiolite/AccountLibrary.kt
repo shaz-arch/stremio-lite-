@@ -191,8 +191,25 @@ object AccountLibrary {
     fun setInLibrary(authKey: String?, titles: Collection<Title>, inLibrary: Boolean) {
         val now = Sync.iso(System.currentTimeMillis())
         put(authKey, titles.map { t ->
-            (get(t.id) ?: Sync.newItem(t.id, t.type, t.name)).put("removed", !inLibrary).put("temp", false).put("_mtime", now)
+            // Off the Library, a title you're part-way through stays in your history (Continue watching).
+            val o = get(t.id) ?: Sync.newItem(t.id, t.type, t.name)
+            val going = (o.optJSONObject("state")?.optLong("timeOffset") ?: 0L) > 0
+            o.put("removed", !inLibrary).put("temp", !inLibrary && going).put("_mtime", now)
         })
+    }
+
+    /**
+     * Titles played in the last fortnight that an older build had left off Continue watching (taken off
+     * the Library, so neither in it nor in your history): back into your history.
+     */
+    fun repairPlayed(authKey: String?, now: Long = System.currentTimeMillis()) {
+        val cut = now - 14L * 86_400_000
+        val fix = records.keys.toList().mapNotNull { get(it) }.filter { o ->
+            val st = o.optJSONObject("state")
+            o.optBoolean("removed", false) && !o.optBoolean("temp", false) && (st?.optLong("timeOffset") ?: 0L) > 0 &&
+                Sync.parseTime(st?.optString("lastWatched").orEmpty()) > cut
+        }
+        if (fix.isNotEmpty()) put(authKey, fix.map { it.put("temp", true).put("_mtime", Sync.iso(now)) })
     }
 
     // ---- syncing with the account ------------------------------------------------------------

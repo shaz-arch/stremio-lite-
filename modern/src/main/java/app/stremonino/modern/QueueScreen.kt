@@ -986,6 +986,8 @@ internal fun rowActions(f: WFolder, i: Queue.Item, onOpen: (Meta) -> Unit): List
         WFolder.NEXT -> ({ if (MyQueue.inNext(i.id)) MyQueue.toggleNext(i.id, i.type, i.name, i.year) })
         // A film stops waiting; a show stops being followed.
         WFolder.WAITING -> if (i.type == "movie") ({ MyQueue.removeWaiting(i.id) }) else ({
+            // A show can be waiting for its first stream too (New streams): off that list as well as unfollowed.
+            MyQueue.removeWaiting(i.id)
             val rec = AccountLibrary.raw(app.stremiolite.Following.ID)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
             AccountLibrary.put(Account.authKey, app.stremiolite.Following.unfollow(rec, i.titleId.ifEmpty { i.id }))
         })
