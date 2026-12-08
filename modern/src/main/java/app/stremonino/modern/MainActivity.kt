@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
         ModernPlatform.install(this)
         CrashNote.watch(this)
         UiSounds.init(this)
+        TrailerPreviews.init(this)
         Perf.watch(this)
         Setup.init(this)
         Picture.init(this)

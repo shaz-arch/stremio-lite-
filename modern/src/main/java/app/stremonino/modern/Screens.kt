@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -208,18 +209,34 @@ private fun InfoBand(marks: Map<String, String>) {
             AgeNow.ping()
         }
     }
+    // Resting a few seconds on a poster: its trailer, muted, in a window in the band (You › Watching).
+    var trailer by remember { mutableStateOf<String?>(null) }
+    var trailerOn by remember { mutableStateOf(false) }
+    val titleOpen = TitleOpen.id != null
+    LaunchedEffect(m?.id, titleOpen, TrailerPreviews.on) {
+        trailer = null
+        val x = m ?: return@LaunchedEffect
+        if (!TrailerPreviews.on || titleOpen || !x.id.startsWith("tt")) return@LaunchedEffect
+        kotlinx.coroutines.delay(2600)
+        TrailerPreviews.find(x.id, x.type) { y -> if (BrowseFocus.meta?.id == x.id && TitleOpen.id == null) trailer = y }
+    }
+    val pictureAlpha by androidx.compose.animation.core.animateFloatAsState(if (trailerOn) 0.35f else 1f, Motion.fade(500), label = "dim")
     LaunchedEffect(m?.id) {
         BrowseFocus.flash = ""
         kotlinx.coroutines.delay(350)
         backdrop = m?.let { x -> x.background.ifEmpty { if (x.id.startsWith("tt")) "https://images.metahub.space/background/medium/${x.id}/img" else "" } }.orEmpty()
     }
     Box(Modifier.fillMaxWidth().height(232.dp)) {
-        androidx.compose.animation.Crossfade(backdrop, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(), Motion.fade(420), label = "backdrop") { pic ->
+        androidx.compose.animation.Crossfade(backdrop, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight().graphicsLayer { alpha = pictureAlpha }, Motion.fade(420), label = "backdrop") { pic ->
         if (pic.isNotEmpty()) Box(Modifier.fillMaxSize()) {
             AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Ink.ground, 0.45f to Ink.groundAt(0.55f), 1f to Ink.groundAt(0.15f))))
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to Color.Transparent, 1f to Ink.ground)))
         }
+        }
+        // The trailer window, top right, with nothing over it (YouTube's player is never covered).
+        if (TrailerPreviews.on) Box(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 30.dp)) {
+            TrailerWindow(trailer, 190.dp) { trailerOn = it }
         }
         androidx.compose.animation.Crossfade(m, animationSpec = Motion.fade(220), label = "band") { m ->
         Column(

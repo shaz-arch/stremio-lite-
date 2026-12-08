@@ -184,6 +184,8 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
         var wasOpen by remember { mutableStateOf(false) }
         if (title != null && !wasOpen) { cameFrom = Spots.lastAnywhere(); cameReq = FocusSpots.lastReq; wasOpen = true }
         if (title == null && wasOpen) wasOpen = false
+        // Anything playing beneath (a trailer on Browse) stops while a title is open.
+        androidx.compose.runtime.SideEffect { TitleOpen.id = title?.id }
         if (title != null && shown?.id != title.id) { Fly.start(title.id); shown = title }
         LaunchedEffect(title == null) { if (title == null) shown?.let { Fly.back(it.id, flyScope) } }
         androidx.compose.animation.AnimatedVisibility(
