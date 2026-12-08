@@ -404,6 +404,10 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                         order.getOrNull(at + 1)?.let { "  ·  ▼ " + rowName(it) }.orEmpty() +
                         (if (nav.at == Zone.PLAY || nav.at == Zone.ACTIONS) "  ·  Menu More" else "") + "  ·  Back Leave")
                     androidx.compose.animation.AnimatedContent(nav.at == Zone.LIKES, label = "shelf",
+                        // 14dp further left than the words above, with the rows padded back in: the lit
+                        // card's outline has room inside the box, so a fade (drawn in its own layer, which
+                        // crops to the box) never cuts it off.
+                        modifier = Modifier.offset(x = (-ROOM).dp),
                         transitionSpec = {
                             val down = targetState
                             ((androidx.compose.animation.slideInVertically(Motion.glide(360)) { if (down) it / 3 else -it / 3 } + androidx.compose.animation.fadeIn(Motion.fade(240))) togetherWith
@@ -415,13 +419,15 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                             if (!onLikes) {
                                 if (shows) {
                                     if (seasons.size > 1) SeasonChips(seasons, shown, nav) { s -> season = s; nav.ep = startOf(s); goTo(Zone.EPISODES) }
-                                    else if (inEpisodes) Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                                    else if (inEpisodes) Text("Episodes", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
+                                        modifier = Modifier.padding(start = ROOM.dp))
                                     if (inEpisodes && shown != null) {
                                         @Suppress("UNUSED_VARIABLE") val sc = seasonScores
                                         EpisodeCards(these, rowOf(shown), nav, target?.video, today, watched, item,
                                             onLit = { lit = it }, click = pickEpisode, menu = { episodeMenu = it })
                                     } else if (seasons.size <= 1) ShelfLabel("Episodes")
                                 } else if (likes.isNotEmpty()) ShelfLabel("More like this")
+                                // (ShelfLabel is padded in by ROOM itself.)
                             } else LikeRow(likes, nav) { p ->
                                 openTitle(Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id)))
                             }
@@ -836,7 +842,8 @@ private fun StreamRow(text: String, detail: String, picked: Boolean, click: () -
 /** The seasons as chips (TV): each has its place on the page's map. */
 @Composable
 private fun SeasonChips(seasons: List<Int>, shown: Int?, nav: TitleNav, pick: (Int) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // The padding is inside the scroll: the first chip lines up with the words, with room for its outline.
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = ROOM.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         seasons.forEachIndexed { i, s ->
             ToolChip("Season $s", on = s == shown,
                 modifier = Modifier.focusRequester(nav.chipReq(i)).onFocusChanged { nav.held("chip$i", it.isFocused); if (it.isFocused) { nav.at = Zone.CHIPS; nav.chip = i } }) { pick(s) }
@@ -852,10 +859,10 @@ private fun EpisodeCards(
 ) {
     // A week back: episodes out since then (and not watched) say NEW.
     val weekAgo = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() - 7 * 86_400_000L)) }
-    // The row starts 14dp further left (with that much padding), so the lit card's ring isn't cut off.
-    PinOnTv(true, 14.dp) {
-        LazyRow(Modifier.offset(x = (-14).dp).fillMaxWidth(), state = state, horizontalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+    // The shelf starts ROOM further left; the row's padding brings the cards back in line, with room for the outline.
+    PinOnTv(true, ROOM.dp) {
+        LazyRow(Modifier.fillMaxWidth(), state = state, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = ROOM.dp, top = 6.dp, bottom = 6.dp, end = 48.dp)) {
             itemsIndexed(these, key = { _, v -> v.id }) { k, v ->
                 EpisodeCard(v, today, weekAgo, watched, item, v.id == target?.id, onLit = { onLit(v) }, menu = { menu(v) },
                     modifier = Modifier.focusRequester(nav.epReq(v.id)).onFocusChanged { nav.held("ep:" + v.id, it.isFocused); if (it.isFocused) { nav.at = Zone.EPISODES; nav.ep = k } }) { click(v) }
@@ -867,7 +874,7 @@ private fun EpisodeCards(
 /** The name of what's below, when the remote isn't down there yet (TV). */
 @Composable
 private fun ShelfLabel(label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.padding(start = ROOM.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Glyph(Icons.Outlined.KeyboardArrowDown, Ink.amber, IconSize.inline)
         Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.dim, maxLines = 1)
     }
@@ -877,10 +884,11 @@ private fun ShelfLabel(label: String) {
 @Composable
 private fun LikeRow(likes: List<ForYou.Pick>, nav: TitleNav, open: (ForYou.Pick) -> Unit) {
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("More like this", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-        PinOnTv(true, 14.dp) {
-            LazyRow(Modifier.offset(x = (-14).dp).fillMaxWidth(), state = nav.likeRow, horizontalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 48.dp)) {
+        Text("More like this", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
+            modifier = Modifier.padding(start = ROOM.dp))
+        PinOnTv(true, ROOM.dp) {
+            LazyRow(Modifier.fillMaxWidth(), state = nav.likeRow, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(start = ROOM.dp, top = 6.dp, bottom = 6.dp, end = 48.dp)) {
                 itemsIndexed(likes, key = { _, p -> p.id }) { k, p ->
                     val mm = Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id))
                     Box(Modifier.focusRequester(nav.likeReq(p.id)).onFocusChanged { nav.held("like:" + p.id, it.hasFocus); if (it.hasFocus) { nav.at = Zone.LIKES; nav.like = k } }) {
@@ -891,6 +899,9 @@ private fun LikeRow(likes: List<ForYou.Pick>, nav: TitleNav, open: (ForYou.Pick)
         }
     }
 }
+
+/** Room on the left of the TV title page's shelf for the lit card's outline (dp). */
+private const val ROOM = 14
 
 /** The rows of a TV title page, top to bottom. */
 internal enum class Zone { PLAY, ACTIONS, CHIPS, EPISODES, LIKES }

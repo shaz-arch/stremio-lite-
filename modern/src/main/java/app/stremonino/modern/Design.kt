@@ -1,5 +1,6 @@
 package app.stremonino.modern
 
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -269,7 +270,12 @@ fun Modifier.focusLook(
     if (back != null) androidx.compose.runtime.DisposableEffect(back) { onDispose { FocusSpots.live.remove(back); FocusSpots.born.remove(back) } }
     this
         .then(if (back != null) Modifier.focusRequester(back).onGloballyPositioned { c -> if (c.isAttached) { FocusSpots.live[back] = c.boundsInWindow().center; FocusSpots.born.getOrPut(back) { ++FocusSpots.count } } } else Modifier)
-        .then(if (grow && tv) Modifier.graphicsLayer { scaleX = scale; scaleY = scale } else Modifier)
+        // The grow is only drawn (not a layer that moves its edges): rows and lists pin what's lit by
+        // its edges, and chasing a growing edge made them bounce up and down as the remote moved along.
+        .then(if (grow && tv) Modifier.drawWithContent {
+            if (scale == 1f) drawContent()
+            else withTransform({ scale(scale, scale, pivot = center) }) { this@drawWithContent.drawContent() }
+        } else Modifier)
         .then(if (glide != null) Modifier.onGloballyPositioned { c -> if (f.on) glide.moveTo(f, c, shape) } else Modifier)
         .border(if (lit && glide == null) 3.dp else if (rest == Color.Transparent) 0.dp else restWidth, if (lit && glide == null) Ink.text else rest, shape)
         .then(if (tv) Modifier.onGloballyPositioned { c -> at = c; if (f.on && c.isAttached) { Fly.lit = c.boundsInWindow(); Fly.touch = null } } else Modifier)
