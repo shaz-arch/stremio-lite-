@@ -93,7 +93,8 @@ var v=document.querySelector('video');
 if(!v){return 'novideo';}
 if(v.ended){return 'ended';}
 if(v.paused&&v.currentTime<0.1){v.muted=true;var p=v.play();if(p&&p.catch){p.catch(function(){});}}
-return (v.paused?'paused':'playing')+':'+v.currentTime.toFixed(1);
+var b=v.buffered.length?v.buffered.end(v.buffered.length-1).toFixed(1):'0';
+return (v.paused?'paused':'playing')+':'+v.currentTime.toFixed(1)+' ready='+v.readyState+' net='+v.networkState+' size='+v.videoWidth+'x'+v.videoHeight+' buffered='+b+(v.error?' err='+v.error.code:'');
 })()"""
 
 /**
@@ -141,9 +142,10 @@ fun TrailerWindow(youtubeId: String?, height: Dp, playing: (Boolean) -> Unit) {
                 web.evaluateJavascript(POLL) { v -> if (c.isActive) c.resumeWith(Result.success(v.orEmpty().trim('"'))) }
             }
             val kind = r.substringBefore(':')
-            if (kind != last) { app.stremiolite.DebugLog.add("Trailer player: $r"); last = kind }
+            val sig = kind + Regex("ready=\\d|size=\\S+|err=\\d").findAll(r).joinToString { it.value }
+            if (sig != last) { app.stremiolite.DebugLog.add("Trailer player: $r"); last = sig }
             when (kind) {
-                "playing" -> if ((r.substringAfter(':').toDoubleOrNull() ?: 0.0) > 0.2) state = 1
+                "playing" -> if ((r.substringAfter(':').substringBefore(' ').toDoubleOrNull() ?: 0.0) > 0.2) state = 1
                 "ended" -> { state = 0; web.loadUrl("about:blank"); break }
                 "error" -> { state = -2; web.loadUrl("about:blank"); break }
             }
@@ -156,16 +158,20 @@ fun TrailerWindow(youtubeId: String?, height: Dp, playing: (Boolean) -> Unit) {
     // Shown once the video is really moving; hidden when it ends, can't play, or the remote moves on.
     val shown = youtubeId != null && state == 1
     LaunchedEffect(shown) { playing(shown) }
-    val a by animateFloatAsState(if (shown) 1f else 0f, Motion.fade(if (shown) 520 else 260), label = "trailer")
+    // On a stick the video is drawn on a layer of its own: nothing may fade, clip or layer the player
+    // itself, or the video never starts. So the window is there only while a trailer is wanted (the
+    // player is in the screen only then), and a dark cover over it lifts once the video moves.
+    if (youtubeId == null || state == 0 || state == -2) return
+    val cover by animateFloatAsState(if (shown) 0f else 1f, Motion.fade(if (shown) 600 else 200), label = "cover")
     val w = height * 16f / 9f
-    // Never quite invisible: a web page that isn't drawn at all doesn't start playing (so would never show).
-    Column(Modifier.alpha(a.coerceAtLeast(0.01f)), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(w, height).clip(RoundedCornerShape(14.dp)).background(androidx.compose.ui.graphics.Color.Black)) {
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(w, height)) {
             AndroidView({ web }, Modifier.fillMaxSize())
+            if (cover > 0.01f) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = cover)))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Glyph(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.VolumeOff, Ink.dim, 14.dp)
-            Text("trailer · muted", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
+            Text(if (shown) "trailer · muted" else "trailer loading", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
         }
     }
 }
