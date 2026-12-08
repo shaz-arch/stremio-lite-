@@ -51,7 +51,7 @@ object Player {
     ) {
         // A locked profile's age limit: nothing over it (or not rated yet) plays.
         if (watch != null && !KidsGuard.allows(activity, watch.id)) {
-            activity.toast("Not allowed on this profile (" + (AgeRatings.of(watch.id)?.ifBlank { null } ?: "not rated yet") + ")")
+            activity.toast("Not allowed on this profile (" + (AgeRatings.shown(watch.id)?.ifBlank { null } ?: "not rated yet") + ")")
             return
         }
         // A locked profile at bedtime, or with today's time used up: only with the parent PIN.

@@ -110,7 +110,7 @@ object Ratings {
     fun ageLine(own: String, r: Result?, id: String = ""): String =
         own.trim().takeIf { it.isNotEmpty() }?.let { withAge(it) }
             // Your country's rating from TMDB (UK first), before MDBList's US one.
-            ?: AgeRatings.of(id)?.trim()?.takeIf { it.isNotEmpty() }?.let { withAge(it) }
+            ?: AgeRatings.shown(id)?.trim()?.takeIf { it.isNotEmpty() }?.let { withAge(it) }
             ?: r?.age.orEmpty()
 
     // ---- episodes (TMDB) ------------------------------------------------------------------------

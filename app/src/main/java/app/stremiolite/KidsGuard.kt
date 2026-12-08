@@ -52,7 +52,7 @@ object KidsGuard {
     fun ageLimited(c: Context) = state(c).let { it.isLocked(Profiles.current(c)?.id) && it.maxAge > 0 }
 
     /** This profile may see and play [id] (always, unless locked with an age limit). */
-    fun allows(c: Context, id: String) = state(c).allows(Profiles.current(c)?.id, AgeRatings.of(id.substringBefore(':')))
+    fun allows(c: Context, id: String) = state(c).allows(Profiles.current(c)?.id, AgeRatings.shown(id.substringBefore(':')))
 
     /** Search, Live TV and News are hidden right now. */
     fun hides(c: Context) = state(c).let { it.isLocked(Profiles.current(c)?.id) && it.hideExtras }
