@@ -255,6 +255,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             line("What's new", "›", tv) { Pages.open(WhatsNewPage) }
             choice("Theme", Look.modeLabel(), tv) { Look.nextMode() }
             choice("Clock", Look.clock().first, tv) { Look.nextClock() }
+            if (tv) toggle("Interface sounds", UiSounds.on, tv) { UiSounds.toggle(); ver++ }
             choice("Theme and clock for", if (Shared.flag("lookLocal")) "this device only" else "all your devices", tv) {
                 Shared.putFlag("lookLocal", !Shared.flag("lookLocal")); if (!Shared.flag("lookLocal")) Shared.send(); ver++
             }

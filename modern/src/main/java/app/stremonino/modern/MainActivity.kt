@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
      * group it's in (a row, the title page) and only go back once nothing is focused.
      */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        UiSounds.key(event)
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
             if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
             return true
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         ModernPlatform.install(this)
         CrashNote.watch(this)
+        UiSounds.init(this)
         Perf.watch(this)
         Setup.init(this)
         Picture.init(this)
@@ -139,6 +141,59 @@ object CrashNote {
         Thread.setDefaultUncaughtExceptionHandler { th, e ->
             runCatching { prefs.edit().putString("last", android.util.Log.getStackTraceString(e).take(4000)).commit() }
             before?.uncaughtException(th, e)
+        }
+    }
+}
+
+
+/**
+ * Interface sounds (You › App, on the stick): the Amber chime. Moving gives a faint tick, OK a rising
+ * two-note chime, Back the same falling. Off unless switched on; this device only.
+ */
+object UiSounds {
+    private var pool: android.media.SoundPool? = null
+    private var move = 0; private var select = 0; private var back = 0
+    private var lastMove = 0L
+    private lateinit var prefs: android.content.SharedPreferences
+    var on by androidx.compose.runtime.mutableStateOf(false)
+        private set
+
+    fun init(c: android.content.Context) {
+        prefs = c.applicationContext.getSharedPreferences("sounds", android.content.Context.MODE_PRIVATE)
+        on = prefs.getBoolean("on", false)
+        if (on) load(c.applicationContext)
+        appContext = c.applicationContext
+    }
+    private var appContext: android.content.Context? = null
+
+    fun toggle() {
+        on = !on; prefs.edit().putBoolean("on", on).apply()
+        if (on) appContext?.let { load(it); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ play(select) }, 250) }
+    }
+
+    private fun load(c: android.content.Context) {
+        if (pool != null) return
+        val p = android.media.SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
+            android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
+        move = p.load(c, R.raw.ui_move, 1); select = p.load(c, R.raw.ui_select, 1); back = p.load(c, R.raw.ui_back, 1)
+        pool = p
+    }
+
+    private fun play(id: Int) { if (id != 0) runCatching { pool?.play(id, 1f, 1f, 1, 0, 1f) } }
+
+    /** The remote's keys: arrows tick (not faster than a held key repeats), OK chimes up, Back chimes down. */
+    fun key(e: android.view.KeyEvent) {
+        if (!on) return
+        when (e.keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> if (e.action == android.view.KeyEvent.ACTION_DOWN) {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - lastMove > 90) { lastMove = now; play(move) }
+            }
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER ->
+                if (e.action == android.view.KeyEvent.ACTION_UP && !e.isCanceled) play(select)
+            android.view.KeyEvent.KEYCODE_BACK -> if (e.action == android.view.KeyEvent.ACTION_UP && !e.isCanceled) play(back)
         }
     }
 }
