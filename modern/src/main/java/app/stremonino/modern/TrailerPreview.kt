@@ -34,7 +34,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.stremiolite.TitleDetails
 import app.stremiolite.Trailer
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.VolumeUp
 
 /**
  * Trailer previews: rest on a poster on Browse and, after a few seconds, its trailer plays, fading in
@@ -375,7 +375,7 @@ fun TrailerSoundButton(modifier: Modifier = Modifier) {
         modifier.size(40.dp).clip(shape).background(Ink.scrim).clickable { TrailerPreviews.toggleSound(); TrailerPlayer.applySound() },
         contentAlignment = Alignment.Center,
     ) {
-        Glyph(if (TrailerPreviews.sound) androidx.compose.material.icons.Icons.AutoMirrored.Outlined.VolumeUp
+        Glyph(if (TrailerPreviews.sound) androidx.compose.material.icons.Icons.Outlined.VolumeUp
             else androidx.compose.material.icons.Icons.AutoMirrored.Outlined.VolumeOff, Ink.onScrim, 20.dp)
     }
 }
