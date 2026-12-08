@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         ModernPlatform.install(this)
+        CrashNote.watch(this)
         Perf.watch(this)
         Setup.init(this)
         Picture.init(this)
@@ -115,5 +116,29 @@ class MainActivity : ComponentActivity() {
     private fun openFrom(i: Intent?) {
         if (i?.getBooleanExtra(WaitingCheck.OPEN_READY, false) == true) { QueueNav.folder = WFolder.READY; i.removeExtra(WaitingCheck.OPEN_READY) }
         if (i?.getBooleanExtra(WaitingCheck.OPEN_ALERTS, false) == true) { QueueNav.folder = WFolder.ALERTS; i.removeExtra(WaitingCheck.OPEN_ALERTS) }
+    }
+}
+
+
+/**
+ * If the app ever closes on an error, what went wrong is kept, and the next start puts it in
+ * Checks › Debug log (with a short note), so it can be fixed.
+ */
+object CrashNote {
+    private var set = false
+    fun watch(c: android.content.Context) {
+        val prefs = c.applicationContext.getSharedPreferences("crash", android.content.Context.MODE_PRIVATE)
+        prefs.getString("last", null)?.let { t ->
+            prefs.edit().remove("last").commit()
+            t.lines().take(14).forEach { app.stremiolite.DebugLog.add("Closed on an error: " + it.trim()) }
+            Say.it("Stremonino closed on an error last time: Checks › Debug log has what happened")
+        }
+        if (set) return
+        set = true
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { th, e ->
+            runCatching { prefs.edit().putString("last", android.util.Log.getStackTraceString(e).take(4000)).commit() }
+            before?.uncaughtException(th, e)
+        }
     }
 }

@@ -190,7 +190,8 @@ class Glide internal constructor(internal val scope: kotlinx.coroutines.Coroutin
     internal fun moveTo(who: Any, item: androidx.compose.ui.layout.LayoutCoordinates, itemShape: Shape) {
         val hst = host ?: return
         if (!hst.isAttached || !item.isAttached) return
-        val r = hst.localBoundingBoxOf(item, clipBounds = false)
+        // Something in another window (a pop-up opened from this list) isn't this list's to ring.
+        val r = runCatching { hst.localBoundingBoxOf(item, clipBounds = false) }.getOrNull() ?: return
         val same = on === who
         val first = alpha.targetValue == 0f
         on = who
@@ -285,7 +286,10 @@ fun Modifier.focusLook(
         .onFocusChanged {
             f.on = it.isFocused
             if (it.isFocused && glide != null) at?.let { c -> glide.moveTo(f, c, shape) }
-            if (it.isFocused && back != null) { FocusSpots.last = FocusSpots.live[back]; FocusSpots.lastBorn = FocusSpots.born[back] ?: 0L; if (note) FocusSpots.lastReq = back }
+            if (it.isFocused && back != null && note) {
+                FocusSpots.last = FocusSpots.live[back]; FocusSpots.lastBorn = FocusSpots.born[back] ?: 0L; FocusSpots.lastReq = back
+                FocusSpots.recent.remove(back); FocusSpots.recent.addLast(back); while (FocusSpots.recent.size > 16) FocusSpots.recent.removeFirst()
+            }
         }
 }
 
@@ -300,6 +304,10 @@ object FocusSpots {
     /** The very thing the remote is on (or last was), off the menu: a title page goes back to it on Back,
      *  and Right from the menu goes back to it. */
     @Volatile var lastReq: androidx.compose.ui.focus.FocusRequester? = null
+    /** The last few things the remote was on, newest last: when one goes (a pop-up closed), the one before. */
+    val recent = ArrayDeque<androidx.compose.ui.focus.FocusRequester>()
+    /** The newest thing the remote was on that's still on the screen. */
+    fun lastLive(): androidx.compose.ui.focus.FocusRequester? = recent.lastOrNull { live.containsKey(it) }
     /** Asked for by Back: the spot to return to, and a count that changes each time. */
     var returnTo: androidx.compose.ui.geometry.Offset? = null
     var returns by androidx.compose.runtime.mutableIntStateOf(0)

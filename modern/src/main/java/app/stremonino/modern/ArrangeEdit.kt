@@ -186,7 +186,7 @@ private fun BrowseEditor(p: ArrangeEditPage, tv: Boolean) {
                 modifier = Modifier.animateItem())
         }
         item(key = "add") {
-            AddLine("+ Add a row from the Index", tv) { Pages.open(AddFromIndexPage) }
+            AddLine("+ Add or remove rows", tv) { Pages.open(AddFromIndexPage) }
         }
     }
     menu?.let { e ->
@@ -229,8 +229,8 @@ private fun EditRow(name: String, type: String, r: PosterRow, hidden: Boolean, m
             .focusLook(ring, shape, rest = if (moving) Ink.amber else androidx.compose.ui.graphics.Color.Transparent, restWidth = 2.dp)
             .clip(shape)
             .background(if (moving) Ink.amberTint else if (ring.on) Ink.tileLit else androidx.compose.ui.graphics.Color.Transparent)
-            .onMenuKey(menu, pick)
-            .combinedClickable(onClick = pick, onLongClick = menu)
+            .menuKeyOnly(menu)
+            .then(if (tv) Modifier.clickable(onClick = pick) else Modifier.combinedClickable(onClick = pick, onLongClick = menu))
             .alpha(if (hidden && !moving) 0.4f else 1f)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -283,39 +283,63 @@ private fun AddLine(label: String, tv: Boolean, click: () -> Unit) {
     ) { Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = Ink.dim) }
 }
 
-/** Browse › Add a row from the Index: every Index row, by folder; OK puts it on Browse. */
+/**
+ * Browse › Add or remove rows: every Index row by folder, each with a switch for Browse. Flip as many
+ * as you like; Back returns to the editor (still nothing saved until Done).
+ */
 @Composable
 fun AddFromIndexScreen(tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val v = ArrangeModel.version
     val d = Shared.layout()
     val entries = HomeModel.entries()
-    val onBrowse = Layout.front(entries, d).map { it.addon to it.catalog.id + "|" + it.catalog.type }.toSet()
-    val homeOnBrowse = entries.filter { it.folder == null }.map { ArrangeModel.keyOf(it) }.toSet()
+    val homeOnBrowse = entries.filter { it.folder == null && !it.indexCopy }.map { ArrangeModel.keyOf(it) }.toSet()
     val tree = Layout.tree(entries, d)
     val groups = mutableListOf<Pair<String, List<Folders.Entry>>>()
     fun walk(n: Layout.Node) { if (n.rows.isNotEmpty()) groups += Layout.parts(n.path).joinToString(" › ") to n.rows; n.folders.forEach { walk(it) } }
     tree.folders.forEach { walk(it) }
+    val on = Layout.front(entries, d).count()
     YouList(tv, AddFromIndexPage.list) {
-        item { ScreenTop("Add a row from the Index", tv, back = { Pages.back() }) }
+        item { ScreenTop("Rows on Browse", tv, line = "$on rows on Browse · switch any on or off", back = { Pages.back() }) }
         groups.forEach { (name, rows) ->
             item(key = "h:$name") {
-                Text(name.uppercase(), fontFamily = Mono, fontSize = T.small, color = Ink.dim, modifier = Modifier.padding(start = 6.dp, top = 14.dp))
+                Text(name.uppercase(), fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = androidx.compose.ui.unit.TextUnit(1.5f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    modifier = Modifier.padding(start = 6.dp, top = 14.dp))
             }
-            rows.forEach { e ->
+            rows.distinctBy { ArrangeModel.keyOf(it) }.forEach { e ->
                 val k = ArrangeModel.keyOf(e)
-                val there = (e.addon to e.catalog.id + "|" + e.catalog.type) in onBrowse || (k in homeOnBrowse && k !in d.hideBrowse) || k in d.copies
+                val home = k in homeOnBrowse
+                val shown = if (home) k !in d.hideBrowse else k in d.copies
                 item(key = "r:$name:$k") {
-                    ListLine(e.name, if (there) "on Browse ✓" else ArrangeModel.typeOf(e), tv) {
-                        if (there) return@ListLine
+                    SwitchLine(e.name, ArrangeModel.typeOf(e), shown, tv) {
                         ArrangeEdit.edit { dd, _ ->
-                            // A row whose own place is Browse (hidden there): shown again. Any other: listed on Browse too.
-                            if (k in homeOnBrowse) Layout.hideIn(dd, k, true, false) else Layout.setCopy(dd, k, true)
+                            // A row whose own place is Browse: shown or hidden there. Any other: listed on Browse too, or not.
+                            if (home) Layout.hideIn(dd, k, true, shown) else Layout.setCopy(dd, k, !shown)
                         }
-                        Say.it("${e.name} is on Browse")
-                        Pages.back()
                     }
                 }
             }
+        }
+    }
+}
+
+/** A line with a switch on the right (amber when on). */
+@Composable
+private fun SwitchLine(label: String, detail: String, on: Boolean, tv: Boolean, flip: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = buttonHeight(tv)).focusLook(ring, shape).clip(shape)
+            .background(if (ring.on) Ink.tileLit else Ink.tile).clickable(onClick = flip).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, fontFamily = Body, fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotEmpty()) Text(detail, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
+        }
+        val track = if (on) Ink.amber else Ink.line
+        Box(Modifier.size(46.dp, 26.dp).clip(RoundedCornerShape(50)).background(track), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
+            Box(Modifier.padding(3.dp).size(20.dp).clip(RoundedCornerShape(50)).background(if (on) Ink.onAmber else Ink.dim))
         }
     }
 }
@@ -421,8 +445,8 @@ private fun EditTile(name: String, detail: String, folder: Boolean, hidden: Bool
             .focusLook(ring, shape, rest = if (moving) Ink.amber else Ink.line, restWidth = if (moving) 2.dp else 1.dp, grow = true)
             .clip(shape)
             .background(if (moving) Ink.amberTint else if (ring.on) Ink.raised else Ink.groundAt(0.6f))
-            .onMenuKey(menu, click)
-            .combinedClickable(onClick = click, onLongClick = menu)
+            .menuKeyOnly(menu)
+            .then(if (tv) Modifier.clickable(onClick = click) else Modifier.combinedClickable(onClick = click, onLongClick = menu))
             .alpha(if (hidden && !moving) 0.4f else 1f)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -439,6 +463,13 @@ private fun EditTile(name: String, detail: String, folder: Boolean, hidden: Bool
 }
 
 // ── small helpers ───────────────────────────────────────────────────────
+
+/** The remote's Menu key opens [menu] (holding OK does nothing extra here). */
+private fun Modifier.menuKeyOnly(menu: () -> Unit): Modifier = onPreviewKeyEvent { e ->
+    if (e.key != Key.Menu) return@onPreviewKeyEvent false
+    if (e.type == KeyEventType.KeyUp) menu()
+    true
+}
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun Modifier.bringIntoViewRequesterCompat(r: androidx.compose.foundation.relocation.BringIntoViewRequester): Modifier =

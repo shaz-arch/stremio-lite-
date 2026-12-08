@@ -366,6 +366,9 @@ private fun BottomTabs(current: Tab, pick: (Tab) -> Unit) {
     }
 }
 
+/** When Left or Back last asked for the menu (the menu opens only when asked). */
+object RailAsk { @Volatile var at = 0L }
+
 /** The TV menu's width: icons only, and opened (when the remote is on it). */
 private val RAIL_SHUT = 80.dp
 private val RAIL_OPEN = 240.dp
@@ -383,13 +386,30 @@ private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content:
     // The menu opens once the remote has rested on it a moment, so a page that's still placing the
     // remote (an Index folder opening) doesn't flash the menu open on the way.
     var railHas by remember { mutableStateOf(false) }
-    LaunchedEffect(railHas) { if (railHas) { kotlinx.coroutines.delay(140); opened = true } else opened = false }
+    val railEdge = with(androidx.compose.ui.platform.LocalDensity.current) { 100.dp.toPx() }
+    LaunchedEffect(railHas) {
+        if (!railHas) { opened = false; return@LaunchedEffect }
+        // Not asked for (no Left or Back just now): the remote lost its place on the screen (a pop-up
+        // closed, a button turned into a message, a list changed under it). Put it back instead.
+        if (System.currentTimeMillis() - RailAsk.at > 1200) repeat(12) {
+            val r = FocusSpots.lastLive() ?: FocusSpots.last?.let { FocusSpots.nearest(it, railEdge) }
+            if (r != null) runCatching { r.requestFocus() }
+            androidx.compose.runtime.withFrameNanos { }
+            if (!railHas) return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(140); opened = true
+    }
     val here = remember { androidx.compose.ui.focus.FocusRequester() }
     val tabs = shownTabs()
     val width by androidx.compose.animation.core.animateDpAsState(
         if (opened) RAIL_OPEN else RAIL_SHUT, Motion.glide(260), label = "rail")
     BackHandler(enabled = atRoot && !opened) { runCatching { here.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(Ink.ground)) {
+    Box(Modifier.fillMaxSize().background(Ink.ground).onPreviewKeyEvent { e ->
+        // Left and Back are how the menu is asked for: noted, so the menu opens only then.
+        if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+            (e.key == androidx.compose.ui.input.key.Key.DirectionLeft || e.key == androidx.compose.ui.input.key.Key.Back)) RailAsk.at = System.currentTimeMillis()
+        false
+    }) {
         Row(Modifier.fillMaxSize()) {
             androidx.compose.foundation.layout.Spacer(Modifier.width(RAIL_SHUT))
             Box(Modifier.weight(1f).fillMaxHeight()) { content() }

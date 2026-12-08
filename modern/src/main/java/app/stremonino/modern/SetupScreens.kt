@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Folder
 import app.stremiolite.Addon
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.clip
@@ -119,6 +120,8 @@ sealed class SetupPage : Page() {
     class Progress(val title: String) : SetupPage() {
         val lines = mutableStateListOf<String>()
         var next by mutableStateOf<(() -> Unit)?>(null)
+        /** Finished (done or not): OK then leaves setup. */
+        var finished by mutableStateOf(false)
     }
 }
 
@@ -128,8 +131,10 @@ private fun pad(tv: Boolean) = Space.side(tv)
 
 @Composable
 private fun Form(tv: Boolean, title: String, sub: String = "", body: LazyListScope.() -> Unit) {
+    val own = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        state = LocalSetupList.current ?: own,
         contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -159,6 +164,8 @@ fun AskText(title: String, message: String, initial: String = "", secret: Boolea
     var show by remember { mutableStateOf(!secret) }
     var qr by remember { mutableStateOf(tv) }
     val ctx = LocalContext.current
+    // Its own window: the list it was opened from must not try to ring its buttons.
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlide provides null) {
     AlertDialog(
         onDismissRequest = { done(null) },
         containerColor = Ink.raised,
@@ -185,6 +192,7 @@ fun AskText(title: String, message: String, initial: String = "", secret: Boolea
         confirmButton = { Button("OK") { done(text.trim()) } },
         dismissButton = { Button("Cancel") { done(null) } },
     )
+    }
 }
 
 /** Opens a web page (a key's page): the browser on a phone; on a TV, the address to type on a phone. */
@@ -194,8 +202,14 @@ private fun openPage(c: Context, tv: Boolean, url: String, note: (String) -> Uni
         .onFailure { note("Open on another device: $url") }
 }
 
+/** The setup page's own scroll place (kept with the page, so Back lands where you were). */
+private val LocalSetupList = androidx.compose.runtime.compositionLocalOf<androidx.compose.foundation.lazy.LazyListState?> { null }
+
+/** Leaves the setup pages: back to where setup was opened from (You, or the tab). */
+fun leaveSetup() { while (Pages.stack.lastOrNull() is SetupPage) Pages.back() }
+
 @Composable
-fun SetupScreen(p: SetupPage, tv: Boolean) {
+fun SetupScreen(p: SetupPage, tv: Boolean) = androidx.compose.runtime.CompositionLocalProvider(LocalSetupList provides p.list) {
     when (p) {
         SetupPage.Start -> Start(tv)
         SetupPage.Tailor -> Tailor(tv)
@@ -491,7 +505,7 @@ private fun Streams(tv: Boolean) {
             if (!pw.isNullOrEmpty() && current != null) {
                 val p = SetupPage.Progress("Updating your streams"); p.lines += "Saving your debrid services into your AIOStreams…"; Pages.open(p)
                 ModernPlatform.async({ StreamSetup.update(current.transportUrl, pw, keys) }) { r ->
-                    p.lines.clear()
+                    p.lines.clear(); p.finished = true
                     r.onSuccess { p.lines += "Done: your streams now use ${StreamSetup.names(keys).joinToString(", then ")}."; p.lines += "Nothing else changed. Every device signed in uses them." }
                         .onFailure { e -> p.lines += "Couldn't update: " + SetupFlow.errorText(e) }
                 }
@@ -512,7 +526,8 @@ private fun createStreams(keys: List<Pair<String, String>>, pw: String, replace:
     val key = Account.authKey ?: return
     val p = SetupPage.Progress("Creating your streams"); p.lines += "Creating your AIOStreams… (this can take a minute)"; Pages.open(p)
     ModernPlatform.async({ SetupFlow.createStreams(key, keys, pw, replace) }) { r ->
-        p.lines.clear()
+        p.lines.clear(); p.finished = true
+        Say.it(if (r.isSuccess) "✓ Your streams are made" else "Couldn't create the streams")
         r.onSuccess { removed ->
             p.lines += "Done. Your streams are on your Stremio account."
             if (removed > 0) p.lines += "Your old AIOStreams was taken off the account."
@@ -668,7 +683,8 @@ private fun createRows(picks: RowSetup.Picks, pw: String, tmdbKey: String = pick
     val p = SetupPage.Progress("Creating your rows"); p.lines += "Creating your AIOMetadata… (up to a minute)"; Pages.open(p)
     val addons = Setup.addons()
     ModernPlatform.async({ SetupFlow.createRows(key, picks, pw, tmdbKey, addons) }) { r ->
-        p.lines.clear()
+        p.lines.clear(); p.finished = true
+        Say.it(if (r.isSuccess) "✓ Your rows are made" else "Couldn't create the rows")
         r.onSuccess { made ->
             Setup.rememberLink(made.installUrl, pw)
             p.lines += "Done. Your rows are on your Stremio account; every device signed in to it gets them."
@@ -738,9 +754,17 @@ private fun Check(tv: Boolean) {
 
 @Composable
 private fun Progress(p: SetupPage.Progress, tv: Boolean) {
+    // The remote rests on OK from the start (nothing else here takes it, so it never falls to the menu).
+    val ok = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(p.finished) { repeat(6) { androidx.compose.runtime.withFrameNanos { }; if (runCatching { ok.requestFocus() }.isSuccess) return@LaunchedEffect } }
     Form(tv, p.title) {
         p.lines.forEach { l -> item { Text(l, fontFamily = Body, fontSize = T.body, color = Ink.text) } }
-        p.next?.let { n -> item { Button("Try again", Modifier.fillMaxWidth(), primary = true) { n() } } }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
+                Button(if (p.finished) "OK" else "Carry on in the background", Modifier.focusRequester(ok), primary = p.finished || p.next == null) { leaveSetup() }
+                p.next?.let { n -> Button("Try again") { n() } }
+            }
+        }
     }
 }
 
