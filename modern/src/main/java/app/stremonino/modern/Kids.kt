@@ -89,7 +89,7 @@ object Kids {
     fun ageLimited(): Boolean = state().let { it.isLocked(Profiles.currentId) && it.maxAge > 0 }
 
     /** This profile may see and play [id]. */
-    fun allows(id: String): Boolean = state().allows(Profiles.currentId, AgeRatings.of(id.substringBefore(':')))
+    fun allows(id: String): Boolean = state().allows(Profiles.currentId, AgeRatings.shown(id.substringBefore(':')))
 
     // ---- the age limit on lists ------------------------------------------------------------------
 

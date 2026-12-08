@@ -16,6 +16,8 @@ object AgeRatings {
 
     @Volatile var dir: java.io.File? = null
     private val known = ConcurrentHashMap<String, Pair<String, Long>>()   // id → rating ("" = none), when
+    /** Ratings a title's own details carry (often American), used only until TMDB has been asked. */
+    private val learned = ConcurrentHashMap<String, String>()
     @Volatile private var read = false
     @Volatile private var dirty = false
 
@@ -26,7 +28,10 @@ object AgeRatings {
         read = true
         runCatching {
             val o = JSONObject(file()?.takeIf { it.exists() }?.readText() ?: return)
-            o.keys().forEach { k -> o.optJSONArray(k)?.let { known[k] = it.optString(0) to it.optLong(1) } }
+            o.keys().forEach { k ->
+                if (k == "~learned") o.optJSONObject(k)?.let { l -> l.keys().forEach { id -> learned[id] = l.optString(id) } }
+                else o.optJSONArray(k)?.let { known[k] = it.optString(0) to it.optLong(1) }
+            }
         }
     }
 
@@ -38,6 +43,7 @@ object AgeRatings {
         runCatching {
             val o = JSONObject()
             known.forEach { (k, v) -> o.put(k, JSONArray().put(v.first).put(v.second)) }
+            o.put("~learned", JSONObject().apply { learned.forEach { (k, v) -> put(k, v) } })
             f.parentFile?.mkdirs()
             val tmp = java.io.File(f.path + ".tmp"); tmp.writeText(o.toString()); tmp.renameTo(f)
         }
@@ -58,11 +64,17 @@ object AgeRatings {
         val r = rating.trim()
         if (r.isEmpty() || r.uppercase() in UNRATED) return
         load()
-        if (!of(id).isNullOrEmpty()) return
-        known[id] = r to System.currentTimeMillis()
+        if (learned[id] == r) return
+        learned[id] = r
         dirty = true
         save()
     }
+
+    /**
+     * The rating to show: your country's (from TMDB), else the US one (marked "US"), else the one the
+     * title's details carry; null when there's none of these yet.
+     */
+    fun shown(id: String): String? = of(id)?.takeIf { it.isNotEmpty() } ?: learned[id] ?: of(id)
 
     /** Titles in [metas] still to look up. */
     fun missing(metas: List<Meta>): List<Meta> = metas.filter { (it.type == "movie" || it.type == "series") && of(it.id) == null }.distinctBy { it.id }
@@ -95,5 +107,5 @@ object AgeRatings {
     }
 
     /** For the list column: "15", "US PG-13", or blank. */
-    fun label(id: String): String = of(id).orEmpty().take(8)
+    fun label(id: String): String = shown(id).orEmpty().take(8)
 }

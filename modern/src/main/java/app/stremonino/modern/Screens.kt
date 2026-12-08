@@ -136,10 +136,34 @@ fun PinOnTv(tv: Boolean, lead: Dp, content: @Composable () -> Unit) {
 }
 
 /** The poster the remote is on, on Browse (a TV shows its details in [InfoBand]). */
+/**
+ * Age ratings as shown on the title page and Browse: the UK's (your region's) from TMDB, else the US
+ * one, else what the title's details say. [ask] looks one up in the background (with your TMDB key);
+ * [version] goes up when one arrives, so what shows it redraws.
+ */
+object AgeNow {
+    var version by mutableStateOf(0)
+        private set
+    private val asking = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    fun of(id: String, details: String = ""): String = app.stremiolite.AgeRatings.shown(id) ?: details
+    /** Something about ratings changed (a title's details came in): redraw. */
+    fun ping() { version++ }
+
+    fun ask(id: String, type: String) {
+        val key = Shared.text("tmdbKey")
+        if (key.isBlank() || (type != "movie" && type != "series") || app.stremiolite.AgeRatings.of(id) != null || !asking.add(id)) return
+        val region = Shared.text("watchRegion").ifEmpty { "GB" }
+        ModernPlatform.async({ app.stremiolite.AgeRatings.fetch(key, region, type, id); app.stremiolite.AgeRatings.save() }) { asking.remove(id); version++ }
+    }
+}
+
 object BrowseFocus {
     var meta by mutableStateOf<Meta?>(null)
     /** Stories fetched for titles whose row sent none (a show in Continue watching), by id. */
     val stories = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** A show's state (Ended, Returning) from its details, by id, for the band's facts line. */
+    val status = androidx.compose.runtime.mutableStateMapOf<String, String>()
 
     /** Phone: the chip picked above the rows ("" all, "movie" films, "series" shows). */
     var kind by mutableStateOf("")
@@ -169,12 +193,19 @@ private fun InfoBand(marks: Map<String, String>) {
     LaunchedEffect(live?.id) { if (m != null && live != null) kotlinx.coroutines.delay(Motion.REST); m = live }
     var backdrop by remember { mutableStateOf("") }
     // No story from the row (Continue watching's shows): look it up once the remote has rested a moment.
+    // Once the remote has rested a moment: the title's details (the story if the row sent none, a show's
+    // Ended or Returning, the age rating they carry) and the UK age rating from TMDB, as the title page has.
     LaunchedEffect(m?.id) {
         val x = m ?: return@LaunchedEffect
-        if (x.description.isNotEmpty() || BrowseFocus.stories.containsKey(x.id) || !x.id.startsWith("tt")) return@LaunchedEffect
-        kotlinx.coroutines.delay(700)
+        if (!x.id.startsWith("tt")) return@LaunchedEffect
+        kotlinx.coroutines.delay(600)
+        AgeNow.ask(x.id, x.type)
+        if (BrowseFocus.stories.containsKey(x.id) && (x.type != "series" || BrowseFocus.status.containsKey(x.id))) return@LaunchedEffect
         ModernPlatform.async({ HomeModel.addonsNow().let { all -> app.stremiolite.TitleDetails.load(all, HomeModel.metaSource(all, x.type, x.id), x.type, x.id) } }) { r ->
-            BrowseFocus.stories[x.id] = r.getOrNull()?.description.orEmpty()
+            val full = r.getOrNull()
+            BrowseFocus.stories[x.id] = full?.description.orEmpty()
+            if (x.type == "series") BrowseFocus.status[x.id] = full?.statusText.orEmpty()
+            AgeNow.ping()
         }
     }
     LaunchedEffect(m?.id) {
@@ -202,7 +233,8 @@ private fun InfoBand(marks: Map<String, String>) {
             Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The same two lines as the title page: the facts, then the genres (a press of ▶‖ says what it did there for a moment).
-            FactLines(m.type, m.year, m.runtime, m.rating, "", "", m.genres, flash = BrowseFocus.flash)
+            @Suppress("UNUSED_VARIABLE") val ages = AgeNow.version
+            FactLines(m.type, m.year, m.runtime, m.rating, AgeNow.of(m.id), BrowseFocus.status[m.id].orEmpty(), m.genres, flash = BrowseFocus.flash)
             val story = m.description.ifEmpty { BrowseFocus.stories[m.id].orEmpty() }
             if (story.isNotEmpty()) Text(story, fontFamily = Body, fontSize = T.label, lineHeight = 21.sp, color = Ink.text,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)

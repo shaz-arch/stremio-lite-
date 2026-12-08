@@ -545,7 +545,10 @@ private fun Heads(
                     lineHeight = if (tv) 40.sp else 32.sp, color = Ink.text, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
                 // The same two lines as Browse's band: Film or Show, year, runtime, rating, age rating, ended or
                 // returning; then the genres on their own line (never cut off).
-                FactLines(f?.type ?: m.type, f?.year ?: m.year, f?.runtime ?: m.runtime, f?.rating ?: m.rating, f?.certification.orEmpty(),
+                @Suppress("UNUSED_VARIABLE") val ages = AgeNow.version
+                LaunchedEffect(m.id) { AgeNow.ask(m.id.substringBefore(':'), f?.type ?: m.type) }
+                FactLines(f?.type ?: m.type, f?.year ?: m.year, f?.runtime ?: m.runtime, f?.rating ?: m.rating,
+                    AgeNow.of(m.id.substringBefore(':'), f?.certification.orEmpty()),
                     if ((f?.type ?: m.type) == "series") f?.statusText.orEmpty() else "", f?.genres ?: m.genres)
                 // Who made it and who's in it (kept in place while the details load).
                 val people = listOfNotNull(
