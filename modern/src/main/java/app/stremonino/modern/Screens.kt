@@ -201,37 +201,37 @@ private fun InfoBand(marks: Map<String, String>) {
             }
             Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val mark = marks[m.id].orEmpty()
-            val bits = listOfNotNull(
-                m.year.ifEmpty { null }, if (m.type == "movie") "Film" else if (m.type == "series") "Show" else null,
-                m.runtime.ifEmpty { null }?.let { hoursMinutes(it) }, m.rating.ifEmpty { null }?.let { "★ $it" },
-                m.genres.take(3).joinToString(", ").ifEmpty { null },
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Film or Show stands out in amber.
-                val amber = Ink.amber
-                val line = androidx.compose.ui.text.buildAnnotatedString {
-                    bits.forEachIndexed { k, b ->
-                        if (k > 0) append("  ·  ")
-                        if (b == "Film" || b == "Show") withStyle(androidx.compose.ui.text.SpanStyle(color = amber, fontWeight = FontWeight.Bold)) { append(b) } else append(b)
-                    }
-                }
-                Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false))
-            }
-            if (BrowseFocus.flash.isNotEmpty()) Text(BrowseFocus.flash, fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
-            else Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Where it is in your Basket, then the remote's keys (out of the details line, so the genres keep their room).
-                val said = when (val w = Glyphs.word(mark)) { "next" -> "In Next watch"; "checkout" -> "In Checkout"; else -> w.replaceFirstChar { it.uppercase() } }
-                if (mark.isNotEmpty()) Text(said, fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1)
-                HintLine("OK Open  ·  ▶‖ Checkout", Modifier.padding(top = 0.dp))
-            }
+            // The same two lines as the title page: the facts, then the genres (a press of ▶‖ says what it did there for a moment).
+            FactLines(m.type, m.year, m.runtime, m.rating, "", "", m.genres, flash = BrowseFocus.flash)
             val story = m.description.ifEmpty { BrowseFocus.stories[m.id].orEmpty() }
             if (story.isNotEmpty()) Text(story, fontFamily = Body, fontSize = T.label, lineHeight = 21.sp, color = Ink.text,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         }
     }
+}
+
+/**
+ * A title's details in two lines, the same on Browse's band and the title page: Film or Show (amber),
+ * year, runtime, rating, age rating and (a show) ended or returning; then the genres on a line of
+ * their own, so they're never cut off. [flash] takes the genres' place for a moment (what ▶‖ did).
+ */
+@Composable
+fun FactLines(type: String, year: String, runtime: String, rating: String, cert: String, status: String, genres: List<String>, flash: String = "") {
+    val kind = when (type) { "movie" -> "Film"; "series" -> "Show"; else -> "" }
+    val rest = listOf(
+        year, runtime.takeIf { it.isNotBlank() }?.let { hoursMinutes(it) }.orEmpty(),
+        rating.takeIf { it.isNotBlank() }?.let { "★\u00A0$it" }.orEmpty(), cert, status,
+    ).filter { it.isNotBlank() }
+    val amber = Ink.amber
+    Text(androidx.compose.ui.text.buildAnnotatedString {
+        if (kind.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = amber, fontWeight = FontWeight.Bold)) { append(kind) }
+        rest.forEach { r -> if (length > 0) append("\u00A0 ·  "); append(r) }
+        if (length == 0) append(" ")
+    }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (flash.isNotEmpty()) Text(flash, fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
+    else Text(genres.take(4).joinToString(", ").ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim,
+        maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /**

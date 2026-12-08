@@ -543,25 +543,10 @@ private fun Heads(
                 else Badge(if (picked) "PICKED" + (target.video?.let { " · " + WatchState.label(it) } ?: "") else badge(f!!, target))
                 Text(f?.name ?: m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen,
                     lineHeight = if (tv) 40.sp else 32.sp, color = Ink.text, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
-                val facts = listOf(
-                    f?.year ?: m.year,
-                    (f?.runtime ?: m.runtime).takeIf { it.isNotBlank() }?.let { hoursMinutes(it) }.orEmpty(),
-                    (f?.genres ?: m.genres).take(if (tv) 3 else 2).joinToString(", "),
-                ).filter { it.isNotBlank() }.joinToString("\u00A0 ·  ")
-                Text(facts.ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // Always its own line: Film or Show (in amber), the rating, the age rating, and for a show whether it's ended or returning.
-                val kind = when ((f?.type ?: m.type)) { "movie" -> "Film"; "series" -> "Show"; else -> "" }
-                val rated = listOf(
-                    (f?.rating ?: m.rating).takeIf { it.isNotBlank() }?.let { "★\u00A0$it" }.orEmpty(),
-                    f?.certification.orEmpty(),
-                    if ((f?.type ?: m.type) == "series") f?.statusText.orEmpty() else "",
-                ).filter { it.isNotBlank() }
-                val amber = Ink.amber
-                Text(androidx.compose.ui.text.buildAnnotatedString {
-                    if (kind.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = amber, fontWeight = FontWeight.Bold)) { append(kind) }
-                    rated.forEach { r -> if (length > 0) append("\u00A0 ·  "); append(r) }
-                    if (length == 0) append(" ")
-                }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The same two lines as Browse's band: Film or Show, year, runtime, rating, age rating, ended or
+                // returning; then the genres on their own line (never cut off).
+                FactLines(f?.type ?: m.type, f?.year ?: m.year, f?.runtime ?: m.runtime, f?.rating ?: m.rating, f?.certification.orEmpty(),
+                    if ((f?.type ?: m.type) == "series") f?.statusText.orEmpty() else "", f?.genres ?: m.genres)
                 // Who made it and who's in it (kept in place while the details load).
                 val people = listOfNotNull(
                     f?.director?.take(2)?.takeIf { it.isNotEmpty() }?.let { "Dir. " + it.joinToString(", ") },
