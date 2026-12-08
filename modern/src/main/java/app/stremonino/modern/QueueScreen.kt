@@ -362,16 +362,16 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     companion object {
         /** What an empty folder says: how titles get into it. */
         fun emptyNote(f: WFolder) = when (f) {
-            PINNED -> "Nothing pinned: pin a title from any folder to keep it at the top."
-            CONTINUE -> "Nothing part-watched. Titles you stop part-way come here."
-            NEXT -> "Nothing to play next. Titles ready to play now come here from Checkout."
-            READY -> "Nothing ready. Titles move here once a good stream is found."
-            WAITING -> "Nothing waiting. Titles out without a good stream yet wait here."
-            CHECKOUT -> "Your basket is empty: add titles from their page."
-            ALL -> "Nothing on its way yet: add titles to the basket from their page."
-            CALENDAR -> "Nothing coming up: follow shows to see their new episodes here."
+            PINNED -> "Nothing pinned."
+            CONTINUE -> "Nothing part-watched."
+            NEXT -> "Nothing to play next."
+            READY -> "Nothing ready."
+            WAITING -> "Nothing waiting."
+            CHECKOUT -> "Checkout is empty."
+            ALL -> "Nothing on its way yet."
+            CALENDAR -> "Nothing coming up."
             WATCHED -> "Nothing watched yet."
-            FAVOURITES -> "No favourites yet: tap the heart on a title's page."
+            FAVOURITES -> "No favourites yet."
             SHARED -> "No shared lists yet."
             ALERTS -> "Nothing new."
         }
@@ -1398,7 +1398,7 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
             when {
                 folder != null -> FolderList(folder, all[folder].orEmpty(), marks, tv, 32.dp, onOpen, spot = rows)
                 listId != null -> MyListScreen(listId, tv, 32.dp, onOpen, spot = rows)
-                else -> Box(Modifier.padding(32.dp)) { Notice("A shared list opens on its own page: press OK on it.") }
+                else -> Box(Modifier.padding(32.dp)) { Notice("Opens on its own page.") }
             }
         }
     }

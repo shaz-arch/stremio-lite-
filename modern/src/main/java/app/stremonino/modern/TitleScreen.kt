@@ -1456,7 +1456,7 @@ private fun DetailsSection(f: Full, item: LibraryItems.Info?, tv: Boolean, openT
         Section("Where to watch (${WhereToWatch.regionName(region)})")
         val w = where
         when {
-            tmdb.isBlank() -> Text("Add a TMDB key to see this (You › App › Your keys).", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+            tmdb.isBlank() -> Text("Add a TMDB key to see this (You › Checks › Other keys).", fontFamily = Body, fontSize = T.label, color = Ink.dim)
             w == null -> Text(whereNote, fontFamily = Body, fontSize = T.label, color = Ink.dim)
             else -> {
                 w.released.forEach { (k, v) -> InfoLine(k, v) }

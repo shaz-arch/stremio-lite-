@@ -162,7 +162,7 @@ object Kids {
             r.onSuccess { key ->
                 ModernPlatform.async({ runCatching { Stremio.logout(key) } }) {}
                 save(KidsLock.NONE)
-                done("Kids lock cleared. Set a new PIN in You › Profiles.")
+                done("Kids lock cleared.")
             }.onFailure { done("Couldn't sign in: " + (if (it is Stremio.ApiError) it.message else Http.describe(it))) }
         }
     }
@@ -296,10 +296,10 @@ fun KidsScreen(p: KidsPage, tv: Boolean) {
                 }
                 Button("Hide Search in locked profiles: " + if (s.hideExtras) "on" else "off", Modifier.fillMaxWidth()) { edit(s.withHide(!s.hideExtras)) }
                 Button("Age limit: " + KidsLock.ageLabel(s.maxAge), Modifier.fillMaxWidth()) {
-                    if (Shared.text("tmdbKey").isBlank()) Playback.note("The age limit needs a TMDB key (You › Your keys) for the ratings")
+                    if (Shared.text("tmdbKey").isBlank()) Playback.note("The age limit needs a TMDB key (You › Checks › Other keys) for the ratings")
                     else edit(s.withAge(KidsLock.AGES[(KidsLock.AGES.indexOf(s.maxAge).coerceAtLeast(0) + 1) % KidsLock.AGES.size]))
                 }
-                if (Shared.text("tmdbKey").isBlank()) line("The age limit needs a TMDB key (You › Your keys) to know each title's rating.")()
+                if (Shared.text("tmdbKey").isBlank()) line("The age limit needs a TMDB key (You › Checks › Other keys) to know each title's rating.")()
                 Button("Bedtime: " + KidsTime.bedtimeLabel(s), Modifier.fillMaxWidth()) { edit(s.withBedtime(KidsTime.next(KidsTime.BEDTIMES, s.bedtime))) }
                 if (s.bedtime >= 0) Button("Allowed again from " + KidsTime.clock(s.wake), Modifier.fillMaxWidth()) { edit(s.withWake(KidsTime.next(KidsTime.WAKES, s.wake))) }
                 Button("Daily watch limit: " + KidsTime.dailyLabel(s.dailyMins), Modifier.fillMaxWidth()) { edit(s.withDaily(KidsTime.next(KidsTime.DAILY, s.dailyMins))) }

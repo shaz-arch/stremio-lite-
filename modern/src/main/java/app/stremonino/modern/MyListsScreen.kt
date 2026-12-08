@@ -294,7 +294,7 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
                     fontFamily = Mono, fontSize = T.meta, color = if (l.on(MyListsModel.hour)) Ink.amber else Ink.dim)
                 if (editing) ListSettings(l, name, { name = it }, confirmDelete, { confirmDelete = it })
                 if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = T.small, color = Ink.amber)
-                if (items.isEmpty()) Notice("Empty. Add titles from their page: My lists › ${l.name}.")
+                if (items.isEmpty()) Notice("Empty.")
             }
         }
         groups.forEach { (heading, list) ->
@@ -368,7 +368,7 @@ private fun ListSettings(l: MyLists.UserList, name: String, setName: (String) ->
             }
             Button("No hours") { MyListsModel.change(MyLists.UserList(l.id, l.name)) }
         }
-        Text("Its place in the Basket, and hiding it: You › Arrange your rows › Basket lists.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
+        Text("Its place in the Basket, and hiding it: You › Catalogue › Basket lists.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
         Button(if (confirmDelete) "Yes, delete ${l.name}" else "Delete this list", primary = confirmDelete) {
             if (!confirmDelete) { setConfirm(true); return@Button }
             MyListsModel.delete(l); MyListsModel.open = null; QueueNav.note = ""

@@ -165,7 +165,7 @@ fun IndexScreen(tv: Boolean) {
                 Notice(HomeModel.status.ifEmpty { "Loading your folders…" }, if (failed) Mood.Problem else Mood.Loading,
                     if (failed) "Try again" else null) { HomeModel.reload() }
             }
-            tree.folders.isEmpty() -> Notice("No folders: every row is on Browse. Add folders in You › Rows › Arrange your rows.")
+            tree.folders.isEmpty() -> Notice("No folders: every row is on Browse.")
         }
     }
     val born = remember { android.os.SystemClock.uptimeMillis() }

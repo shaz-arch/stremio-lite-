@@ -301,7 +301,7 @@ private fun DownloadsList(tv: Boolean) {
     Ticking()
     val list = Offline.all().sortedByDescending { it.added }
     DlColumn(tv, "Downloads", "Saved on this phone, for watching without internet.") {
-        if (list.isEmpty()) item { Notice("Nothing downloaded yet: open a film or episode and choose Download.") }
+        if (list.isEmpty()) item { Notice("Nothing downloaded yet.") }
         val busy = list.filter { !it.done && it.status != Downloads.FAILED }
         val failed = list.filter { it.status == Downloads.FAILED }
         val done = list.filter { it.done }

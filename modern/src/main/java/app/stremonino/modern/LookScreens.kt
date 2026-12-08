@@ -154,7 +154,7 @@ fun RatingsScreen(tv: Boolean) {
             part("Not shown")
             hidden.forEach { k -> item(key = "h:$k") { ListLine(name(k), "add", tv) { setOrder(order + k) } } }
         }
-        say("The same scores and order show in Classic. Some need an MDBList key (You › Your keys).")
+        say("The same scores and order show in Classic. Some need an MDBList key (You › Checks › Other keys).")
     }
 }
 

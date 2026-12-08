@@ -311,7 +311,7 @@ private fun Tailor(tv: Boolean) {
     Form(tv, "Tailor your rows", "Your starter rows cover most of it. For anything more, AIOMetadata's own site has every option.") {
         section("How Stremonino files a row")
         note("A name like \"Horror > Movies: Slashers\" goes into the Index, in a folder called Horror. A name with no \">\" goes on Browse.")
-        note("Or don't worry about names: add the row on the site, then move it with Arrange your rows, to Browse or any Index folder.")
+        note("Or don't worry about names: add the row on the site, then move it with Arrange, to Browse or any Index folder.")
         section("On the site")
         note("Sign in with your AIOMetadata ID" + (id?.let { " ($it)" } ?: "") + " and the password you chose. Save there, then reload your rows here.")
         if (tv) { item(key = "qr") { LinkQr(page) }; note(page) }

@@ -221,9 +221,9 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
                 SearchModel.ai && SearchModel.aiError != null -> Notice("Couldn't ask: ${SearchModel.aiError}", Mood.Problem, "Try again") { SearchModel.askAi(q) }
                 SearchModel.ai && !SearchModel.done -> Notice("Asking AI about \"$q\"… (a few seconds)", Mood.Loading)
                 SearchModel.ai -> Text("AI's picks for \"$q\"", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
-                SearchModel.sources.isEmpty() -> Notice("None of your add-ons supports search. Add one in You › Add-ons.")
+                SearchModel.sources.isEmpty() -> Notice("None of your add-ons supports search.")
                 !SearchModel.done -> Notice("Searching ${SearchModel.sources.size} catalogues… ${SearchModel.answered} done", Mood.Loading)
-                SearchModel.found.isEmpty() -> Notice("Nothing found for \"$q\". Try fewer words, or the original title.")
+                SearchModel.found.isEmpty() -> Notice("Nothing found for \"$q\".")
                 else -> Text("Results for \"$q\"", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
             }
         }

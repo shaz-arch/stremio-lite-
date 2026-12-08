@@ -364,7 +364,7 @@ private fun RowOptions(p: ArrangePage.RowOptions, tv: Boolean) {
             }
             item {
                 ListLine("Hide it everywhere", "Browse and the Index", tv) {
-                    ArrangeModel.change("Hidden everywhere. Arrange your rows › Hide Browse rows or Hide Index rows brings it back.") { Shared.setHidden(p.key, true) }
+                    ArrangeModel.change("Hidden everywhere.") { Shared.setHidden(p.key, true) }
                     Pages.back()
                 }
             }
@@ -463,8 +463,7 @@ private fun showIn(key: String, browse: Boolean) {
 }
 
 private fun hideIn(key: String, browse: Boolean) {
-    ArrangeModel.change("Hidden " + (if (browse) "from Browse (still in the Index)" else "from the Index") + ". You › Arrange your rows › " +
-        (if (browse) "Hide Browse rows" else "Hide Index rows") + " brings it back.") {
+    ArrangeModel.change("Hidden " + (if (browse) "from Browse (still in the Index)." else "from the Index.")) {
         val d = Shared.layout(); Layout.hideIn(d, key, browse, true); Shared.putLayout(d)
     }
 }
@@ -503,7 +502,7 @@ private fun HideIn(browse: Boolean, tv: Boolean) {
                     if (hidden) showIn(ArrangeModel.keyOf(e), true) else hideIn(ArrangeModel.keyOf(e), true)
                 }
             }
-            if (rows.isEmpty()) item { Notice("No rows on Browse: tick one below to add it.") }
+            if (rows.isEmpty()) item { Notice("No rows on Browse yet.") }
         } else {
             fun walk(n: Layout.Node, out: MutableList<Pair<String, List<Folders.Entry>>>) {
                 n.folders.forEach { f -> if (f.rows.isNotEmpty()) out += f.path to f.rows; walk(f, out) }
@@ -671,7 +670,7 @@ private fun ListsArrange(tv: Boolean) {
                 down = { MyListsModel.shift(e.key, 1); ArrangeModel.note = "Moved down" },
                 open = { Pages.open(ArrangePage.ListOptions(e.key)) })
         }
-        if (all.isEmpty()) item { Notice("No lists yet: make one from Basket › New list.") }
+        if (all.isEmpty()) item { Notice("No lists yet.") }
     }
 }
 
