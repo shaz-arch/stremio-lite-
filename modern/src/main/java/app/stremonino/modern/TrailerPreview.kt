@@ -34,6 +34,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.stremiolite.TitleDetails
 import app.stremiolite.Trailer
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 
 /**
  * Trailer previews: rest on a poster on Browse and, after a few seconds, its trailer plays, fading in
