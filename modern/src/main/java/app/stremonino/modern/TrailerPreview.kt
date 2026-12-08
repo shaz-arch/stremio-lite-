@@ -75,23 +75,21 @@ object TrailerPreviews {
 /** What's open over Browse: a title page stops a trailer playing beneath it. */
 object TitleOpen { var id by mutableStateOf<String?>(null) }
 
-/** The page YouTube's embedded player runs in: muted, no controls; it tells the app when it plays. */
-private const val PLAYER_PAGE = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style></head>
-<body><div id="p"></div><script src="https://www.youtube.com/iframe_api"></script><script>
-var player=null,ready=false,pending=null;
-function onYouTubeIframeAPIReady(){ready=true;if(pending){var p=pending;pending=null;load(p);}}
-function load(id){
- if(!ready){pending=id;return;}
- if(player&&player.loadVideoById){player.mute();player.loadVideoById({videoId:id,startSeconds:0});return;}
- player=new YT.Player('p',{width:'100%',height:'100%',videoId:id,host:'https://www.youtube-nocookie.com',
+/**
+ * The page YouTube's embedded player runs in, for one trailer: muted, no controls; it tells the app
+ * when it plays, ends or can't. A new page for each trailer, so nothing waits on a page still loading.
+ */
+private fun playerPage(id: String) = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0}</style></head>
+<body><div id="p"></div><script>
+function onYouTubeIframeAPIReady(){
+ new YT.Player('p',{width:'100%',height:'100%',videoId:'ID',
   playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,modestbranding:1,playsinline:1,rel:0,cc_load_policy:0,origin:'https://stremonino.app'},
   events:{onReady:function(e){e.target.mute();e.target.playVideo();},
    onStateChange:function(e){Bridge.state(e.data);},
    onError:function(e){Bridge.error(e.data);Bridge.state(-2);}}});
 }
-function stop(){pending=null;if(player&&player.stopVideo){player.stopVideo();}}
-</script></body></html>"""
+</script><script src="https://www.youtube.com/iframe_api"></script></body></html>""".replace("'ID'", "'" + id.filter { it.isLetterOrDigit() || it == '_' || it == '-' } + "'")
 
 /**
  * The trailer window: [youtubeId] plays (muted) once it's set, and stops when it's null. Shown only
@@ -123,15 +121,14 @@ fun TrailerWindow(youtubeId: String?, height: Dp, playing: (Boolean) -> Unit) {
                         101, 150 -> " (the owner doesn't allow it in apps)"; 152, 153 -> " (YouTube refused the player)"; 100 -> " (video gone)"; else -> "" })
                 }
             }, "Bridge")
-            loadDataWithBaseURL("https://stremonino.app/", PLAYER_PAGE, "text/html", "utf-8", null)
         }
     }
-    DisposableEffect(web) { onDispose { runCatching { web.evaluateJavascript("stop()", null); web.destroy() } } }
+    DisposableEffect(web) { onDispose { runCatching { web.loadUrl("about:blank"); web.destroy() } } }
     LaunchedEffect(state) { if (youtubeId != null && state >= 0) app.stremiolite.DebugLog.add("Trailer player: state $state" + if (state == 1) " (playing)" else "") }
     LaunchedEffect(youtubeId) {
         state = -1
-        if (youtubeId == null) web.evaluateJavascript("stop()", null)
-        else web.evaluateJavascript("load('" + youtubeId.filter { it.isLetterOrDigit() || it == '_' || it == '-' } + "')", null)
+        if (youtubeId == null) web.loadUrl("about:blank")
+        else web.loadDataWithBaseURL("https://stremonino.app/", playerPage(youtubeId), "text/html", "utf-8", null)
     }
     // 1 = playing (YouTube's own numbers); ended (0) or an error (-2: embedding not allowed) hides it.
     val shown = youtubeId != null && state == 1
