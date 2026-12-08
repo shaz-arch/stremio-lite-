@@ -1534,9 +1534,6 @@ internal fun BasketHome(
 
         // The rest, as icons: All, Watched, Favourites, Downloads.
         item(key = "icons") { BasketIcons(all, pad) }
-        if (later.isEmpty() && upNext.isEmpty() && pick == null) item(key = "start") {
-            Box(Modifier.padding(horizontal = pad)) { Notice("Line up your watching: Checkout on a title's page, or ▶‖ on a poster on the stick.") }
-        }
     }
     acting?.let { (f, i) -> ActionPanel(i.name, i.line, rowActions(f, i, onOpen)) { acting = null } }
     choosing?.let { i ->

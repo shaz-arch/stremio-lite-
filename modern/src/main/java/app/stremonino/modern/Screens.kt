@@ -256,11 +256,14 @@ fun FactLines(type: String, year: String, runtime: String, rating: String, cert:
         rating.takeIf { it.isNotBlank() }?.let { "★\u00A0$it" }.orEmpty(), cert, status,
     ).filter { it.isNotBlank() }
     val amber = Ink.amber
+    val tv = LocalTv.current
+    // A phone's column is narrow: tighter dots, and the facts may run onto a second line (breaking
+    // only between them, never inside one) rather than being cut off.
     Text(androidx.compose.ui.text.buildAnnotatedString {
         if (kind.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = amber, fontWeight = FontWeight.Bold)) { append(kind) }
-        rest.forEach { r -> if (length > 0) append("\u00A0 ·  "); append(r) }
+        rest.forEach { r -> if (length > 0) append(if (tv) "\u00A0 ·  " else "\u00A0· "); append(r.replace(' ', '\u00A0')) }
         if (length == 0) append(" ")
-    }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
     if (flash.isNotEmpty()) Text(flash, fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
     else Text(genres.take(4).joinToString(", ").ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim,
         maxLines = 1, overflow = TextOverflow.Ellipsis)
