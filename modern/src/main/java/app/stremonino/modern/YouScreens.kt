@@ -168,6 +168,16 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
     var confirmOut by remember { mutableStateOf(false) }
     var reloadNote by remember { mutableStateOf("") }
     var showMore by remember { mutableStateOf(false) }
+    // Subtitles: the languages as a list to pick from (OK used to step through them one by one).
+    var pickLang by remember { mutableStateOf(false) }
+    if (pickLang) {
+        val langs = Languages.all
+        val li = Shared.int("subLang", 1).coerceIn(0, langs.size - 1)
+        ActionPanel("Subtitles", line = "The language Stremonino looks for first: a subtitle file in it when your add-ons have one, otherwise the video's own.",
+            actions = langs.mapIndexed { i, l ->
+                Action((if (i == li) "✓  " else "") + l.name, main = i == li) { Shared.putInt("subLang", i); Shared.send(); ver++ }
+            }) { pickLang = false }
+    }
     val c = LocalContext.current
     var bg by remember { mutableStateOf("") }
     // Read here, so each line redraws when its value changes.
@@ -229,7 +239,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             line("Player", Playback.playerName() + " ›", tv) { Pages.open(PlayerPage) }
             val langs = Languages.all
             val li = Shared.int("subLang", 1).coerceIn(0, langs.size - 1)
-            choice("Subtitles", langs[li].name, tv) { Shared.putInt("subLang", (li + 1) % langs.size); Shared.send(); ver++ }
+            line("Subtitles", langs[li].name + " ›", tv) { pickLang = true }
             toggle("Autoplay next episode", PlaySettings.autoplay, tv) { PlaySettings.toggleAutoplay() }
             toggle("Skip intros and recaps", PlaySettings.skipIntros, tv) { PlaySettings.toggleSkipIntros() }
             toggle("Follow shows I start", Shared.flag("autoFollow"), tv) { Shared.putFlag("autoFollow", !Shared.flag("autoFollow")); Shared.send(); ver++ }
@@ -268,19 +278,27 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             }
         },
     ) + (if (tv) listOf(sec("More", more)) else emptyList())
+    // Each section's lines are built from settings kept outside Compose (Shared): reading [ver] as they're
+    // built is what redraws them when one changes (without it a press seemed to do nothing, and the
+    // next press undid it). Wrapped once here for every section.
+    val live = sections.map { (n, body) ->
+        val w: LazyListScope.() -> Unit = { @Suppress("UNUSED_VARIABLE") val seen = ver; body() }
+        n to w
+    }
+    val moreLive: LazyListScope.() -> Unit = { @Suppress("UNUSED_VARIABLE") val seen = ver; more() }
     // A TV: the sections down the left, the lit one on the right (as the Basket). A phone: one list.
-    if (tv) TvPanes("you", "You", who, sections)
+    if (tv) TvPanes("you", "You", who, live)
     else YouList(tv, youScroll) {
         item(key = "head") { ScreenTop("You", tv) }
         item(key = "card") { ProfileCard(tv) }
-        sections.forEach { (name, lines) -> head(name); lines() }
+        live.forEach { (name, lines) -> head(name); lines() }
         head("More")
         item(key = "more") {
             SettingLine(if (showMore) "Less" else "Keys, add-ons, checks and more", tv, { showMore = !showMore }) {
                 Glyph(if (showMore) androidx.compose.material.icons.Icons.Outlined.KeyboardArrowUp else androidx.compose.material.icons.Icons.Outlined.KeyboardArrowDown, Ink.dim, IconSize.inline)
             }
         }
-        if (showMore) more()
+        if (showMore) moreLive()
         item(key = "foot") {
             Text("Stremonino Modern · build ${BuildConfig.VERSION_NAME}", fontFamily = Mono, fontSize = T.small, color = Ink.dim,
                 modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)

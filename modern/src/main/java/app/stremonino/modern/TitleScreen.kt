@@ -406,8 +406,9 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                     androidx.compose.animation.AnimatedContent(nav.at == Zone.LIKES, label = "shelf",
                         transitionSpec = {
                             val down = targetState
-                            (androidx.compose.animation.slideInVertically(Motion.glide(360)) { if (down) it / 3 else -it / 3 } + androidx.compose.animation.fadeIn(Motion.fade(240))) togetherWith
-                                (androidx.compose.animation.slideOutVertically(Motion.glide(300)) { if (down) -it / 3 else it / 3 } + androidx.compose.animation.fadeOut(Motion.fade(160)))
+                            ((androidx.compose.animation.slideInVertically(Motion.glide(360)) { if (down) it / 3 else -it / 3 } + androidx.compose.animation.fadeIn(Motion.fade(240))) togetherWith
+                                (androidx.compose.animation.slideOutVertically(Motion.glide(300)) { if (down) -it / 3 else it / 3 } + androidx.compose.animation.fadeOut(Motion.fade(160))))
+                                .using(androidx.compose.animation.SizeTransform(clip = false))
                         },
                     ) { onLikes ->
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

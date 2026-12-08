@@ -301,6 +301,11 @@ object FocusSpots {
     var lands by androidx.compose.runtime.mutableIntStateOf(0)
     fun landNew() { mark = count; lands++ }
 
+    /** The first thing (top, then left) inside [r], of what appeared since [since]. */
+    fun firstIn(r: androidx.compose.ui.geometry.Rect, rowPx: Float, since: Long = 0L): androidx.compose.ui.focus.FocusRequester? =
+        live.entries.filter { r.contains(it.value) && (born[it.key] ?: 0L) > since }
+            .minWithOrNull(compareBy({ (it.value.y / rowPx).toInt() }, { it.value.x }))?.key
+
     /** The first thing (top, then left) that appeared since [since], off the menu. */
     fun firstNew(since: Long, leftEdge: Float, rowPx: Float): androidx.compose.ui.focus.FocusRequester? =
         live.entries.filter { (born[it.key] ?: 0L) > since && it.value.x > leftEdge }
@@ -655,12 +660,26 @@ fun TvPanes(key: String, title: String, line: String, sections: List<Pair<String
     val tabs = remember { HashMap<String, androidx.compose.ui.focus.FocusRequester>() }
     var inPanel by remember { mutableStateOf(false) }
     val moves = androidx.compose.ui.platform.LocalFocusManager.current
+    var paneRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 22.dp.toPx() }
+    // What's in the panel since it last changed section (the old section's lines may still be fading out).
+    val paneMark = remember(lit) { FocusSpots.count }
+    fun intoPane(): Boolean {
+        val r = FocusSpots.firstIn(paneRect, rowPx, since = paneMark) ?: FocusSpots.firstIn(paneRect, rowPx) ?: return false
+        return runCatching { r.requestFocus() }.isSuccess
+    }
     BackHandler(enabled = inPanel) { runCatching { tabs[lit]?.requestFocus() } }
     Row(
         Modifier.fillMaxSize().padding(start = Space.side(true), end = Space.side(true), top = Space.top(true), bottom = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp),
     ) {
-        Column(Modifier.width(290.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            Modifier.width(290.dp).fillMaxHeight().onPreviewKeyEvent { e ->
+                // Right from a section: the top of its panel (not whatever line happens to be level with it).
+                if (e.key == androidx.compose.ui.input.key.Key.DirectionRight && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) intoPane() else false
+            },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             ScreenTop(title, true, line = line)
             Spacer(Modifier.height(8.dp))
             GlideHost(Modifier.weight(1f)) {
@@ -669,7 +688,7 @@ fun TvPanes(key: String, title: String, line: String, sections: List<Pair<String
                     PaneTab(name, on = name == lit, Modifier.focusRequester(tabs.getOrPut(name) { androidx.compose.ui.focus.FocusRequester() }),
                         onLit = { lit = name; PanesMemory.lit[key] = name }) {
                         lit = name; PanesMemory.lit[key] = name
-                        moves.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
+                        if (!intoPane()) moves.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
                     }
                 }
             }
@@ -677,7 +696,18 @@ fun TvPanes(key: String, title: String, line: String, sections: List<Pair<String
             HintLine(if (inPanel) "OK Choose  ·  Back Sections" else "OK Open  ·  Back Leave")
         }
         val shape = RoundedCornerShape(16.dp)
-        Box(Modifier.weight(1f).fillMaxHeight().clip(shape).background(Ink.raised).onFocusChanged { inPanel = it.hasFocus }) {
+        Box(
+            Modifier.weight(1f).fillMaxHeight().clip(shape).background(Ink.raised).onFocusChanged { inPanel = it.hasFocus }
+                .onGloballyPositioned { paneRect = it.boundsInWindow() }
+                .onPreviewKeyEvent { e ->
+                    // Left: along a row of buttons it moves to the one on the left; otherwise back to the
+                    // section that's lit (not whichever section is nearest).
+                    if (e.key != androidx.compose.ui.input.key.Key.DirectionLeft || e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val p = FocusSpots.last
+                    val leftOnRow = p != null && FocusSpots.live.values.any { o -> o.x < p.x - 4f && kotlin.math.abs(o.y - p.y) < rowPx && paneRect.contains(o) }
+                    if (leftOnRow) false else { runCatching { tabs[lit]?.requestFocus() }; true }
+                },
+        ) {
             val body = sections.firstOrNull { it.first == lit }?.second
             // The section's contents fade across as the remote moves down the list.
             if (body != null) androidx.compose.animation.AnimatedContent(lit, label = "pane",
