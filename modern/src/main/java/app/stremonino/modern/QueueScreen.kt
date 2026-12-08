@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -353,8 +354,8 @@ enum class WFolder(val title: String, val icon: ImageVector, val queue: Queue.Fo
     /** Lists shared with friends or your partner (opens its own page). */
     SHARED("Shared lists", Icons.Outlined.Groups),
     /**
-     * The shared feed of what changed (moves, checks, dates). Not shown in Modern's Basket any more;
-     * Modern still records it (in the background) for Classic's Log.
+     * The shared feed of what changed (new episodes, streams turning up, checks, dates). Not a folder
+     * of its own: an icon at the foot of the Basket (a phone) or a line under "Also yours" (a TV).
      */
     ALERTS("Alerts", Icons.Outlined.NotificationsActive);
 
@@ -474,7 +475,7 @@ private fun contents(q: Queue.Lists): Map<WFolder, List<Queue.Item>> {
     // The Calendar's titles (one poster each) for its drawer.
     val cal = CalendarModel.groups().flatMap { it.second }.distinctBy { it.titleId }
     return m + (WFolder.ALL to ALL_PARTS.flatMap { m[it].orEmpty() }.distinctBy { it.titleId.ifEmpty { it.id } }) +
-        (WFolder.PINNED to pinned) + (WFolder.CALENDAR to cal) +
+        (WFolder.PINNED to pinned) + (WFolder.CALENDAR to cal) + (WFolder.ALERTS to AlertsModel.items()) +
         (WFolder.SHARED to SharedModel.toWatch().map { Queue.Item(it.title, it.type, it.name, it.year, "", it.title) })
 }
 
@@ -1382,6 +1383,12 @@ private fun BasketPanes(all: Map<WFolder, List<Queue.Item>>, marks: Map<String, 
             }
             item(key = "newlist") { NewListLine(tv) }
             block("Also yours", listOf(WFolder.ALL, WFolder.WATCHED, WFolder.FAVOURITES))
+            // Alerts: what changed (new episodes, streams turning up), lit while some are new to act on.
+            item(key = "f:ALERTS") {
+                val n = AlertsModel.newCount()
+                PaneLine(WFolder.ALERTS.icon, "Alerts", if (n > 0) "$n new" else "", emptyList(), n > 0, folder == WFolder.ALERTS,
+                    line("f:ALERTS"), onSelect = { show(WFolder.ALERTS, null, null) }) { show(WFolder.ALERTS, null, null); into("basket:rows:ALERTS") }
+            }
         }
         }
         }
@@ -1655,27 +1662,37 @@ private fun CalendarWidget(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
     }
 }
 
-/** All, Watched, Favourites and Downloads, as round icons with their word (and count). */
+/** All, Watched, Favourites, Downloads and Alerts, as round icons with their word (their count on the circle; Alerts' new ones in amber). */
 @Composable
 private fun BasketIcons(all: Map<WFolder, List<Queue.Item>>, pad: androidx.compose.ui.unit.Dp) {
     @Suppress("UNUSED_VARIABLE") val ov = Offline.version
     val downloads = Offline.all().size
+    @Suppress("UNUSED_VARIABLE") val av = AlertsModel.seenAt
     Row(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
         IconTile(WFolder.ALL.icon, "All", all[WFolder.ALL].orEmpty().size) { QueueNav.folder = WFolder.ALL }
         IconTile(WFolder.WATCHED.icon, "Watched", all[WFolder.WATCHED].orEmpty().size) { QueueNav.folder = WFolder.WATCHED }
         IconTile(WFolder.FAVOURITES.icon, "Favourites", all[WFolder.FAVOURITES].orEmpty().size) { QueueNav.folder = WFolder.FAVOURITES }
         IconTile(Icons.Outlined.Download, "Downloads", downloads) { Pages.open(DownloadPage.List) }
+        IconTile(WFolder.ALERTS.icon, "Alerts", AlertsModel.newCount(), lit = true) { QueueNav.folder = WFolder.ALERTS }
     }
 }
 
 @Composable
-private fun IconTile(icon: ImageVector, label: String, count: Int, click: () -> Unit) {
+private fun RowScope.IconTile(icon: ImageVector, label: String, count: Int, lit: Boolean = false, click: () -> Unit) {
     val shape = RoundedCornerShape(50)
     val ring = rememberFocus()
-    Column(Modifier.width(76.dp).focusLook(ring, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).clickable(onClick = click).padding(vertical = 4.dp),
+    Column(Modifier.weight(1f).focusLook(ring, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).clickable(onClick = click).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(52.dp).clip(shape).border(1.dp, Ink.line, shape), contentAlignment = Alignment.Center) { Glyph(icon, Ink.text, IconSize.big) }
-        Text(label + if (count > 0) " · $count" else "", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.small, color = Ink.text, maxLines = 1)
+        Box(Modifier.size(56.dp)) {
+            Box(Modifier.align(Alignment.Center).size(52.dp).clip(shape).border(1.dp, if (lit && count > 0) Ink.amber else Ink.line, shape), contentAlignment = Alignment.Center) {
+                Glyph(icon, if (lit && count > 0) Ink.amber else Ink.text, IconSize.big)
+            }
+            if (count > 0) Text(if (count > 99) "99+" else "$count", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small,
+                color = if (lit) Ink.onAmber else Ink.text, maxLines = 1,
+                modifier = Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(if (lit) Ink.amber else Ink.raised)
+                    .border(1.dp, if (lit) Ink.amber else Ink.line, RoundedCornerShape(50)).padding(horizontal = 5.dp))
+        }
+        Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.small, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

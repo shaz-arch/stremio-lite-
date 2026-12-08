@@ -86,7 +86,10 @@ object AlertsModel {
         val head = if (top.isEmpty()) emptyList() else listOf("To act on" to top.map { a ->
             Queue.Item(a.key, a.type, a.name, "", (if (a.at > s) "● " else "") + a.text + " · " + Alerts.dayName(a.at).lowercase(), a.id.substringBefore(':'))
         })
-        return head + alerts().filter { it.key !in keys }.groupBy { Alerts.dayName(it.at) }.map { (day, l) ->
+        // Below them, the week's news (older info is left out: it was turning into a log).
+        val week = System.currentTimeMillis() - 7 * 86_400_000L
+        val pins = pins()
+        return head + alerts().filter { it.key !in keys && (it.at > week || act(it, pins)) }.groupBy { Alerts.dayName(it.at) }.map { (day, l) ->
             day to l.map { a -> Queue.Item(a.key, a.type, a.name, "", (if (a.at > s) "● " else "") + a.text, a.id.substringBefore(':')) }
         }
     }
