@@ -510,7 +510,7 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
                 items(metas, key = { it.id }) { m ->
                     // No names under the posters (Stremio's): the TV's band says it, and posters carry their own titles.
                     Poster(m, tv, mark = marks[m.id] ?: "", showName = false,
-                        modifier = if (tv) Modifier.onPlayKey { BrowseFocus.checkout(m) }
+                        modifier = if (tv) Modifier
                             .spotItem(spot, m.id, first = m.id == first, screen = "browse", key = "browse:" + row.key) else Modifier,
                         onFocus = if (tv) ({ BrowseFocus.meta = m }) else null, trailer = tv) { onOpen(m) }
                 }
@@ -565,7 +565,8 @@ fun Poster(
     Column(Modifier.width(tw), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             modifier.size(tw, w * 1.5f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised)
-                .then(if (tv) Modifier.onMenuKey({ menu = true }, click) else Modifier)
+                // ▶‖ on any poster (Browse, the Index's lists, Search, More like this): into Checkout, or out again.
+                .then(if (tv) Modifier.onMenuKey({ menu = true }, click).onPlayKey { BrowseFocus.checkout(m) } else Modifier)
                 .combinedClickable(onClick = click, onLongClick = { menu = true }),
             contentAlignment = Alignment.BottomStart,
         ) {
