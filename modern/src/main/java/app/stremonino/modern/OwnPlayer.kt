@@ -699,9 +699,10 @@ class PlayerActivity : ComponentActivity() {
                     val us = at * stripStep * 1000
                     // Some files' pictures come back black from the quick, scaled way: then the full
                     // picture, shrunk here; and if those are black too, no previews for this file.
+                    val r = m ?: break
                     val bmp = runCatching {
-                        if (!fullWay && android.os.Build.VERSION.SDK_INT >= 27) m.getScaledFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 144)
-                        else m.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { b ->
+                        if (!fullWay && android.os.Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 144)
+                        else r.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { b ->
                             if (b.width <= 320) b else android.graphics.Bitmap.createScaledBitmap(b, 256, (256f * b.height / b.width).toInt().coerceAtLeast(1), true).also { b.recycle() }
                         }
                     }.getOrNull()
