@@ -531,6 +531,11 @@ object Playback {
                 s.url, w.name, listOf(w.label, s.quality.trim()).filter { it.isNotEmpty() }.joinToString("  ·  "), startAt,
                 subs, audio = listOf("en", "eng"), text = if (off) emptyList() else usual.codes, subsOff = off,
                 videoId = w.videoId,
+                facts = run {
+                    val f = runCatching { app.stremiolite.TitleDetails.known(w.type, w.id.substringBefore(':')) }.getOrNull()
+                    listOf(f?.rating?.takeIf { it.isNotBlank() }?.let { "★ $it" }.orEmpty(), AgeNow.of(w.id.substringBefore(':'), f?.certification.orEmpty()))
+                        .filter { it.isNotBlank() }.joinToString("  ·  ")
+                },
                 // Up next at the credits: only when Autoplay is on and the sleep timer isn't stopping after this one.
                 nextLabel = if (w.type == "series" && PlaySettings.autoplay && !Sleep.stopsNext()) Autoplay.nextOf(w)?.label?.ifEmpty { null } else null,
             )

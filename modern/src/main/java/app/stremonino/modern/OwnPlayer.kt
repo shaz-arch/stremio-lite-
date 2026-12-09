@@ -97,8 +97,8 @@ import app.stremiolite.Skips
  * In the player: a side panel (Menu on a TV, the tune button on a phone) for the sound and
  * subtitle tracks, subtitle size, height and timing, picture size, speed and seek previews; Skip
  * intro and recap (automatic with You › Watching › Skip intros); Up next at the credits; pictures
- * above the bar while moving; picture-in-picture on a phone; a time-left ring top right that can stay on (Down on a TV, a tap on
- * it on a phone).
+ * above the bar while moving; picture-in-picture on a phone; time left with an emptying circle by the bar, kept on faint when the bar
+ * fades (Down on a TV, a tap on it on a phone).
  */
 object OwnPlayer {
     const val ID = "stremonino"
@@ -112,6 +112,8 @@ object OwnPlayer {
         val videoId: String = "",
         /** The next episode ("S01E06") when Up next may offer it, else null. */
         val nextLabel: String? = null,
+        /** "★ 7.6  ·  15": the rating and age rating, under the quality line. */
+        val facts: String = "",
     )
 
     /** What the next player to open plays (set just before it's started). */
@@ -972,7 +974,6 @@ class PlayerActivity : ComponentActivity() {
         val white = Ink.onScrim
         val side = if (tv) 48.dp else 20.dp
         val top = if (tv) 28.dp else 16.dp
-        val ringH = if (tv) 26.dp else 22.dp
         Box(Modifier.fillMaxSize().background(Color.Black)
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -998,10 +999,9 @@ class PlayerActivity : ComponentActivity() {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(r.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = white, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (r.line.isNotEmpty()) Text(r.line, fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (r.facts.isNotEmpty()) Text(r.facts, fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (ui.dur > 0) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            // The time-left ring sits above (drawn on its own, so it can stay when the controls fade).
-                            Spacer(Modifier.height(ringH))
                             Ends(white, amber)
                             // Seek previews: a quiet count while they're made, a tick when they're all there, or why there aren't any.
                             previewLine()?.let { Text(it, fontFamily = Mono, fontSize = T.small, color = white.copy(alpha = 0.5f)) }
@@ -1031,30 +1031,38 @@ class PlayerActivity : ComponentActivity() {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(PlayClock.of(at), fontFamily = Mono, fontSize = T.label, color = if (ui.target != null) amber else white)
                             Spacer(Modifier.weight(1f))
-                            if (ui.dur > 0) Text("-" + PlayClock.of((ui.dur - at).coerceAtLeast(0)) + "  ·  " + PlayClock.of(ui.dur),
-                                fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                            // Time left with its emptying circle (a tap on a phone keeps it on when the bar fades), then the length.
+                            if (ui.dur > 0) Row(Modifier.then(if (tv) Modifier else Modifier.clickable { flipRing() }),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Pie(white, leftFrac(at))
+                                Text("-" + PlayClock.of((ui.dur - at).coerceAtLeast(0)) + "  ·  " + PlayClock.of(ui.dur),
+                                    fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                            }
                         }
                     }
                 }
             }
-            // Time left, top right: with the controls, and on its own (faint) when it's kept on.
-            AnimatedVisibility(ui.dur > 0 && (ui.visible || ui.ring) && !ui.panel,
-                Modifier.align(Alignment.TopEnd).padding(top = top, end = side + if (tv) 0.dp else 52.dp),
-                enter = fadeIn(Motion.fade(180)), exit = fadeOut(Motion.fade(260))) {
-                val a by androidx.compose.animation.core.animateFloatAsState(if (ui.visible) 1f else 0.6f, Motion.fade(260), label = "ring")
-                TimeLeft(white, ringH, Modifier.alpha(a).then(if (tv) Modifier else Modifier.clickable { flipRing() }))
+            // Kept on (Down on a TV): when the bar fades, the circle and time left stay, faint, where the bar's times were.
+            AnimatedVisibility(ui.dur > 0 && ui.ring && !ui.visible && !ui.panel,
+                Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (tv) 32.dp else 18.dp),
+                enter = fadeIn(Motion.fade(260)), exit = fadeOut(Motion.fade(180))) {
+                Row(Modifier.alpha(0.5f).then(if (tv) Modifier else Modifier.clickable { flipRing() }),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pie(white, leftFrac(ui.pos))
+                    Text("-" + hoursMinutes(((ui.dur - ui.pos).coerceAtLeast(0) / ui.speed).toLong()), fontFamily = Mono, fontSize = T.meta, color = white)
+                }
             }
             // Skip intro / recap, bottom right, over everything but the panel.
             ui.skip?.let { s ->
                 val word = if (s.kind == "recap") "recap" else "intro"
                 Text(if (ui.skipAt > 0) "skipping $word…" else "Skip $word ›", fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.body,
                     color = if (ui.skipAt > 0) white else Ink.onAmber,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else 48.dp)
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else if (ui.ring) 72.dp else 48.dp)
                         .clip(RoundedCornerShape(10.dp)).background(if (ui.skipAt > 0) Ink.scrim else amber).clickable { skipNow() }
                         .padding(horizontal = 18.dp, vertical = 12.dp))
             }
             // Up next, bottom right.
-            if (ui.next > 0) Column(Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else 48.dp)
+            if (ui.next > 0) Column(Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else if (ui.ring) 72.dp else 48.dp)
                 .clip(RoundedCornerShape(14.dp)).background(Ink.scrim).border(1.dp, amber.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("up next", fontFamily = Mono, fontSize = T.small, color = amber)
@@ -1094,33 +1102,20 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** A ring that empties as the film goes, and how long is left beside it (real time, at the speed it's playing). */
-    @Composable
-    private fun TimeLeft(white: Color, h: androidx.compose.ui.unit.Dp, modifier: Modifier) {
-        val at = ui.target ?: ui.pos
-        val leftMs = ((ui.dur - at).coerceAtLeast(0) / ui.speed).toLong()
-        val frac = if (ui.dur > 0) ((ui.dur - at).coerceAtLeast(0).toFloat() / ui.dur).coerceIn(0f, 1f) else 0f
-        val shade = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.8f), androidx.compose.ui.geometry.Offset(0f, 1f), 6f))
-        Row(modifier.height(h), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.foundation.Canvas(Modifier.size(if (tv) 20.dp else 17.dp)) {
-                val w = 2.2.dp.toPx()
-                val r = size.minDimension / 2 - w / 2
-                val tl = androidx.compose.ui.geometry.Offset(size.width / 2 - r, size.height / 2 - r)
-                val sz = androidx.compose.ui.geometry.Size(r * 2, r * 2)
-                // A dark edge so it reads over a bright picture, the faint track, then what's left (emptying clockwise to the top).
-                drawCircle(Color.Black.copy(alpha = 0.35f), radius = r, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w + 1.5.dp.toPx()))
-                drawCircle(white.copy(alpha = 0.22f), radius = r, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w))
-                if (frac > 0f) drawArc(white.copy(alpha = 0.9f), -90f + 360f * (1f - frac), 360f * frac, useCenter = false, topLeft = tl, size = sz,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            }
-            Text(leftText(leftMs), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.9f), style = shade)
-        }
-    }
+    /** How much of the film is left, 0 to 1. */
+    private fun leftFrac(at: Long) = if (ui.dur > 0) ((ui.dur - at).coerceAtLeast(0).toFloat() / ui.dur).coerceIn(0f, 1f) else 0f
 
-    private fun leftText(ms: Long): String {
-        if (ms < 60_000) return "${(ms + 999) / 1000}s left"
-        val m = (ms + 59_999) / 60_000
-        return if (m >= 60) "${m / 60}h ${m % 60}m left" else "${m}m left"
+    /** "-2:23": hours and minutes, no seconds (the last minute counts as one). */
+    private fun hoursMinutes(ms: Long): String { val m = (ms + 59_999) / 60_000; return "${m / 60}:" + (m % 60).toString().padStart(2, '0') }
+
+    /** The ◐ ● circles' look, filled with what's left (emptying clockwise to the top). */
+    @Composable
+    private fun Pie(c: Color, frac: Float) {
+        androidx.compose.foundation.Canvas(Modifier.size(12.dp)) {
+            val st = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
+            drawCircle(c.copy(alpha = 0.8f), radius = size.minDimension / 2 - st.width / 2, style = st)
+            if (frac > 0f) drawArc(c.copy(alpha = 0.8f), -90f + 360f * (1f - frac), 360f * frac, useCenter = true)
+        }
     }
 
     /** The previews line under the end times (null: nothing to say, or previews switched off). */

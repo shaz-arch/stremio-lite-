@@ -46,6 +46,9 @@ object TitleDetails {
         return text.ifEmpty { null }
     }
 
+    /** Already loaded (the title page was open): its details, without asking. */
+    fun known(type: String, id: String): Full? = cache.get("$type/$id")
+
     fun load(addons: List<Addon>, from: Addon?, type: String, id: String): Full {
         val key = "$type/$id"
         cache.get(key)?.let { return it }
