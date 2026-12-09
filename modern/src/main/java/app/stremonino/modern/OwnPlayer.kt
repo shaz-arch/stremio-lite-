@@ -444,13 +444,10 @@ class PlayerActivity : ComponentActivity() {
 
     private fun show() { ui.visible = true; ui.shownAt = System.currentTimeMillis() }
 
-    /** A line for a moment, above the bar. */
-    private fun flash(m: String) { ui.note = m; main.postDelayed({ if (ui.note == m) ui.note = "" }, 2_500) }
 
     /** The time-left ring: kept on when the controls fade, or not. */
     fun flipRing() {
         ui.ring = !ui.ring; PlayerPrefs.ring = ui.ring
-        if (ui.visible) flash(if (ui.ring) "time left stays on" else "time left hides with the controls")
     }
     private fun hideSoon() { ui.shownAt = System.currentTimeMillis() }
 
@@ -1038,14 +1035,15 @@ class PlayerActivity : ComponentActivity() {
                     // Only the times stay while it's dimmed (nothing to catch a touch); the row keeps its place at the bottom.
                     if (shownA > 0f) Column(Modifier.alpha(shownA), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (ui.note.isNotEmpty()) Text(ui.note, fontFamily = Mono, fontSize = T.meta, color = amber)
-                        if (ui.choosing) Text("choosing a spot", fontFamily = Mono, fontSize = T.meta, color = amber)
-                        else if (tv && !ui.playing && ui.target == null) Text("paused", fontFamily = Mono, fontSize = T.meta, color = amber)
+                        if (tv && !ui.choosing && !ui.playing && ui.target == null) Text("paused", fontFamily = Mono, fontSize = T.meta, color = amber)
                         SeekBar(at, ui.dur, ui.buffered, moving = ui.target != null, amber = amber)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Left: where it is, and the length beside it.
                         Text(PlayClock.of(at), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = if (ui.target != null) amber else white)
+                        if (ui.dur > 0) Text("  ·  " + PlayClock.of(ui.dur), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                         Spacer(Modifier.weight(1f))
-                        // Time left with its filling circle (a tap on a phone keeps it on), then the length. Dimmed, its
+                        // Right: time left with its filling circle (a tap on a phone keeps it on). Dimmed, its
                         // seconds fade out with the bar where they stand (nothing moves): "-2:27" stays, ":44" goes.
                         if (ui.dur > 0) Row(Modifier.then(if (tv) Modifier else Modifier.clickable { flipRing() }), verticalAlignment = Alignment.CenterVertically) {
                             val left = PlayClock.of((ui.dur - at).coerceAtLeast(0))
@@ -1055,7 +1053,6 @@ class PlayerActivity : ComponentActivity() {
                             Text("-" + left.substring(0, cut), Modifier.alpha(leftA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                             Text(left.substring(cut), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                         }
-                        if (ui.dur > 0) Text("  ·  " + PlayClock.of(ui.dur), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                     }
                 }
             }
@@ -1091,7 +1088,7 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** When it ends (a full circle) and, before the half-way point, when it's half watched (a half circle). */
+    /** The time now (the filling circle), when it's half watched (a half circle, before the half-way point) and when it ends (a full circle). */
     @Composable
     private fun Ends(white: Color, amber: Color) {
         val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK)
@@ -1099,6 +1096,10 @@ class PlayerActivity : ComponentActivity() {
         val end = now + ((ui.dur - ui.pos).coerceAtLeast(0) / ui.speed).toLong()
         val half = if (ui.pos < ui.dur / 2) now + ((ui.dur / 2 - ui.pos) / ui.speed).toLong() else null
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Now: the clock, with the circle filling as the film goes.
+            Pie(white, 1f - leftFrac(ui.target ?: ui.pos))
+            Text(fmt.format(java.util.Date(now)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
+            Spacer(Modifier.width(6.dp))
             if (half != null) {
                 Circle(white, half = true)
                 Text(fmt.format(java.util.Date(half)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
