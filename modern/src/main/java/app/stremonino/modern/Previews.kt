@@ -460,11 +460,13 @@ internal class KeyPreviews(
             }
             val k = nearestKey(i * step)
             if (kotlin.math.abs(keyMs[k] - i * step) > step * 6 / 10) { done[i] = true; main.post { put(i, null) }; continue }
-            val jpg = if (made.containsKey(k)) made[k] else runCatching { keyFrame(k)?.let { decode(it) } }.getOrElse { e ->
+            var err: Throwable? = null
+            val jpg = if (made.containsKey(k)) made[k] else runCatching { keyFrame(k)?.let { decode(it) } }.onFailure { err = it }.getOrNull().also { made[k] = it }
+            err?.let { e ->
                 misses++
-                if (misses >= 8) { main.post { broken(e.message ?: e.javaClass.simpleName) }; break }
-                null
-            }.also { made[k] = it }
+                if (misses >= 8) { main.post { broken(e.message ?: e.javaClass.simpleName) }; return@let }
+            }
+            if (misses >= 8) break
             if (jpg != null) { misses = 0; pictures++; runCatching { File(dir, "$i.jpg").writeBytes(jpg) } }
             done[i] = true
             main.post { put(i, jpg) }
