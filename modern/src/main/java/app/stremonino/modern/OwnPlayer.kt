@@ -1045,11 +1045,15 @@ class PlayerActivity : ComponentActivity() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(PlayClock.of(at), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = if (ui.target != null) amber else white)
                         Spacer(Modifier.weight(1f))
-                        // Time left with its filling circle (a tap on a phone keeps it on), then the length.
-                        if (ui.dur > 0) Row(Modifier.alpha(leftA).then(if (tv) Modifier else Modifier.clickable { flipRing() }),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Pie(white, 1f - leftFrac(at))
-                            Text("-" + PlayClock.of((ui.dur - at).coerceAtLeast(0)), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                        // Time left with its filling circle (a tap on a phone keeps it on), then the length. Dimmed, its
+                        // seconds fade out with the bar where they stand (nothing moves): "-2:27" stays, ":44" goes.
+                        if (ui.dur > 0) Row(Modifier.then(if (tv) Modifier else Modifier.clickable { flipRing() }), verticalAlignment = Alignment.CenterVertically) {
+                            val left = PlayClock.of((ui.dur - at).coerceAtLeast(0))
+                            val cut = left.lastIndexOf(':')
+                            Pie(white.copy(alpha = leftA), 1f - leftFrac(at))
+                            Spacer(Modifier.width(6.dp))
+                            Text("-" + left.substring(0, cut), Modifier.alpha(leftA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                            Text(left.substring(cut), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                         }
                         if (ui.dur > 0) Text("  ·  " + PlayClock.of(ui.dur), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                     }
