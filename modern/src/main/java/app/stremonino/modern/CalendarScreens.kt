@@ -265,11 +265,22 @@ object ComingSoonModel {
     private val lists = HashMap<String, List<ComingSoon.Entry>>()
     private val loading = HashSet<String>()
 
-    fun entries(type: String) = lists[type]
+    private val tried = HashSet<String>()
+    /** The list (null: not looked at yet; empty: looked, nothing there, asked again next time). */
+    fun entries(type: String) = lists[type] ?: if (type in tried) emptyList() else null
     private val waiting = HashMap<String, MutableList<(List<Meta>) -> Unit>>()
 
-    /** The list's titles in date order (soonest first), for a Browse row. */
-    fun metas(type: String): List<Meta> = lists[type]?.let { l -> ComingSoon.groups(l).flatMap { g -> g.second.map { it.meta } } }.orEmpty()
+    /**
+     * The list's titles for a Browse row: dated ones soonest first, then those whose date is still
+     * being looked up (in the list's own order), so the row fills at once and settles as dates come in.
+     */
+    fun metas(type: String): List<Meta> = lists[type]?.let { l ->
+        ComingSoon.groups(l).flatMap { g -> g.second.map { it.meta } } + l.filter { it.date < 0 }.map { it.meta }
+    }.orEmpty()
+
+    private fun refreshRows(type: String) {
+        HomeModel.rows.filter { it.addon === ComingRows.addon && it.catalog.type == type }.forEach { it.items = metas(type) }
+    }
 
     /** Loads [type]'s list (once); [ready] gets its titles as soon as the list is there. */
     fun load(type: String, ready: ((List<Meta>) -> Unit)? = null) {
@@ -282,23 +293,34 @@ object ComingSoonModel {
         val region = Shared.text("watchRegion").ifEmpty { "GB" }
         ModernPlatform.async({ addons = HomeModel.addonsNow(); ComingSoon.entries(addons, "", type) }) { r ->
             val list = r.getOrDefault(emptyList())
+            // Nothing came back (the add-ons not in yet, or a failed request): not kept, so the next look asks again.
+            if (list.isEmpty()) { loading -= type; tried += type; version++; waiting.remove(type)?.forEach { it(emptyList()) }; return@async }
             lists[type] = list; version++
             waiting.remove(type)?.forEach { it(metas(type)) }
-            // Dates (and, with a TMDB key, where it'll be shown) one at a time.
+            // Dates (and, with a TMDB key, where it'll be shown): four at a time (one at a time, a long
+            // list took minutes before the row was in date order).
             val todo = list.filter { it.date < 0 || (key.isNotBlank() && it.where == null) }
-            fun next(i: Int) {
+            if (todo.isEmpty()) { loading -= type; refreshRows(type); return@async }
+            val nextAt = java.util.concurrent.atomic.AtomicInteger(0)
+            var finished = 0
+            var running = 0
+            fun worker() {
+                val i = nextAt.getAndIncrement()
                 if (i >= todo.size) {
-                    loading -= type
-                    // Dates known: the Browse row in date order.
-                    HomeModel.rows.filter { it.addon === ComingRows.addon && it.catalog.type == type }.forEach { it.items = metas(type) }
+                    if (--running == 0) { loading -= type; refreshRows(type) }
                     return
                 }
                 ModernPlatform.async({
                     ComingSoon.lookUp(addons, todo[i])
                     if (key.isNotBlank()) ComingSoon.lookWhere(key, region, todo[i])
-                }) { version++; next(i + 1) }
+                }) {
+                    version++
+                    // The row reorders now and then as dates come in, not with every one.
+                    if (++finished % 6 == 0) refreshRows(type)
+                    worker()
+                }
             }
-            next(0)
+            repeat(minOf(4, todo.size)) { running++; worker() }
         }
     }
 }
