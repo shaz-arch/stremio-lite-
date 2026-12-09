@@ -17,6 +17,8 @@ android {
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
         versionCode = build
         versionName = "0.1.0 (build $build)"
+        // Phones and Fire sticks are ARM: the player's sound decoder only for those.
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
     // The same fixed key as Classic (see app/build.gradle.kts), so each new build installs over the last.
@@ -74,5 +76,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     // Stremonino's own player: its picture surface and subtitles.
     implementation("androidx.media3:media3-ui:1.5.1")
+    // Sound a device can't play itself (a phone and Dolby Digital Plus, DTS, TrueHD): FFmpeg, built by Jellyfin.
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
     implementation("com.google.zxing:core:3.3.3")
 }

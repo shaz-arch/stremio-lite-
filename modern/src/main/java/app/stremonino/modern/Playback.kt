@@ -525,17 +525,34 @@ object Playback {
             else -> "${usual.name} subtitles from the file, if it has them"
         }
         status += " · $subNote"
-        OwnPlayer.request = OwnPlayer.Request(
-            s.url, w.name, listOf(w.label, s.quality.trim()).filter { it.isNotEmpty() }.joinToString("  ·  "), startAt,
-            mine.map { OwnPlayer.Sub(it.url, it.lang, Languages.name(it.lang) + " · " + it.addon) },
-            audio = listOf("en", "eng"), text = if (off) emptyList() else usual.codes, subsOff = off,
-        )
         val c = context ?: return
-        try {
-            launcher.launch(Intent(c, PlayerActivity::class.java))
-            Sleep.started(startAt); Kids.arm()
-        } catch (e: Exception) {
-            status = "The player didn't open: " + (e.message ?: "unknown")
+        fun go(subs: List<OwnPlayer.Sub>) {
+            OwnPlayer.request = OwnPlayer.Request(
+                s.url, w.name, listOf(w.label, s.quality.trim()).filter { it.isNotEmpty() }.joinToString("  ·  "), startAt,
+                subs, audio = listOf("en", "eng"), text = if (off) emptyList() else usual.codes, subsOff = off,
+            )
+            try {
+                launcher.launch(Intent(c, PlayerActivity::class.java))
+                Sleep.started(startAt); Kids.arm()
+            } catch (e: Exception) {
+                status = "The player didn't open: " + (e.message ?: "unknown")
+            }
+        }
+        if (mine.isEmpty()) { go(emptyList()); return }
+        // Each subtitle fetched here first, unpacked and checked (as for VLC), and handed over as a
+        // file of the right kind: links straight from add-ons were loaded but showed nothing.
+        val dir = java.io.File(c.cacheDir, "subtitles").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        app.stremiolite.Platform.async.background({
+            mine.take(3).mapIndexedNotNull { i, sub ->
+                val g = app.stremiolite.SubtitleFile.fetchFirst(listOf(sub.url)) ?: return@mapIndexedNotNull null
+                val f = java.io.File(dir, "$i." + app.stremiolite.SubtitleFile.name(w.videoId, sub.lang, g.ext)).apply { writeBytes(g.bytes) }
+                val mime = when (g.ext) { "vtt" -> androidx.media3.common.MimeTypes.TEXT_VTT; "ass" -> androidx.media3.common.MimeTypes.TEXT_SSA; else -> androidx.media3.common.MimeTypes.APPLICATION_SUBRIP }
+                OwnPlayer.Sub(android.net.Uri.fromFile(f).toString(), sub.lang, Languages.name(sub.lang) + " · " + sub.addon, mime)
+            }
+        }) { r ->
+            val got = r.getOrNull().orEmpty()
+            app.stremiolite.DebugLog.add("Player: subtitles fetched ${got.size} of ${minOf(mine.size, 3)}")
+            go(got)
         }
     }
 

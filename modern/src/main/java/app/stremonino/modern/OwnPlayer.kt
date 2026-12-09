@@ -75,7 +75,7 @@ import app.stremiolite.DebugLog
 object OwnPlayer {
     const val ID = "stremonino"
 
-    class Sub(val url: String, val lang: String, val label: String)
+    class Sub(val url: String, val lang: String, val label: String, val mime: String? = null)
 
     class Request(
         val url: String, val title: String, val line: String, val startAt: Long,
@@ -176,14 +176,18 @@ class PlayerActivity : ComponentActivity() {
             .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
             .setUserAgent(app.stremiolite.Http.userAgent)
         val sources = DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http))
-        val p = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+        // Sound the device can't play itself (a phone and Dolby Digital Plus, DTS, TrueHD): decoded
+        // here instead. What the device or the TV's sound system plays stays theirs.
+        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        val p = ExoPlayer.Builder(this, renderers)
             .setTrackSelector(tracks)
             .setMediaSourceFactory(sources)
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
             .build()
         val subs = r.subs.mapIndexed { i, s ->
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.url))
-                .setMimeType(OwnPlayer.mimeOf(s.url))
+                .setMimeType(s.mime ?: OwnPlayer.mimeOf(s.url))
                 .setLanguage(s.lang)
                 .setLabel(s.label)
                 .setSelectionFlags(if (i == 0) C.SELECTION_FLAG_DEFAULT else 0)
@@ -232,7 +236,7 @@ class PlayerActivity : ComponentActivity() {
         }
         val a = audio.firstOrNull { it.isSelected }
         val s = text.firstOrNull { it.isSelected }
-        DebugLog.add("Player: sound " + (a?.let { name(it) } ?: "none") + " (of ${audio.size}) · subtitles " + (s?.let { name(it) } ?: "off") + " (of ${text.size})")
+        DebugLog.add("Player: sound " + (a?.let { name(it) } ?: "none") + (if (a == null) " · extra decoder " + (if (runCatching { androidx.media3.decoder.ffmpeg.FfmpegLibrary.isAvailable() }.getOrDefault(false)) "ready" else "missing") else "") + " (of ${audio.size}) · subtitles " + (s?.let { name(it) } ?: "off") + " (of ${text.size})")
         ui.note = if (audio.isNotEmpty() && a == null) {
             "no sound: this file's audio (" + audio.joinToString { g -> g.getTrackFormat(0).sampleMimeType?.substringAfter('/').orEmpty() } + ") doesn't play here"
         } else ""
