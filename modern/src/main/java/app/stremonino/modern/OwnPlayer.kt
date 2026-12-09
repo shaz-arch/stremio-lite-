@@ -199,6 +199,9 @@ class PlayerActivity : ComponentActivity() {
         var next by mutableIntStateOf(0)
         var thumb by mutableStateOf<ImageBitmap?>(null)
         var pip by mutableStateOf(false)
+        /** Choosing a spot (a TV: Up twice): ◀ ▶ move the picture, OK plays from there, Back keeps your place. */
+        var choosing by mutableStateOf(false)
+        var lastKey = 0L
         var delay by mutableLongStateOf(0L)
         /** Seek previews made so far, of how many (0 of 0: not started). */
         var made by mutableIntStateOf(0)
@@ -377,6 +380,7 @@ class PlayerActivity : ComponentActivity() {
         ui.buffered = p.bufferedPosition
         if (now - lastKept > 5_000) { lastKept = now; keepResult() }
         keys?.let { k -> k.pos = ui.pos; k.hold = ui.loading; if (ui.target == null) { k.focus = -1; lastFocus = -1 } }
+        if (ui.choosing && now - ui.lastKey > 12_000) endChoosing(play = false)
         if (ui.visible && ui.playing && ui.target == null && !ui.panel && now - ui.shownAt > 4_000) ui.visible = false
         skipCheck(now)
         nextCheck(now)
@@ -440,7 +444,8 @@ class PlayerActivity : ComponentActivity() {
         ui.target?.let { player?.seekTo(it) }
         ui.target = null
         ui.thumb = null
-        hideSoon()
+        // The controls stay a few seconds longer after moving, so where you landed is seen.
+        ui.shownAt = System.currentTimeMillis() + 4_000
     }
 
     /** Moves by [d] ms; presses add up, and it jumps once the remote stops. */
@@ -452,7 +457,23 @@ class PlayerActivity : ComponentActivity() {
         show()
         preview(t)
         main.removeCallbacks(commit)
-        main.postDelayed(commit, 700)
+        if (!ui.choosing) main.postDelayed(commit, 700)
+    }
+
+    /** Up with the controls showing: choosing a spot from where it plays. */
+    fun startChoosing() {
+        val p = player ?: return
+        ui.choosing = true
+        ui.target = p.currentPosition
+        show()
+        preview(p.currentPosition)
+    }
+
+    /** Done choosing: [play] there, or back to where it was. */
+    fun endChoosing(play: Boolean) {
+        ui.choosing = false
+        main.removeCallbacks(commit)
+        if (play) main.post(commit) else { ui.target = null; ui.thumb = null; hideSoon() }
     }
 
     /** Tapped on a phone's bar: straight there. */
@@ -485,6 +506,13 @@ class PlayerActivity : ComponentActivity() {
             }
             return true
         }
+        if (down) ui.lastKey = System.currentTimeMillis()
+        // Choosing a spot: OK plays from it, Back (or Down) keeps your place; ◀ ▶ as usual.
+        if (ui.choosing) when {
+            ok -> { if (down && e.repeatCount == 0) endChoosing(play = true); return true }
+            back || k == KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) endChoosing(play = false); return true }
+            k == KeyEvent.KEYCODE_DPAD_UP -> return true
+        }
         when (k) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
@@ -509,7 +537,11 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) scrub(-30_000); return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down) scrub(30_000); return true }
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> { if (down) openPanel(); return true }
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_INFO -> { if (down) show(); return true }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_INFO -> {
+                // Up shows the controls; Up again (with them showing) is choosing a spot.
+                if (down && e.repeatCount == 0) { if (ui.visible && k == KeyEvent.KEYCODE_DPAD_UP && ui.target == null) startChoosing() else show() }
+                return true
+            }
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_MEDIA_STOP -> {
                 if (!down) return true
                 when {
@@ -960,7 +992,8 @@ class PlayerActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         val at = ui.target ?: ui.pos
                         if (ui.note.isNotEmpty()) Text(ui.note, fontFamily = Mono, fontSize = T.meta, color = amber)
-                        if (tv && !ui.playing && ui.target == null) Text("paused", fontFamily = Mono, fontSize = T.meta, color = amber)
+                        if (ui.choosing) Text("choosing a spot", fontFamily = Mono, fontSize = T.meta, color = amber)
+                        else if (tv && !ui.playing && ui.target == null) Text("paused", fontFamily = Mono, fontSize = T.meta, color = amber)
                         SeekBar(at, ui.dur, ui.buffered, moving = ui.target != null, amber = amber)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(PlayClock.of(at), fontFamily = Mono, fontSize = T.label, color = if (ui.target != null) amber else white)

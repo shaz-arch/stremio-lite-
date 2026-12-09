@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
@@ -583,6 +584,15 @@ fun DebugLogScreen(tv: Boolean) {
         }
         item { Button("Clear") { app.stremiolite.DebugLog.clear(); DebugLogPage.note = ""; DebugLogPage.version++ } }
         if (lines.isEmpty()) note("Nothing yet: open the Basket or a title and it fills in.")
+        // A TV: lines in blocks the remote can step through (lines alone can't take the remote, so it couldn't scroll).
+        else if (tv) lines.asReversed().chunked(6).forEach { block -> item {
+            val ring = rememberFocus()
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+            Column(androidx.compose.ui.Modifier.fillMaxWidth().focusLook(ring, shape).focusable().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                block.forEach { l -> Text(l, fontFamily = Mono, fontSize = T.meta, color = if (l.drop(17).startsWith("  ")) Ink.dim else Ink.text,
+                    modifier = androidx.compose.ui.Modifier.padding(vertical = 2.dp)) }
+            }
+        } }
         else lines.asReversed().forEach { l -> item {
             Text(l, fontFamily = Mono, fontSize = T.meta, color = if (l.drop(17).startsWith("  ")) Ink.dim else Ink.text,
                 modifier = androidx.compose.ui.Modifier.padding(vertical = 2.dp))
