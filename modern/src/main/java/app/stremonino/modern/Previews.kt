@@ -1,0 +1,488 @@
+package app.stremonino.modern
+
+import android.graphics.Bitmap
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.os.Handler
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** "Previews on mobile data" (a phone): every film's seek previews made on mobile data too, not only light ones. */
+object PreviewData {
+    private var p: android.content.SharedPreferences? = null
+    fun init(c: android.content.Context) { if (p == null) p = c.getSharedPreferences("ownplayer", android.content.Context.MODE_PRIVATE) }
+    var mobile: Boolean
+        get() = p?.getBoolean("previewsMobile", false) ?: false
+        set(v) { p?.edit()?.putBoolean("previewsMobile", v)?.apply() }
+}
+
+/**
+ * Seek previews read straight from an MKV file's own key frames: its index of where each key frame
+ * sits (the Cues) is read once, then each picture is one small request for exactly that frame (a
+ * few hundred KB), decoded on its own by the device's decoder and kept as a small JPEG. No player,
+ * no buffering, no pauses: a film's strip in about a minute. What's made is kept on the device, so
+ * the same film another time has its pictures at once.
+ *
+ * Which picture next: where you're moving to (and the next two the way you're going), then around
+ * where it plays, then 96 spread over the film, then the rest of the grid coarse to fine. Light
+ * films on mobile data too; a heavy one there only where you're moving (unless allowed).
+ *
+ * Anything it can't do (not MKV, no index, another codec, a decoder that won't) is said through
+ * [failed] before [ready], or [broken] after, and the player makes the pictures its other way.
+ */
+internal class KeyPreviews(
+    private val url: String,
+    private val ua: String,
+    private val durMs: Long,
+    private val tv: Boolean,
+    private val key: String,
+    private val cacheRoot: File,
+    private val metered: () -> Boolean,
+    private val main: Handler,
+    private val ready: (stepMs: Long, n: Int) -> Unit,
+    private val put: (i: Int, jpg: ByteArray?) -> Unit,
+    private val failed: (String) -> Unit,
+    private val broken: (String) -> Unit,
+    private val log: (String) -> Unit,
+) {
+    /** Where you're moving to (-1: not moving) and which way (-1, 0, 1). */
+    @Volatile var focus = -1L
+    @Volatile var dir = 0
+    /** Where the film plays, and whether it's loading (then only where you're moving is read). */
+    @Volatile var pos = 0L
+    @Volatile var hold = false
+    @Volatile private var running = true
+
+    fun start() = Thread({ run() }, "previews").apply { priority = Thread.MIN_PRIORITY; isDaemon = true }.start()
+    fun stop() { running = false }
+
+    // ── The file's index ─────────────────────────────────────────────────
+
+    private var resolved = url
+    private var total = -1L
+    private var fetched = 0L
+
+    private fun range(from: Long, len: Int): ByteArray {
+        val c = URL(resolved).openConnection() as HttpURLConnection
+        c.connectTimeout = 12_000; c.readTimeout = 15_000
+        c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", ua)
+        c.setRequestProperty("Range", "bytes=$from-${from + len - 1}")
+        try {
+            val code = c.responseCode
+            if (code != 206) throw IllegalStateException("no ranges ($code)")
+            if (c.url.toString() != resolved) resolved = c.url.toString()
+            c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()?.let { total = it }
+            val out = ByteArrayOutputStream(len)
+            c.inputStream.use { s ->
+                val buf = ByteArray(32 * 1024)
+                while (out.size() < len) { val n = s.read(buf, 0, minOf(buf.size, len - out.size())); if (n < 0) break; out.write(buf, 0, n) }
+            }
+            fetched += out.size()
+            return out.toByteArray()
+        } finally { c.disconnect() }
+    }
+
+    private class Ebml(val b: ByteArray, var p: Int) {
+        fun left() = b.size - p
+        fun id(): Long {
+            val f = b[p].toInt() and 0xFF
+            val n = Integer.numberOfLeadingZeros(f) - 23
+            require(n in 1..4) { "bad id" }
+            var v = 0L
+            repeat(n) { v = (v shl 8) or (b[p++].toLong() and 0xFF) }
+            return v
+        }
+        fun size(): Long {
+            val f = b[p++].toInt() and 0xFF
+            val n = Integer.numberOfLeadingZeros(f) - 23
+            require(n in 1..8) { "bad size" }
+            var v = (f and (0xFF shr n)).toLong()
+            repeat(n - 1) { v = (v shl 8) or (b[p++].toLong() and 0xFF) }
+            return if (v == (1L shl (7 * n)) - 1) -1 else v
+        }
+        fun uint(n: Int): Long { var v = 0L; repeat(n) { v = (v shl 8) or (b[p++].toLong() and 0xFF) }; return v }
+        fun bytes(n: Int): ByteArray = b.copyOfRange(p, p + n).also { p += n }
+        /** Each child of the element whose data runs to [end]: its id, data start and size. */
+        inline fun each(end: Int, f: (id: Long, at: Int, size: Int) -> Unit) {
+            while (p < end && left() >= 2) {
+                val id = id(); val sz = size(); val at = p
+                if (sz < 0 || at + sz > b.size) return
+                f(id, at, sz.toInt())
+                p = at + sz.toInt()
+            }
+        }
+    }
+
+    private var segStart = 0L
+    private var scale = 1_000_000L
+    private var track = -1L
+    private var codec = ""
+    private var priv = ByteArray(0)
+    private var vw = 0
+    private var vh = 0
+    private var keyMs = LongArray(0)
+    private var keyCluster = LongArray(0)
+    private var keyRel = LongArray(0)
+
+    private fun parseTracks(e: Ebml, end: Int) {
+        e.each(end) { id, at, sz ->
+            if (id != 0xAEL || track >= 0) return@each
+            var num = -1L; var type = 0L; var cid = ""; var cp = ByteArray(0); var w = 0; var h = 0; var encoded = false
+            val t = Ebml(e.b, at)
+            t.each(at + sz) { cid2, a2, s2 ->
+                val v = Ebml(e.b, a2)
+                when (cid2) {
+                    0xD7L -> num = v.uint(s2)
+                    0x83L -> type = v.uint(s2)
+                    0x86L -> cid = String(e.b, a2, s2, Charsets.US_ASCII)
+                    0x63A2L -> cp = v.bytes(s2)
+                    0x6D80L -> encoded = true
+                    0xE0L -> v.each(a2 + s2) { vid, a3, s3 -> val x = Ebml(e.b, a3); if (vid == 0xB0L) w = x.uint(s3).toInt(); if (vid == 0xBAL) h = x.uint(s3).toInt() }
+                }
+            }
+            if (type == 1L && !encoded && (cid == "V_MPEG4/ISO/AVC" || cid == "V_MPEGH/ISO/HEVC")) { track = num; codec = cid; priv = cp; vw = w; vh = h }
+        }
+    }
+
+    private fun parseInfo(e: Ebml, end: Int) { e.each(end) { id, at, sz -> if (id == 0x2AD7B1L) scale = Ebml(e.b, at).uint(sz) } }
+
+    /** An element at [abs] (absolute), whole: its data. */
+    private fun element(abs: Long, max: Int): ByteArray {
+        val h = range(abs, 16)
+        val e = Ebml(h, 0); e.id(); val sz = e.size()
+        require(sz in 1..max.toLong()) { "element too big" }
+        val all = range(abs, e.p + sz.toInt())
+        return all.copyOfRange(e.p, all.size)
+    }
+
+    private fun readIndex() {
+        val head = range(0, 128 * 1024)
+        val e = Ebml(head, 0)
+        require(e.id() == 0x1A45DFA3L) { "not MKV" }
+        val hs = e.size(); e.p += hs.toInt()
+        require(e.id() == 0x18538067L) { "no segment" }
+        e.size()
+        segStart = e.p.toLong()
+        var cuesAt = -1L; var tracksAt = -1L; var infoAt = -1L
+        var gotTracks = false; var gotInfo = false
+        while (e.left() > 12) {
+            val start = e.p
+            val id = e.id(); val sz = e.size(); val at = e.p
+            if (sz < 0 || id == 0x1F43B675L) break
+            if (at + sz > head.size) break
+            when (id) {
+                0x114D9B74L -> Ebml(head, at).each(at + sz.toInt()) { sid, a2, s2 ->
+                    if (sid != 0x4DBBL) return@each
+                    var which = 0L; var where = -1L
+                    Ebml(head, a2).each(a2 + s2) { k, a3, s3 -> val x = Ebml(head, a3); if (k == 0x53ABL) which = x.uint(s3); if (k == 0x53ACL) where = x.uint(s3) }
+                    when (which) { 0x1C53BB6BL -> cuesAt = where; 0x1654AE6BL -> tracksAt = where; 0x1549A966L -> infoAt = where }
+                }
+                0x1549A966L -> { parseInfo(Ebml(head, at), at + sz.toInt()); gotInfo = true }
+                0x1654AE6BL -> { parseTracks(Ebml(head, at), at + sz.toInt()); gotTracks = true }
+                0x1C53BB6BL -> if (cuesAt < 0) cuesAt = start - segStart  // (rare: the index at the front)
+            }
+            e.p = at + sz.toInt()
+        }
+        if (!gotInfo && infoAt >= 0) { val d = element(segStart + infoAt, 64 * 1024); parseInfo(Ebml(d, 0), d.size) }
+        if (!gotTracks && tracksAt >= 0) { val d = element(segStart + tracksAt, 1 shl 20); parseTracks(Ebml(d, 0), d.size) }
+        require(track >= 0) { "no H.264 or HEVC track" }
+        require(cuesAt >= 0) { "no key-frame index" }
+        val cues = element(segStart + cuesAt, 16 shl 20)
+        val ms = ArrayList<Long>(); val cl = ArrayList<Long>(); val rl = ArrayList<Long>()
+        Ebml(cues, 0).each(cues.size) { id, at, sz ->
+            if (id != 0xBBL) return@each
+            var t = -1L
+            Ebml(cues, at).each(at + sz) { k, a2, s2 ->
+                if (k == 0xB3L) t = Ebml(cues, a2).uint(s2)
+                if (k == 0xB7L && t >= 0) {
+                    var tr = -1L; var c = -1L; var r = -1L
+                    Ebml(cues, a2).each(a2 + s2) { k2, a3, s3 -> val x = Ebml(cues, a3); when (k2) { 0xF7L -> tr = x.uint(s3); 0xF1L -> c = x.uint(s3); 0xF0L -> r = x.uint(s3) } }
+                    if (tr == track && c >= 0) { ms += t * scale / 1_000_000; cl += c; rl += r }
+                }
+            }
+        }
+        require(ms.size >= 4) { "key-frame index too small" }
+        keyMs = ms.toLongArray(); keyCluster = cl.toLongArray(); keyRel = rl.toLongArray()
+    }
+
+    // ── One key frame ────────────────────────────────────────────────────
+
+    private var guess = 192 * 1024
+
+    private fun keyFrame(k: Int): ByteArray? {
+        val abs = segStart + keyCluster[k]
+        val rel = keyRel[k]
+        var buf = range(abs, ((if (rel >= 0) rel.toInt() + 32 else 64) + guess).coerceAtMost(8 shl 20))
+        fun more(upTo: Int) { if (upTo > buf.size) buf += range(abs + buf.size, upTo - buf.size) }
+        val e = Ebml(buf, 0)
+        if (e.id() != 0x1F43B675L) return null
+        e.size()
+        val data = e.p
+        var blockId = 0L; var blockAt = -1; var blockSize = 0
+        if (rel >= 0) {
+            more(data + rel.toInt() + 12)
+            val b = Ebml(buf, data + rel.toInt())
+            blockId = b.id(); blockSize = b.size().toInt(); blockAt = b.p
+        } else {
+            // No position in the index: the cluster's first block of this track.
+            var p = data
+            while (blockAt < 0) {
+                more(p + 12)
+                val b = Ebml(buf, p); val id = b.id(); val sz = b.size().toInt(); val at = b.p
+                if (id == 0xA3L || id == 0xA0L) {
+                    more(at + 8)
+                    val inner = if (id == 0xA0L) Ebml(buf, at).let { g -> g.id(); g.size(); g.p } else at
+                    val tr = Ebml(buf, inner).size()
+                    if (tr == track) { blockId = id; blockAt = at; blockSize = sz }
+                }
+                p = at + sz
+                if (p - data > 4 shl 20) return null
+            }
+        }
+        more(blockAt + blockSize)
+        var p = blockAt; var end = blockAt + blockSize
+        if (blockId == 0xA0L) {
+            // A block group: its Block inside.
+            var found = false
+            val g = Ebml(buf, blockAt)
+            g.each(end) { id, at, sz -> if (id == 0xA1L && !found) { p = at; end = at + sz; found = true } }
+            if (!found) return null
+        } else if (blockId != 0xA3L) return null
+        val b = Ebml(buf, p)
+        if (b.size() != track) return null
+        b.p += 2
+        val flags = buf[b.p++].toInt()
+        if (flags and 0x06 != 0) return null   // laced: not a lone frame
+        val frame = buf.copyOfRange(b.p, end)
+        guess = (guess * 0.7 + frame.size * 1.25 * 0.3).toInt().coerceIn(48 * 1024, 4 shl 20)
+        return frame
+    }
+
+    // ── Decoding one picture ─────────────────────────────────────────────
+
+    private var dec: MediaCodec? = null
+    private var nalLen = 4
+    private var outW = 320
+    private var outH = 180
+
+    private fun annexB(vararg nals: ByteArray): ByteArray {
+        val o = ByteArrayOutputStream()
+        nals.forEach { o.write(byteArrayOf(0, 0, 0, 1)); o.write(it) }
+        return o.toByteArray()
+    }
+
+    private fun openDecoder() {
+        val hevc = codec == "V_MPEGH/ISO/HEVC"
+        val mime = if (hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
+        val f = MediaFormat.createVideoFormat(mime, vw.coerceAtLeast(16), vh.coerceAtLeast(16))
+        val p = priv
+        if (!hevc) {
+            require(p.size > 7 && p[0].toInt() == 1) { "unusual H.264 set-up" }
+            nalLen = (p[4].toInt() and 3) + 1
+            var i = 5
+            val sps = ArrayList<ByteArray>(); val pps = ArrayList<ByteArray>()
+            repeat(p[i++].toInt() and 0x1F) { val n = ((p[i].toInt() and 0xFF) shl 8) or (p[i + 1].toInt() and 0xFF); sps += p.copyOfRange(i + 2, i + 2 + n); i += 2 + n }
+            repeat(p[i++].toInt() and 0xFF) { val n = ((p[i].toInt() and 0xFF) shl 8) or (p[i + 1].toInt() and 0xFF); pps += p.copyOfRange(i + 2, i + 2 + n); i += 2 + n }
+            f.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(annexB(*sps.toTypedArray())))
+            f.setByteBuffer("csd-1", java.nio.ByteBuffer.wrap(annexB(*pps.toTypedArray())))
+        } else {
+            require(p.size > 23) { "unusual HEVC set-up" }
+            nalLen = (p[21].toInt() and 3) + 1
+            var i = 23
+            val all = ArrayList<ByteArray>()
+            repeat(p[22].toInt() and 0xFF) {
+                i++ // the array's type
+                val count = ((p[i].toInt() and 0xFF) shl 8) or (p[i + 1].toInt() and 0xFF); i += 2
+                repeat(count) { val n = ((p[i].toInt() and 0xFF) shl 8) or (p[i + 1].toInt() and 0xFF); all += p.copyOfRange(i + 2, i + 2 + n); i += 2 + n }
+            }
+            f.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(annexB(*all.toTypedArray())))
+        }
+        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 6 shl 20)
+        val c = MediaCodec.createDecoderByType(mime)
+        c.configure(f, null, null, 0)
+        c.start()
+        dec = c
+        outW = if (tv) 384 else 320
+        outH = ((outW.toLong() * vh.coerceAtLeast(1) / vw.coerceAtLeast(1)).toInt() and 1.inv()).coerceIn(90, 400)
+    }
+
+    /** Length-prefixed units (as stored) to start codes (as a decoder takes them). */
+    private fun toAnnexB(frame: ByteArray): ByteArray {
+        val o = ByteArrayOutputStream(frame.size + 64)
+        var i = 0
+        while (i + nalLen <= frame.size) {
+            var n = 0
+            repeat(nalLen) { n = (n shl 8) or (frame[i++].toInt() and 0xFF) }
+            if (n <= 0 || i + n > frame.size) return frame
+            o.write(byteArrayOf(0, 0, 0, 1)); o.write(frame, i, n); i += n
+        }
+        return o.toByteArray()
+    }
+
+    private fun decode(frame: ByteArray): ByteArray? {
+        val c = dec ?: return null
+        val data = toAnnexB(frame)
+        val ii = c.dequeueInputBuffer(1_000_000)
+        if (ii < 0) return null
+        c.getInputBuffer(ii)!!.apply { clear(); put(data) }
+        c.queueInputBuffer(ii, 0, data.size, 0, 0)
+        val ei = c.dequeueInputBuffer(1_000_000)
+        if (ei >= 0) c.queueInputBuffer(ei, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+        val info = MediaCodec.BufferInfo()
+        var jpg: ByteArray? = null
+        val until = System.currentTimeMillis() + 2_500
+        while (System.currentTimeMillis() < until) {
+            val oi = c.dequeueOutputBuffer(info, 50_000)
+            if (oi >= 0) {
+                if (info.size > 0 && jpg == null) jpg = runCatching { c.getOutputImage(oi)?.use { toJpeg(it) } }.getOrNull()
+                c.releaseOutputBuffer(oi, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+            }
+        }
+        c.flush()
+        return jpg
+    }
+
+    /** The decoded picture, shrunk (every few pixels sampled) and turned to colour, as a small JPEG. */
+    private fun toJpeg(img: android.media.Image): ByteArray? {
+        val crop = img.cropRect
+        val pl = img.planes
+        val y = pl[0]; val u = pl[1]; val v = pl[2]
+        val ys = y.buffer; val us = u.buffer; val vs = v.buffer
+        val wide = y.pixelStride >= 2   // 10-bit: the high byte of each
+        val px = IntArray(outW * outH)
+        var top = 0
+        for (oy in 0 until outH) {
+            val sy = crop.top + oy * crop.height() / outH
+            for (ox in 0 until outW) {
+                val sx = crop.left + ox * crop.width() / outW
+                val yi = sy * y.rowStride + sx * y.pixelStride + if (wide) 1 else 0
+                val ci = (sy / 2) * u.rowStride + (sx / 2) * u.pixelStride + if (wide) 1 else 0
+                val vi = (sy / 2) * v.rowStride + (sx / 2) * v.pixelStride + if (wide) 1 else 0
+                val yy = (ys.get(yi).toInt() and 0xFF) - 16
+                val cb = (us.get(ci).toInt() and 0xFF) - 128
+                val cr = (vs.get(vi).toInt() and 0xFF) - 128
+                val r = ((298 * yy + 459 * cr + 128) shr 8).coerceIn(0, 255)
+                val g = ((298 * yy - 55 * cb - 136 * cr + 128) shr 8).coerceIn(0, 255)
+                val b = ((298 * yy + 541 * cb + 128) shr 8).coerceIn(0, 255)
+                if (yy > top) top = yy
+                px[oy * outW + ox] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        if (top < 6) return null   // black: a decoder that couldn't
+        val bmp = Bitmap.createBitmap(px, outW, outH, Bitmap.Config.ARGB_8888)
+        val o = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 72, o)
+        bmp.recycle()
+        return o.toByteArray()
+    }
+
+    // ── The order, and the run ───────────────────────────────────────────
+
+    private var step = 10_000L
+    private var n = 0
+    private lateinit var done: BooleanArray
+    private val made = HashMap<Int, ByteArray?>()   // per key frame: what it gave (several slots can share one)
+
+    private fun nearestKey(t: Long): Int {
+        var lo = 0; var hi = keyMs.size - 1
+        while (lo < hi) { val m = (lo + hi) / 2; if (keyMs[m] < t) lo = m + 1 else hi = m }
+        return if (lo > 0 && t - keyMs[lo - 1] < keyMs[lo] - t) lo - 1 else lo
+    }
+
+    private fun coarse(from: Int, to: Int): Sequence<Int> = sequence {
+        val count = to - from + 1; if (count <= 0) return@sequence
+        var top = 1; while (top < count) top = top shl 1
+        val seen = HashSet<Int>()
+        var st = top
+        while (st >= 1) { var i = 0; while (i < count) { if (seen.add(i)) yield(from + i); i += st }; st = st shr 1 }
+    }
+
+    private var spread = IntArray(0)
+    private var onlyFocus = false
+
+    private fun pick(): Int? {
+        fun open(i: Int) = i in 0 until n && !done[i]
+        val f = focus
+        if (f >= 0) {
+            val s = (f / step).toInt(); val d = dir
+            if (d != 0) for (j in 0..2) { val i = s + j * d; if (open(i)) return i }
+            for (j in 0..3) for (sg in intArrayOf(-1, 1)) { val i = s + j * sg; if (open(i)) return i }
+        }
+        if (onlyFocus || hold) return null
+        val ps = (pos / step).toInt()
+        coarse((ps - 1).coerceAtLeast(0), (ps + 12).coerceAtMost(n - 1)).firstOrNull { open(it) }?.let { return it }
+        spread.firstOrNull { open(it) }?.let { return it }
+        coarse((ps - 60).coerceAtLeast(0), (ps + 120).coerceAtMost(n - 1)).firstOrNull { open(it) }?.let { return it }
+        return coarse(0, n - 1).firstOrNull { open(it) }
+    }
+
+    private fun run() {
+        try {
+            readIndex()
+            openDecoder()
+        } catch (e: Throwable) {
+            val why = e.message ?: e.javaClass.simpleName
+            main.post { failed(why) }
+            runCatching { dec?.release() }
+            return
+        }
+        val mbps = if (total > 0 && durMs > 0) total * 8.0 / (durMs / 1000.0) / 1e6 else 0.0
+        step = if (mbps >= 20) 30_000 else 10_000
+        n = (durMs / step).toInt() + 1
+        done = BooleanArray(n)
+        spread = IntArray(96) { ((durMs * (it + 0.5) / 96) / step).toInt().coerceIn(0, n - 1) }.distinct().toIntArray()
+        main.post { ready(step, n) }
+        log("previews: from the file's key frames (${keyMs.size} of them, a picture every ${step / 1000} s, ${"%.0f".format(mbps)} Mb/s)")
+        // Kept from another time.
+        val dir = File(cacheRoot, key.replace(Regex("[^A-Za-z0-9._-]"), "_") + "_" + total + "_" + step)
+        runCatching {
+            dir.listFiles()?.forEach { f -> f.name.removeSuffix(".jpg").toIntOrNull()?.takeIf { it in 0 until n }?.let { i -> done[i] = true; val b = f.readBytes(); main.post { put(i, b) } } }
+            dir.setLastModified(System.currentTimeMillis())
+        }
+        val kept = done.count { it }
+        if (kept > 0) log("previews: $kept kept from before")
+        dir.mkdirs()
+        trim()
+        val t0 = System.currentTimeMillis()
+        var pictures = 0; var misses = 0; var noted = false
+        val startBytes = fetched
+        while (running) {
+            val i = pick()
+            if (i == null) {
+                if (done.all { it }) break
+                Thread.sleep(250); continue
+            }
+            val k = nearestKey(i * step)
+            if (kotlin.math.abs(keyMs[k] - i * step) > step * 6 / 10) { done[i] = true; main.post { put(i, null) }; continue }
+            val jpg = if (made.containsKey(k)) made[k] else runCatching { keyFrame(k)?.let { decode(it) } }.getOrElse { e ->
+                misses++
+                if (misses >= 8) { main.post { broken(e.message ?: e.javaClass.simpleName) }; break }
+                null
+            }.also { made[k] = it }
+            if (jpg != null) { misses = 0; pictures++; runCatching { File(dir, "$i.jpg").writeBytes(jpg) } }
+            done[i] = true
+            main.post { put(i, jpg) }
+            // Mobile data: once the size of a picture is known, a heavy film only where you're moving.
+            if (!onlyFocus && pictures == 6 && metered() && !PreviewData.mobile) {
+                val each = (fetched - startBytes) / 6
+                val est = each * n / (1 shl 20)
+                if (est > 40) { onlyFocus = true; if (!noted) { noted = true; log("previews: on mobile data, only where you move (the whole film would be about $est MB)") } }
+            }
+        }
+        runCatching { dec?.stop(); dec?.release() }
+        if (pictures > 0) log("previews: $pictures pictures in ${(System.currentTimeMillis() - t0) / 1000} s, ${(fetched - startBytes) / (1 shl 20)} MB")
+    }
+
+    /** Kept pictures past 150 MB: the oldest films' go. */
+    private fun trim() = runCatching {
+        val dirs = cacheRoot.listFiles()?.filter { it.isDirectory }?.sortedBy { it.lastModified() } ?: return@runCatching
+        var size = dirs.sumOf { d -> d.listFiles()?.sumOf { it.length() } ?: 0L }
+        for (d in dirs) { if (size < 150L shl 20) break; val s = d.listFiles()?.sumOf { it.length() } ?: 0L; d.deleteRecursively(); size -= s }
+    }
+}

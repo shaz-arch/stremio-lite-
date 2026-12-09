@@ -211,6 +211,7 @@ class PlayerActivity : ComponentActivity() {
         val r = OwnPlayer.request ?: run { finish(); return }
         req = r
         PlayerPrefs.init(this)
+        PreviewData.init(this)
         tv = isTv()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -375,6 +376,7 @@ class PlayerActivity : ComponentActivity() {
         ui.dur = p.duration.takeIf { it > 0 } ?: 0L
         ui.buffered = p.bufferedPosition
         if (now - lastKept > 5_000) { lastKept = now; keepResult() }
+        keys?.let { k -> k.pos = ui.pos; k.hold = ui.loading; if (ui.target == null) { k.focus = -1; lastFocus = -1 } }
         if (ui.visible && ui.playing && ui.target == null && !ui.panel && now - ui.shownAt > 4_000) ui.visible = false
         skipCheck(now)
         nextCheck(now)
@@ -642,31 +644,21 @@ class PlayerActivity : ComponentActivity() {
     }
 
     // ── Seek previews ────────────────────────────────────────────────────
-    // A strip of small pictures across the whole film, made in the background while it plays, so
-    // moving shows the nearest one at once. They're taken by a second, silent copy of this player
-    // (paused, jumping from key picture to key picture into a hidden surface): the same way the film
-    // itself is read and decoded, so whatever plays here previews too. (The phone's own picture
-    // reader came back black for some films.) Coarse first, then the gaps; where you're moving to
-    // first; gently, and never while the film itself is loading. Not on mobile data, and not for 4K
-    // on a TV (a second 4K decoder can upset the film's own).
+    // A strip of small pictures across the whole film, so moving shows the nearest one at once.
+    // Made from the file's own key frames where it can be ([KeyPreviews]: an MKV's index, one small
+    // read per picture, kept on the device); otherwise by a second, silent copy of this player
+    // (paused, key picture to key picture, into a hidden surface). Not for 4K on a TV (a second 4K
+    // decoder can upset the film's own); on mobile data a heavy film only where you move.
 
-    private var strip: Array<android.graphics.Bitmap?> = emptyArray()
+    private var strip: Array<ByteArray?> = emptyArray()
     private var stripStep = 0L
-    private var order = IntArray(0)
-    private var orderAt = 0
-    private var wanted = -1
+    private val none = ByteArray(0)
+    private val shown = android.util.LruCache<Int, ImageBitmap>(24)
+    private var keys: KeyPreviews? = null
+    private var keyFailed = false
     private var stripOn = false
     private var stripDone = false
-    private var grab: ExoPlayer? = null
-    private var grabView: android.view.TextureView? = null
-    private var grabAt = -1
-    private var grabSeq = 0
-    private var grabTries = 0
-    private var grabMisses = 0
-    private var lastSig = 0L
-    private var made = 0
-    private var stripStarted = 0L
-    private var meteredNoted = false
+    private var lastFocus = -1L
 
     private fun previewsAllowed() = PlayerPrefs.previews && !(tv && (player?.videoSize?.height ?: 0) > 1100)
 
@@ -676,22 +668,71 @@ class PlayerActivity : ComponentActivity() {
         return cm.isActiveNetworkMetered
     }
 
+    private fun counted() { ui.made = strip.count { it != null }; ui.of = strip.size }
+
+    private fun place(i: Int, jpg: ByteArray?) {
+        if (i !in strip.indices) return
+        strip[i] = jpg ?: none
+        shown.remove(i)
+        counted()
+        showThumb()
+    }
+
     /** Starts (or carries on) the strip once the film's length is known. */
     private fun startStrip() {
         val dur = player?.duration?.takeIf { it > 0 } ?: return
-        if (stripOn || stripDone || !previewsAllowed() || grabView == null) return
-        if (metered()) { if (!meteredNoted) { meteredNoted = true; DebugLog.add("Player: previews: not on mobile data") }; return }
-        if (strip.isEmpty()) {
-            stripStep = maxOf(10_000L, dur / 200)
-            val n = (dur / stripStep).toInt() + 1
-            strip = arrayOfNulls(n)
-            val seen = BooleanArray(n)
-            val o = ArrayList<Int>(n)
-            for (gap in intArrayOf(8, 4, 2, 1)) for (i in 0 until n step gap) if (!seen[i]) { seen[i] = true; o += i }
-            order = o.toIntArray()
-            stripStarted = System.currentTimeMillis()
-        }
+        if (stripOn || stripDone || !previewsAllowed()) return
         stripOn = true
+        if (!keyFailed) startKeys(dur) else startGrab(dur)
+    }
+
+    private fun startKeys(dur: Long) {
+        val k = KeyPreviews(
+            url = req.url, ua = app.stremiolite.Http.userAgent, durMs = dur, tv = tv,
+            key = req.videoId.ifEmpty { req.url.hashCode().toString() },
+            cacheRoot = java.io.File(cacheDir, "previews").apply { mkdirs() },
+            metered = { metered() }, main = main,
+            ready = { step, n -> if (strip.size != n || stripStep != step) { strip = arrayOfNulls(n); stripStep = step; shown.evictAll() }; counted() },
+            put = { i, jpg -> place(i, jpg) },
+            failed = { why ->
+                DebugLog.add("Player: previews: not from the file itself ($why): the player's way")
+                keys = null; keyFailed = true; stripOn = false; startStrip()
+            },
+            broken = { why ->
+                DebugLog.add("Player: previews: the file's own way stopped ($why): the player's way for the rest")
+                keys = null; keyFailed = true; stripOn = false; startStrip()
+            },
+            log = { m -> main.post { DebugLog.add("Player: $m") } },
+        )
+        keys = k
+        k.pos = ui.pos
+        k.start()
+    }
+
+    // The player's way (any file, a little slower): a second, silent copy, its pictures into a hidden surface.
+    private var grab: ExoPlayer? = null
+    private var grabView: android.view.TextureView? = null
+    private var grabOrder = IntArray(0)
+    private var grabOrderAt = 0
+    private var wanted = -1
+    private var grabAt = -1
+    private var grabSeq = 0
+    private var grabTries = 0
+    private var grabMisses = 0
+    private var lastSig = 0L
+    private var grabMade = 0
+    private var grabStarted = 0L
+
+    private fun startGrab(dur: Long) {
+        if (grabView == null) { stripOn = false; return }
+        if (metered() && !PreviewData.mobile) { DebugLog.add("Player: previews: not on mobile data for this file"); stripOn = false; stripDone = true; return }
+        if (strip.isEmpty()) { stripStep = maxOf(10_000L, dur / 200); strip = arrayOfNulls((dur / stripStep).toInt() + 1); counted() }
+        val n = strip.size
+        val seen = BooleanArray(n)
+        val o = ArrayList<Int>(n)
+        for (gap in intArrayOf(8, 4, 2, 1)) for (i in 0 until n step gap) if (!seen[i]) { seen[i] = true; o += i }
+        grabOrder = o.toIntArray(); grabOrderAt = 0
+        grabStarted = System.currentTimeMillis()
         if (grab == null) grab = buildGrab()
         nextGrab()
     }
@@ -704,7 +745,6 @@ class PlayerActivity : ComponentActivity() {
             .setUserAgent(app.stremiolite.Http.userAgent)
         val g = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http)))
-            // Only what's needed for one picture at each stop.
             .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(1_000, 2_000, 250, 250).build())
             .build()
         g.trackSelectionParameters = g.trackSelectionParameters.buildUpon()
@@ -718,9 +758,9 @@ class PlayerActivity : ComponentActivity() {
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) frameIn() }
             override fun onPlayerError(e: PlaybackException) {
                 grabMisses++
-                if (grabAt >= 0) strip[grabAt] = EMPTY
+                if (grabAt >= 0) place(grabAt, null)
                 grabAt = -1
-                if (grabMisses >= 6) { DebugLog.add("Player: previews: stopped (${e.errorCodeName})"); endStrip(); return }
+                if (grabMisses >= 6) { DebugLog.add("Player: previews: stopped (${e.errorCodeName})"); endGrab(); return }
                 main.postDelayed({ if (stripOn) { g.prepare(); nextGrab() } }, 3_000)
             }
         })
@@ -729,64 +769,60 @@ class PlayerActivity : ComponentActivity() {
         return g
     }
 
-    /** The next stop: near where you're moving to, else the next in the coarse-to-fine order. */
     private fun nextGrab() {
-        if (!stripOn) return
+        if (!stripOn || keys != null) return
         val g = grab ?: return
-        // The film's own loading comes first.
         if (ui.loading && wanted < 0) { main.postDelayed({ nextGrab() }, 1_000); return }
         val n = strip.size
         val w = wanted
         var i = if (w >= 0) (0..6).flatMap { listOf(w + it, w - it) }.firstOrNull { it in 0 until n && strip[it] == null } else null
         if (i == null) {
             wanted = -1
-            while (orderAt < order.size && strip[order[orderAt]] != null) orderAt++
-            i = order.getOrNull(orderAt)
+            while (grabOrderAt < grabOrder.size && strip[grabOrder[grabOrderAt]] != null) grabOrderAt++
+            i = grabOrder.getOrNull(grabOrderAt)
         }
-        if (i == null) { endStrip(); return }
+        if (i == null) { endGrab(); return }
         grabAt = i
         grabTries = 0
         val seq = ++grabSeq
         g.seekTo(i * stripStep)
-        // A stop that doesn't come in 10 s is left.
-        main.postDelayed({ if (seq == grabSeq && grabAt == i) { strip[i] = EMPTY; grabAt = -1; nextGrab() } }, 10_000)
+        main.postDelayed({ if (seq == grabSeq && grabAt == i) { place(i, null); grabAt = -1; nextGrab() } }, 10_000)
     }
 
     private fun frameIn() { val seq = grabSeq; main.postDelayed({ take(seq) }, 120) }
 
-    /** The picture at this stop, from the hidden surface (tried again if it's still the last one). */
     private fun take(seq: Int) {
         if (seq != grabSeq || grabAt < 0) return
         val at = grabAt
         val b = runCatching { grabView?.getBitmap(256, 144) }.getOrNull()
         val sig = b?.let { signature(it) } ?: 0L
         if ((b == null || sig == lastSig) && ++grabTries < 4) { main.postDelayed({ take(seq) }, 200); return }
-        if (b != null && sig != lastSig && !blank(b)) { strip[at] = b; made++; lastSig = sig } else strip[at] = EMPTY
+        val jpg = if (b != null && sig != lastSig && !blank(b)) {
+            lastSig = sig; grabMade++
+            java.io.ByteArrayOutputStream().also { o -> b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 72, o) }.toByteArray()
+        } else null
         grabAt = -1
-        ui.made = strip.count { it != null }
-        ui.of = strip.size
-        showThumb()
-        main.postDelayed({ nextGrab() }, if (wanted >= 0) 0 else if (ui.playing) 300 else 80)
+        place(at, jpg)
+        main.postDelayed({ nextGrab() }, if (wanted >= 0) 0 else if (ui.playing) 250 else 60)
     }
 
-    /** A few pixels' worth, to tell one picture from the last. */
     private fun signature(b: android.graphics.Bitmap): Long {
         var h = 17L
         for (y in 1..5) for (x in 1..5) h = h * 31 + b.getPixel(b.width * x / 6, b.height * y / 6)
         return h
     }
 
-    private fun endStrip() {
+    private fun endGrab() {
         stripOn = false
         stripDone = true
-        DebugLog.add("Player: previews: $made pictures in ${(System.currentTimeMillis() - stripStarted) / 1000} s" + if (strip.none { it == null }) " (all)" else "")
-        ui.made = ui.of
+        DebugLog.add("Player: previews: $grabMade pictures in ${(System.currentTimeMillis() - grabStarted) / 1000} s (the player's way)")
         grab?.release(); grab = null
     }
 
-    /** Paused (the app in the background, previews switched off): the second player let go of. */
+    /** Paused (the app in the background, previews switched off): both ways let go. */
     private fun stopStrip() {
         stripOn = false
+        keys?.stop(); keys = null
         grabSeq++
         grabAt = -1
         grab?.release(); grab = null
@@ -794,11 +830,12 @@ class PlayerActivity : ComponentActivity() {
 
     /** Where it's moving to now: the nearest picture there is, at once, and that spot made next. */
     private fun preview(ms: Long) {
-        if (!previewsAllowed() || strip.isEmpty() && (player?.duration ?: 0) <= 0) return
-        if (strip.isEmpty()) startStrip()
-        if (stripStep <= 0) return
-        wanted = (ms / stripStep).toInt().coerceIn(0, strip.size - 1)
+        if (!previewsAllowed()) return
         if (!stripOn && !stripDone) startStrip()
+        val d = if (lastFocus < 0) 0 else java.lang.Long.signum(ms - lastFocus)
+        lastFocus = ms
+        keys?.let { it.dir = d; it.focus = ms }
+        if (stripStep > 0 && strip.isNotEmpty()) wanted = (ms / stripStep).toInt().coerceIn(0, strip.size - 1)
         showThumb()
     }
 
@@ -817,10 +854,12 @@ class PlayerActivity : ComponentActivity() {
         val t = ui.target ?: return
         if (strip.isEmpty() || stripStep <= 0) return
         val c = (t / stripStep).toInt().coerceIn(0, strip.size - 1)
-        for (d in 0 until strip.size) {
-            strip.getOrNull(c - d)?.takeIf { it !== EMPTY }?.let { ui.thumb = it.asImageBitmap(); return }
-            strip.getOrNull(c + d)?.takeIf { it !== EMPTY }?.let { ui.thumb = it.asImageBitmap(); return }
-            if (d > 12) break
+        for (d in 0..12) for (i in intArrayOf(c - d, c + d)) {
+            val jpg = strip.getOrNull(i) ?: continue
+            if (jpg.isEmpty()) continue
+            val img = shown.get(i) ?: android.graphics.BitmapFactory.decodeByteArray(jpg, 0, jpg.size)?.asImageBitmap()?.also { shown.put(i, it) } ?: continue
+            ui.thumb = img
+            return
         }
     }
 
@@ -1075,9 +1114,6 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 }
-
-/** A spot in the preview strip that couldn't be made (not tried again). */
-private val EMPTY: android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.RGB_565)
 
 /** "12:09" or "1:02:45". */
 object PlayClock {

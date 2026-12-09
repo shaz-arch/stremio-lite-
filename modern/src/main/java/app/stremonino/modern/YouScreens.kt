@@ -230,6 +230,8 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
                 toggle("Trailer sound", TrailerPreviews.sound, tv) { TrailerPreviews.toggleSound(); ver++ }
                 if (!tv) toggle("Trailers on mobile data", TrailerPreviews.mobileData, tv) { TrailerPreviews.toggleMobileData(); ver++ }
             }
+            // Seek previews in Stremonino's player: light films on mobile data anyway; heavier ones with this on.
+            if (!tv) { PreviewData.init(c); toggle("Seek previews on mobile data", PreviewData.mobile, tv) { PreviewData.mobile = !PreviewData.mobile; ver++ } }
             toggle("Hide spoilers", Shared.flag("hideSpoilers"), tv) { Shared.putFlag("hideSpoilers", !Shared.flag("hideSpoilers")); Shared.send(); ver++ }
             toggle("Follow shows I start", Shared.flag("autoFollow"), tv) { Shared.putFlag("autoFollow", !Shared.flag("autoFollow")); Shared.send(); ver++ }
             line("Sleep timer", (if (Sleep.on) Sleep.summary() else "off") + " ›", tv) { Pages.open(SleepPage) }
