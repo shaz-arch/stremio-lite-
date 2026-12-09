@@ -35,6 +35,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.layout.wrapContentWidth
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -341,28 +344,37 @@ private fun Content(tab: Tab, tv: Boolean, onOpen: (Meta) -> Unit, onSignOut: ()
     }
 }
 
+/**
+ * The phone's tabs: equal widths, and an amber pill behind the current tab's icon that glides to the
+ * next one you pick (the app's one motion, as the stick's menu bar and the player's time left).
+ */
 @Composable
 private fun BottomTabs(current: Tab, pick: (Tab) -> Unit) {
+    val tabs = shownTabs()
     Column(Modifier.fillMaxWidth().background(Ink.bar)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
-        Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 6.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-        ) {
-            shownTabs().forEach { t ->
-                val color = if (t == current) Ink.amber else Ink.dim
-                Column(
-                    Modifier.clip(RoundedCornerShape(10.dp)).clickable { pick(t) }
-                        .widthIn(min = 60.dp).heightIn(min = 48.dp).padding(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val n = needsYou(t)
-                    Box {
-                        TabIcon(t, color)
-                        if (n > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp)) { CountBadge(n) }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 6.dp, bottom = 8.dp)) {
+            val cell = maxWidth / tabs.size.coerceAtLeast(1)
+            val at = tabs.indexOf(current).coerceAtLeast(0)
+            val x by androidx.compose.animation.core.animateDpAsState(cell * at + (cell - 56.dp) / 2, Motion.glide(320), label = "tabPill")
+            Box(Modifier.offset(x = x, y = 4.dp).size(56.dp, 32.dp).clip(RoundedCornerShape(16.dp)).background(Ink.amber))
+            Row(Modifier.fillMaxWidth()) {
+                tabs.forEach { t ->
+                    val here = t == current
+                    val ink by androidx.compose.animation.animateColorAsState(if (here) Ink.onAmber else Ink.dim, Motion.fade(220), label = "tabInk")
+                    val word by androidx.compose.animation.animateColorAsState(if (here) Ink.amber else Ink.dim, Motion.fade(220), label = "tabWord")
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { pick(t) }.heightIn(min = 48.dp).padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val n = needsYou(t)
+                        Box(Modifier.height(32.dp), contentAlignment = Alignment.Center) {
+                            TabIcon(t, ink)
+                            if (n > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 12.dp, y = (-2).dp)) { CountBadge(n) }
+                        }
+                        Text(t.label, fontFamily = Body, fontWeight = if (here) FontWeight.SemiBold else FontWeight.Normal, fontSize = T.small, color = word)
                     }
-                    Text(t.label, fontFamily = Body, fontWeight = if (t == current) FontWeight.SemiBold else FontWeight.Normal, fontSize = T.small, color = color)
                 }
             }
         }
@@ -420,8 +432,32 @@ private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content:
         // The screen dims as the menu opens (and clears as it shuts), on the app's one curve.
         val dim by androidx.compose.animation.core.animateFloatAsState(if (opened) 1f else 0f, Motion.glide(260), label = "dim")
         if (dim > 0.01f) Box(Modifier.fillMaxSize().background(Ink.groundAt(0.6f * dim)))
+        // One amber bar marks where you are: the tab you're on while the menu is shut; the item the remote
+        // is on once it opens. It stretches as the menu widens and glides from row to row (the player's
+        // time-left slide, the app's one motion), so nothing in the menu jumps or changes size.
+        val rows = remember { androidx.compose.runtime.mutableStateMapOf<Int, Pair<Float, Float>>() }
+        var lit by remember { mutableStateOf(-2) }
+        var railTop by remember { mutableStateOf(0f) }
+        val litRow = if (opened && lit != -2) lit else tabs.indexOf(current)
+        val target = rows[litRow]
+        val barY = remember { androidx.compose.animation.core.Animatable(-1f) }
+        val barH = remember { androidx.compose.animation.core.Animatable(-1f) }
+        LaunchedEffect(target) {
+            val t = target ?: return@LaunchedEffect
+            if (barY.value < 0f) { barY.snapTo(t.first); barH.snapTo(t.second) }
+            else { launch { barH.animateTo(t.second, Motion.glide(240)) }; barY.animateTo(t.first, Motion.glide(240)) }
+        }
+        val labels by androidx.compose.animation.core.animateFloatAsState(if (opened) 1f else 0f, Motion.glide(260), label = "labels")
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        Box(Modifier.width(width).fillMaxHeight().background(Ink.bar).clipToBounds()
+            .onGloballyPositioned { railTop = it.positionInRoot().y }) {
+            if (barY.value >= 0f) with(density) {
+                Box(Modifier.padding(start = 12.dp).offset { androidx.compose.ui.unit.IntOffset(0, (barY.value - railTop).toInt()) }
+                    .width(width - 24.dp).height(barH.value.toDp()).clip(RoundedCornerShape(12.dp)).background(Ink.amber))
+            }
         Column(
-            Modifier.width(width).fillMaxHeight().background(Ink.bar)
+            Modifier.fillMaxHeight()
+
                 .onFocusChanged { railHas = it.hasFocus }
                 // Right goes back to the very thing the remote left on the screen (not whatever is nearest
                 // the menu item, which in a list was often the line below).
@@ -437,9 +473,12 @@ private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content:
         ) {
             // Who's watching: the profile's name when open, its initial when shut; OK goes to Who's watching.
             val who = Profiles.current()?.name?.ifBlank { null } ?: "Stremonino"
-            WhoItem(who, opened) { WhoNav.ask() }
-            tabs.forEach { t ->
-                RailItem(t, t == current, opened, needsYou(t), if (t == current) Modifier.focusRequester(here) else Modifier) { pick(t) }
+            fun Modifier.row(i: Int) = this
+                .onGloballyPositioned { c -> rows[i] = c.positionInRoot().y to c.size.height.toFloat() }
+                .onFocusChanged { if (it.isFocused) lit = i else if (lit == i) lit = -2 }
+            WhoItem(who, labels, litRow == -1, Modifier.row(-1)) { WhoNav.ask() }
+            tabs.forEachIndexed { i, t ->
+                RailItem(t, t == current, labels, litRow == i, needsYou(t), (if (t == current) Modifier.focusRequester(here) else Modifier).row(i)) { pick(t) }
             }
             // The clock (You › Look), under the menu.
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
@@ -456,56 +495,68 @@ private fun TvFrame(current: Tab, atRoot: Boolean, pick: (Tab) -> Unit, content:
                 }
             }
         }
-    }
-}
-
-/** The top of the TV menu: who's watching (the name, or its initial when shut); OK changes profile. */
-@Composable
-private fun WhoItem(who: String, opened: Boolean, click: () -> Unit) {
-    val ring = rememberFocus()
-    val shape = RoundedCornerShape(12.dp)
-    Box(
-        Modifier.padding(bottom = 14.dp).fillMaxWidth().heightIn(min = 56.dp).focusLook(ring, shape, note = false).clip(shape)
-            .background(if (ring.on) Ink.raised else Color.Transparent)
-            .clickable { click() }
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        androidx.compose.animation.Crossfade(opened, animationSpec = Motion.fade(220), label = "who") { o ->
-            if (o) Column {
-                Text(who, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text,
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text("Switch profile", fontFamily = Body, fontSize = T.small, color = if (ring.on) Ink.amber else Ink.dim, maxLines = 1)
-            } else Text(who.take(1).uppercase(), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.amber, maxLines = 1)
         }
     }
 }
 
-/** One tab in the TV menu: its icon (with the Basket's count), and its name once the menu is open. */
+/** The menu's inner width: its rows keep it as the menu widens (clipped, not re-laid out). */
+private val RAIL_INNER = RAIL_OPEN - 24.dp
+
+/**
+ * The top of the TV menu: who's watching. Shut, the name's first letter, centred over the icons; as the
+ * menu opens the rest of the name and "Switch profile" fade in beside it. OK changes profile.
+ */
 @Composable
-private fun RailItem(t: Tab, on: Boolean, opened: Boolean, count: Int, modifier: Modifier, click: () -> Unit) {
-    val ring = rememberFocus()
-    val shape = RoundedCornerShape(12.dp)
-    val color = if (on) Ink.onAmber else if (ring.on) Ink.text else Ink.dim
+private fun WhoItem(who: String, labels: Float, lit: Boolean, modifier: Modifier, click: () -> Unit) {
+    val style = androidx.compose.ui.text.TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading)
+    val first = who.take(1).uppercase()
+    // The letter's own width, so its middle sits on the icons' middle (they're 16dp in, IconSize.big wide).
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val icon = IconSize.big
+    val letter = with(density) { measurer.measure(first, style).size.width.toDp() }
+    val inset = 16.dp + ((icon - letter) / 2).coerceAtLeast(0.dp)
+    val ink by androidx.compose.animation.animateColorAsState(if (lit) Ink.onAmber else Ink.text, Motion.fade(200), label = "whoInk")
+    val mark by androidx.compose.animation.animateColorAsState(if (lit) Ink.onAmber else Ink.amber, Motion.fade(200), label = "whoMark")
+    Column(
+        Modifier.padding(bottom = 14.dp).then(modifier).wrapContentWidth(Alignment.Start, unbounded = true).width(RAIL_INNER).heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(12.dp)).clickable { click() }.padding(start = inset, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row {
+            Text(first, style = style, color = mark, maxLines = 1)
+            Text(who.drop(1), style = style, color = ink, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = labels })
+        }
+        Text("Switch profile", fontFamily = Body, fontSize = T.small, color = if (lit) Ink.onAmber else Ink.dim, maxLines = 1,
+            modifier = Modifier.graphicsLayer { alpha = labels })
+    }
+}
+
+/**
+ * One tab in the TV menu: its icon (with the Basket's count) and its name, which fades and slides in as
+ * the menu opens. The amber bar behind it is the menu's own (it glides between rows).
+ */
+@Composable
+private fun RailItem(t: Tab, on: Boolean, labels: Float, lit: Boolean, count: Int, modifier: Modifier, click: () -> Unit) {
+    val color by androidx.compose.animation.animateColorAsState(
+        if (lit) Ink.onAmber else if (on) Ink.amber else Ink.text, Motion.fade(200), label = "railInk")
+    val shift = with(androidx.compose.ui.platform.LocalDensity.current) { (-10).dp.toPx() }
     Row(
-        modifier.fillMaxWidth().heightIn(min = buttonHeight(true)).focusLook(ring, shape, note = false).clip(shape)
-            .background(if (on) Ink.amber else if (ring.on) Ink.raised else Color.Transparent)
-            .clickable { click() }
+        modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(RAIL_INNER).heightIn(min = buttonHeight(true))
+            .clip(RoundedCornerShape(12.dp)).clickable { click() }
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box {
             TabIcon(t, color)
-            if (count > 0 && !opened) Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp)) { CountBadge(count) }
+            if (count > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp).graphicsLayer { alpha = 1f - labels }) { CountBadge(count) }
         }
-        androidx.compose.animation.AnimatedVisibility(opened, Modifier.weight(1f),
-            enter = androidx.compose.animation.fadeIn(Motion.fade(260)), exit = androidx.compose.animation.fadeOut(Motion.fade(120))) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(t.label, fontFamily = Body, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, fontSize = T.title,
-                    color = color, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
-                if (count > 0) CountBadge(count)
-            }
+        Row(Modifier.weight(1f).graphicsLayer { alpha = labels; translationX = shift * (1f - labels) }, verticalAlignment = Alignment.CenterVertically) {
+            Text(t.label, fontFamily = Body, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, fontSize = T.title,
+                color = color, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
+            if (count > 0) CountBadge(count)
         }
     }
 }

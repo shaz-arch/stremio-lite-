@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.ShoppingCartCheckout
@@ -1079,7 +1080,7 @@ private fun StreamCard(text: String, detail: String, mark: String, picked: Boole
  */
 @Composable
 private fun RoundAction(icon: ImageVector, label: String, on: Boolean, tv: Boolean, modifier: Modifier = Modifier, count: Int = 0,
-                        nudge: Boolean = false, click: () -> Unit) {
+                        nudge: Boolean = false, circle: androidx.compose.ui.unit.Dp = 48.dp, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(50)
     val color = if (on) Ink.onAmber else if (nudge) Ink.amber else Ink.text
@@ -1112,12 +1113,12 @@ private fun RoundAction(icon: ImageVector, label: String, on: Boolean, tv: Boole
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(
-                Modifier.size(48.dp).clip(shape).background(if (on) Ink.amber else Color.Transparent)
+                Modifier.size(circle).clip(shape).background(if (on) Ink.amber else Color.Transparent)
                     .border(if (nudge) 2.dp else 1.dp, edge, shape),
                 contentAlignment = Alignment.Center,
             ) { glyph() }
             Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.small, color = if (nudge) Ink.amber else Ink.text,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 1, softWrap = false, modifier = Modifier.wrapContentWidth(Alignment.CenterHorizontally, unbounded = true))
         }
     }
 }
@@ -1215,26 +1216,31 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
     val canTrailer = f != null && (f.trailerUrl.isNotBlank() || tmdb.isNotBlank())
     val nudge = type == "movie" && nothingPlays && !following
     // A phone spreads the six across; a TV keeps them together after Play best.
+    // A phone: six circles spread edge to edge (the first on the text's left edge, the last on the right),
+    // as big as fit up to 48dp; their words may reach a little past the circles.
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.then(if (tv) Modifier else Modifier.fillMaxWidth())) {
+    val circle = if (tv) 48.dp else minOf(48.dp, (maxWidth - 6.dp * 5) / 6)
     Row(
         Modifier.then(if (tv) Modifier else Modifier.fillMaxWidth()),
         horizontalArrangement = if (tv) Arrangement.spacedBy(14.dp) else Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
     ) {
-        val each = if (tv) Modifier else Modifier.width(58.dp)
+        val each = if (tv) Modifier else Modifier.width(circle)
         // On a TV each button has its place on the page's map (Left and Right go along them).
         fun at(i: Int): Modifier = if (nav == null) each else each.focusRequester(nav.acts[i]).onFocusChanged { nav.held("act$i", it.hasFocus); if (it.hasFocus) { nav.at = Zone.ACTIONS; nav.act = i } }
-        RoundAction(Icons.Outlined.ShoppingBasket, if (ready.isEmpty()) "Basket" else "In $ready", ready.isNotEmpty(), tv, at(0)) { open = "basket" }
-        RoundAction(Icons.Outlined.ShoppingCartCheckout, if (basket) "In Checkout" else "Checkout", basket, tv, at(1)) {
+        RoundAction(Icons.Outlined.ShoppingBasket, if (ready.isEmpty()) "Basket" else "In $ready", ready.isNotEmpty(), tv, at(0), circle = circle) { open = "basket" }
+        RoundAction(Icons.Outlined.ShoppingCartCheckout, if (basket) "In Checkout" else "Checkout", basket, tv, at(1), circle = circle) {
             MyQueue.toggleBasket(id, type, name, year)
             note = if (basket) "Taken off Checkout" else "In Checkout: its streams are checked, then you choose where it goes (Basket › Checkout)"
         }
-        RoundAction(Icons.Outlined.BookmarkBorder, if (lists > 0) "On $lists list${if (lists == 1) "" else "s"}" else "Lists", lists > 0, tv, at(2), count = lists) { open = "lists" }
+        RoundAction(Icons.Outlined.BookmarkBorder, if (lists > 0) "On $lists list${if (lists == 1) "" else "s"}" else "Lists", lists > 0, tv, at(2), circle = circle, count = lists) { open = "lists" }
         RoundAction(if (following) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone, if (following) "Following" else "Follow",
-            following, tv, at(3), nudge = nudge) { open = "follow" }
+            following, tv, at(3), nudge = nudge, circle = circle) { open = "follow" }
         val liked = LikesModel.of(id)
         RoundAction(if (liked == app.stremiolite.Likes.DOWN) androidx.compose.material.icons.Icons.Outlined.ThumbDown else androidx.compose.material.icons.Icons.Outlined.ThumbUp,
-            LikesModel.word(liked), liked != null, tv, at(4)) { open = "like" }
-        RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(5)) { open = "more" }
+            LikesModel.word(liked), liked != null, tv, at(4), circle = circle) { open = "like" }
+        RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(5), circle = circle) { open = "more" }
+    }
     }
     // A download under way or done (phone) shows here; starting one is in More.
     if (!tv && w != null && Offline.item(w.videoId) != null) DownloadButtons(w, f)

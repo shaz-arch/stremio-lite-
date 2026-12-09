@@ -432,9 +432,10 @@ fun ScreenTop(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (back != null && !tv) BackArrow(back)
+            // The title takes the room left, so the actions sit flush with the right edge (a title that
+            // didn't fill its share, with a spacer beside it, left them short of it).
             Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Spacer(Modifier.weight(1f))
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             actions()
         }
         if (line.isNotEmpty()) Text(line, fontFamily = Body, fontSize = T.label, color = Ink.dim)
