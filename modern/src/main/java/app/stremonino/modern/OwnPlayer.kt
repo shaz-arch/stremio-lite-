@@ -674,6 +674,9 @@ class PlayerActivity : ComponentActivity() {
             var m: android.media.MediaMetadataRetriever? = null
             var fails = 0
             var made = 0
+            var tried = 0
+            var blanks = 0
+            var fullWay = false
             val t0 = System.currentTimeMillis()
             try {
                 m = android.media.MediaMetadataRetriever().apply {
@@ -692,11 +695,31 @@ class PlayerActivity : ComponentActivity() {
                         order.getOrNull(k)
                     } ?: break
                     val us = at * stripStep * 1000
+                    // Some files' pictures come back black from the quick, scaled way: then the full
+                    // picture, shrunk here; and if those are black too, no previews for this file.
                     val bmp = runCatching {
-                        if (android.os.Build.VERSION.SDK_INT >= 27) m.getScaledFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 144)
-                        else m.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        if (!fullWay && android.os.Build.VERSION.SDK_INT >= 27) m.getScaledFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 144)
+                        else m.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { b ->
+                            if (b.width <= 320) b else android.graphics.Bitmap.createScaledBitmap(b, 256, (256f * b.height / b.width).toInt().coerceAtLeast(1), true).also { b.recycle() }
+                        }
                     }.getOrNull()
-                    if (bmp == null) { fails++; strip[at] = EMPTY } else { fails = 0; strip[at] = bmp; made++ }
+                    val blank = bmp != null && blank(bmp)
+                    tried++
+                    if (blank) blanks++
+                    if (bmp == null || blank) { fails += if (bmp == null) 1 else 0; strip[at] = EMPTY } else { fails = 0; strip[at] = bmp; made++ }
+                    // Mostly black so far: the other way, once; still black: stop (nothing rather than black boxes).
+                    if (tried >= 8 && made == 0 && blanks >= 6) {
+                        if (!fullWay) {
+                            fullWay = true; tried = 0; blanks = 0
+                            for (j in strip.indices) if (strip[j] === EMPTY) strip[j] = null
+                            k = 0
+                            main.post { DebugLog.add("Player: previews: pictures came back black, trying the full way") }
+                        } else {
+                            main.post { DebugLog.add("Player: previews: this file's pictures come back black here: none for it"); ui.of = 0 }
+                            stripDone = true
+                            break
+                        }
+                    }
                     val filled = strip.count { it != null }
                     main.post { ui.made = filled; ui.of = n }
                     main.post { showThumb() }
@@ -728,6 +751,17 @@ class PlayerActivity : ComponentActivity() {
         wanted = (ms / stripStep).toInt().coerceIn(0, strip.size - 1)
         if (!stripOn && !stripDone) startStrip()
         showThumb()
+    }
+
+    /** All but black (a decoder that couldn't, rather than a dark scene: those still have some light). */
+    private fun blank(b: android.graphics.Bitmap): Boolean {
+        var top = 0
+        for (y in 1..7) for (x in 1..7) {
+            val c = b.getPixel(b.width * x / 8, b.height * y / 8)
+            val l = (android.graphics.Color.red(c) * 3 + android.graphics.Color.green(c) * 6 + android.graphics.Color.blue(c)) / 10
+            if (l > top) top = l
+        }
+        return top < 12
     }
 
     private fun showThumb() {
