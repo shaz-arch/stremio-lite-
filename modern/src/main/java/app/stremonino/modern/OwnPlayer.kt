@@ -200,6 +200,9 @@ class PlayerActivity : ComponentActivity() {
         var thumb by mutableStateOf<ImageBitmap?>(null)
         var pip by mutableStateOf(false)
         var delay by mutableLongStateOf(0L)
+        /** Seek previews made so far, of how many (0 of 0: not started). */
+        var made by mutableIntStateOf(0)
+        var of by mutableIntStateOf(0)
         var speed by mutableStateOf(1f)
     }
 
@@ -694,6 +697,8 @@ class PlayerActivity : ComponentActivity() {
                         else m.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     }.getOrNull()
                     if (bmp == null) { fails++; strip[at] = EMPTY } else { fails = 0; strip[at] = bmp; made++ }
+                    val filled = strip.count { it != null }
+                    main.post { ui.made = filled; ui.of = n }
                     main.post { showThumb() }
                     // Gentle while it plays and nobody's moving: the film's own loading comes first.
                     if (wanted < 0) Thread.sleep(if (ui.playing) 250 else 60)
@@ -703,6 +708,7 @@ class PlayerActivity : ComponentActivity() {
             } finally {
                 runCatching { m?.release() }
                 val all = strip.none { it == null }
+                if (all) main.post { ui.made = n; ui.of = n }
                 main.post {
                     if (made > 0) DebugLog.add("Player: previews: $made pictures in ${(System.currentTimeMillis() - t0) / 1000} s" + if (all) " (all)" else "")
                 }
@@ -805,9 +811,12 @@ class PlayerActivity : ComponentActivity() {
                             Text(r.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = white, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (r.line.isNotEmpty()) Text(r.line, fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        val left = (ui.dur - ui.pos).coerceAtLeast(0)
-                        if (ui.dur > 0) Text("ends " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK).format(java.util.Date(System.currentTimeMillis() + (left / ui.speed).toLong())),
-                            fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
+                        if (ui.dur > 0) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Ends(white, amber)
+                            // Seek previews still being made: a quiet count while they are.
+                            if (PlayerPrefs.previews && ui.of > 0 && ui.made < ui.of)
+                                Text("previews ${ui.made * 100 / ui.of}%", fontFamily = Mono, fontSize = T.small, color = white.copy(alpha = 0.5f))
+                        }
                         if (!tv) {
                             Spacer(Modifier.width(12.dp))
                             Box(Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { openPanel() }, contentAlignment = Alignment.Center) {
@@ -867,6 +876,34 @@ class PlayerActivity : ComponentActivity() {
                 exit = slideOutHorizontally(Motion.leave(260)) { it } + fadeOut(Motion.fade(160))) {
                 Panel(amber, white)
             }
+        }
+    }
+
+    /** When it ends (a full circle) and, before the half-way point, when it's half watched (a half circle). */
+    @Composable
+    private fun Ends(white: Color, amber: Color) {
+        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK)
+        val now = System.currentTimeMillis()
+        val end = now + ((ui.dur - ui.pos).coerceAtLeast(0) / ui.speed).toLong()
+        val half = if (ui.pos < ui.dur / 2) now + ((ui.dur / 2 - ui.pos) / ui.speed).toLong() else null
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (half != null) {
+                Circle(white, half = true)
+                Text(fmt.format(java.util.Date(half)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
+                Spacer(Modifier.width(6.dp))
+            }
+            Circle(white, half = false)
+            Text(fmt.format(java.util.Date(end)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
+        }
+    }
+
+    @Composable
+    private fun Circle(c: Color, half: Boolean) {
+        androidx.compose.foundation.Canvas(Modifier.size(12.dp)) {
+            val st = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
+            drawCircle(c.copy(alpha = 0.8f), radius = size.minDimension / 2 - st.width / 2, style = st)
+            if (half) drawArc(c.copy(alpha = 0.8f), 90f, 180f, useCenter = true)
+            else drawCircle(c.copy(alpha = 0.8f))
         }
     }
 

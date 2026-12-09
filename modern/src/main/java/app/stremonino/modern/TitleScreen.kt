@@ -720,7 +720,9 @@ private fun FindingLine(tv: Boolean) {
     val n by pulse.animateFloat(0f, 4f, androidx.compose.animation.core.infiniteRepeatable(
         androidx.compose.animation.core.tween(1600, easing = androidx.compose.animation.core.LinearEasing)), label = "dots")
     val dots = n.toInt().coerceIn(0, 3)
-    Text("finding streams " + "·".repeat(dots).padEnd(3, ' '), fontFamily = Mono, fontSize = T.meta, color = Ink.dim,
+    // Slow: says so, and who it's waiting for (or that AIOStreams didn't answer and the fail-safes are asked).
+    val slow = Playback.fetch?.slowLine()
+    Text((slow ?: "finding streams") + " " + "·".repeat(dots).padEnd(3, ' '), fontFamily = Mono, fontSize = T.meta, color = if (slow != null) Ink.amber else Ink.dim,
         minLines = if (tv) 1 else 2, maxLines = if (tv) 1 else 2, modifier = Modifier.fillMaxWidth())
 }
 
@@ -802,17 +804,13 @@ private fun StreamPanel(w: Watch, startAt: Long, tv: Boolean, close: () -> Unit)
             Text("Streams · ${w.label.ifEmpty { w.name }}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text)
             val head = when {
                 f == null -> "Not looked yet."
-                !f.done -> "Finding… ${f.found.size} so far"
+                !f.done -> f.slowLine()?.let { "${f.found.size} so far · $it" } ?: "Finding… ${f.found.size} so far"
                 else -> "${f.found.size} found from ${f.addons.size} add-on${if (f.addons.size == 1) "" else "s"} in ${Playback.seconds()} s"
             }
             Text(head, fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
             Playback.subtitleLine().takeIf { it.isNotEmpty() }?.let { Text(it.replaceFirstChar { c -> c.uppercase() }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim) }
             f?.failsafeLine()?.let { Text(it, fontFamily = Body, fontSize = T.label, color = Ink.amber) }
             f?.notes?.toList()?.forEach { Text("Problem: $it", fontFamily = Body, fontSize = T.meta, color = Ink.dim) }
-            prefer?.let { p ->
-                val last = listOf(p.group.ifEmpty { "group not shown" }, p.quality.trim(), p.source).filter { it.isNotBlank() }.joinToString(" · ")
-                Text("Binge: last episode was $last", fontFamily = Body, fontSize = T.label, color = Ink.text)
-            }
             LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val good = ranked.filter { it.second != null }
                 val out = ranked.filter { it.second == null }

@@ -54,18 +54,39 @@ class StreamFetch(
     /** "AIOStreams gave nothing: showing your fail-safes (Torrentio)", or null when they weren't needed. */
     fun failsafeLine(): String? = if (!usingFailsafe) null
         else tiers.first.joinToString(", ") { StreamParse.shortName(it.name) } +
-            (if (skipMain) " gave nothing a few minutes ago" else " gave nothing") +
+            (if (skipMain) " gave nothing a few minutes ago" else if (mainFailed != null) " didn't answer ($mainFailed)" else " gave nothing") +
             ": showing your fail-safes (" + tiers.second.joinToString(", ") { StreamParse.shortName(it.name) } + ")"
 
     fun hiddenLine(): String? = if (hiddenTorrent > 0) "Hidden: $hiddenTorrent torrent-only" else null
 
+    /** The add-ons still being waited for. */
+    private val waiting = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    /** Why the main add-on (AIOStreams) gave nothing, when it failed rather than answering empty ("timed out"). */
+    private var mainFailed: String? = null
+
+    /**
+     * After [afterMs] with add-ons still not answered: "taking longer than usual: waiting for AIOStreams"
+     * (and that the fail-safes are being asked when they are), else null.
+     */
+    fun slowLine(afterMs: Long = 7_000): String? {
+        if (done || System.currentTimeMillis() - started < afterMs) return null
+        val w = synchronized(waiting) { waiting.toList() }.ifEmpty { return null }
+        return if (usingFailsafe && mainFailed != null) "${tiers.first.joinToString(", ") { StreamParse.shortName(it.name) }} didn't answer ($mainFailed): asking your fail-safes"
+        else "taking longer than usual: waiting for " + w.joinToString(", ")
+    }
+
     private fun ask(list: List<Addon>) {
+        list.forEach { a -> waiting += StreamParse.shortName(a.name) }
         list.forEach { a ->
             val url = a.base + "/stream/" + enc(type) + "/" + enc(id) + ".json"
             Platform.async.background({ JSONObject(Http.get(url, timeoutMs = TIMEOUT_MS)) }) { r ->
                 answered++
+                waiting -= StreamParse.shortName(a.name)
                 r.onSuccess { json -> take(json, a) }
-                    .onFailure { e -> notes += "${StreamParse.shortName(a.name)}: ${Http.describe(e)}" }
+                    .onFailure { e ->
+                        notes += "${StreamParse.shortName(a.name)}: ${Http.describe(e)}"
+                        if (a in tiers.first) mainFailed = Http.describe(e)
+                    }
                 // AIOStreams has answered with nothing playable: ask the fail-safes now.
                 if (done && !usingFailsafe && tiers.second.isNotEmpty()) {
                     StreamParse.noteMain(StreamParse.hasPlayable(found))
