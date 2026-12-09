@@ -299,6 +299,8 @@ class PlayerActivity : ComponentActivity() {
                     started = true
                     DebugLog.add("Player: ${r.title}: picture after ${System.currentTimeMillis() - opened} ms")
                     hideSoon()
+                    // The preview strip starts a little after the film, so its start isn't slowed.
+                    main.postDelayed({ startStrip() }, 8_000)
                 }
                 if (state == Player.STATE_ENDED) { ended = true; keepResult(); finish() }
             }
@@ -446,8 +448,12 @@ class PlayerActivity : ComponentActivity() {
         main.postDelayed(commit, 700)
     }
 
-    /** Dragged or tapped on a phone's bar: straight there. */
+    /** Tapped on a phone's bar: straight there. */
     fun seekTo(ms: Long) { main.removeCallbacks(commit); ui.target = ms; main.postDelayed(commit, 50) }
+
+    /** A finger along a phone's bar: the time and picture follow it; it jumps when the finger lifts. */
+    fun drag(ms: Long) { main.removeCallbacks(commit); ui.target = ms; show(); preview(ms) }
+    fun dragEnd() { main.removeCallbacks(commit); main.post(commit) }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
@@ -591,10 +597,11 @@ class PlayerActivity : ComponentActivity() {
         out += PRow.Step("speed", if (ui.speed == 1f) "normal" else "${ui.speed}×",
             { setSpeed(PlayerPrefs.SPEEDS[(si - 1).coerceAtLeast(0)]) }, { setSpeed(PlayerPrefs.SPEEDS[(si + 1).coerceAtMost(PlayerPrefs.SPEEDS.lastIndex)]) })
         out += PRow.Step("previews while moving", if (PlayerPrefs.previews) "on" else "off",
-            { PlayerPrefs.previews = !PlayerPrefs.previews; ui.ver++ }, { PlayerPrefs.previews = !PlayerPrefs.previews; ui.ver++ })
+            { flipPreviews() }, { flipPreviews() })
         return out
     }
 
+    private fun flipPreviews() { PlayerPrefs.previews = !PlayerPrefs.previews; if (PlayerPrefs.previews) startStrip() else stopStrip(); ui.ver++ }
     private fun setFit(i: Int) { PlayerPrefs.fit = i; view?.resizeMode = PlayerPrefs.FITS[i].first; ui.ver++ }
     private fun setSpeed(s: Float) { ui.speed = s; player?.setPlaybackSpeed(s); ui.ver++ }
 
@@ -630,42 +637,101 @@ class PlayerActivity : ComponentActivity() {
     }
 
     // ── Seek previews ────────────────────────────────────────────────────
-    // A picture of where the remote is moving to, taken from the stream on a thread of its own and
-    // kept for the visit. Not for 4K on a TV (a second 4K decoder can upset the film's own).
+    // A strip of small pictures across the whole film, made in the background while it plays (a
+    // thread and a connection of their own, gently: one picture at a time, a pause between), so
+    // moving shows the nearest one at once instead of waiting for each. First a picture every
+    // eighth step across the film, then the gaps filled; while you move, the pictures around where
+    // you're heading come first. Not for 4K on a TV (a second 4K decoder can upset the film's own).
 
-    private val previewExec = java.util.concurrent.Executors.newSingleThreadExecutor()
-    private var retriever: android.media.MediaMetadataRetriever? = null
-    private val thumbs = android.util.LruCache<Long, android.graphics.Bitmap>(48)
-    private var previewAsk = 0
-    private var previewFails = 0
+    private var strip: Array<android.graphics.Bitmap?> = emptyArray()
+    private var stripStep = 0L
+    private val previewThread = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var wanted = -1
+    @Volatile private var stripOn = false
+    @Volatile private var stripDone = false
 
-    private fun preview(ms: Long) {
-        if (!PlayerPrefs.previews || previewFails >= 2) return
-        if (tv && (player?.videoSize?.height ?: 0) > 1100) return
-        val key = ms / 10_000
-        thumbs.get(key)?.let { ui.thumb = it.asImageBitmap(); return }
-        val mine = ++previewAsk
-        main.postDelayed({
-            if (mine != previewAsk || ui.target == null) return@postDelayed
-            previewExec.execute {
-                if (mine != previewAsk) return@execute
-                val bmp = runCatching {
-                    val m = retriever ?: android.media.MediaMetadataRetriever().also {
-                        if (req.url.startsWith("http")) it.setDataSource(req.url, mapOf("User-Agent" to app.stremiolite.Http.userAgent)) else it.setDataSource(this, Uri.parse(req.url))
-                        retriever = it
-                    }
-                    val us = key * 10_000_000L
-                    if (android.os.Build.VERSION.SDK_INT >= 27) m.getScaledFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 180)
-                    else m.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                }.onFailure { e ->
-                    previewFails++
-                    if (previewFails == 2) main.post { DebugLog.add("Player: previews off for this one (${e.javaClass.simpleName})") }
-                }.getOrNull()
-                main.post {
-                    if (bmp != null) { thumbs.put(key, bmp); if (mine == previewAsk && ui.target != null) ui.thumb = bmp.asImageBitmap() }
+    private fun previewsAllowed() = PlayerPrefs.previews && !(tv && (player?.videoSize?.height ?: 0) > 1100)
+
+    /** Starts the strip once the film's length is known (and again after the switch is turned on). */
+    private fun startStrip() {
+        val dur = player?.duration?.takeIf { it > 0 } ?: return
+        if (stripOn || stripDone || !previewsAllowed()) return
+        stripOn = true
+        if (strip.isEmpty()) {
+            stripStep = maxOf(10_000L, dur / 300)
+            strip = arrayOfNulls((dur / stripStep).toInt() + 1)
+        }
+        val n = strip.size
+        // Coarse first, then finer: every 8th, every 4th, every 2nd, the rest.
+        val order = ArrayList<Int>(n)
+        val seen = BooleanArray(n)
+        for (gap in intArrayOf(8, 4, 2, 1)) for (i in 0 until n step gap) if (!seen[i]) { seen[i] = true; order += i }
+        previewThread.execute {
+            var m: android.media.MediaMetadataRetriever? = null
+            var fails = 0
+            var made = 0
+            val t0 = System.currentTimeMillis()
+            try {
+                m = android.media.MediaMetadataRetriever().apply {
+                    if (req.url.startsWith("http")) setDataSource(req.url, mapOf("User-Agent" to app.stremiolite.Http.userAgent))
+                    else setDataSource(this@PlayerActivity, Uri.parse(req.url))
                 }
+                var k = 0
+                while (stripOn && fails < 4) {
+                    // Around where you're moving to first; otherwise the next in the coarse-to-fine order.
+                    val w = wanted
+                    val i = if (w >= 0) (0..6).flatMap { listOf(w + it, w - it) }.firstOrNull { it in 0 until n && strip[it] == null }
+                        ?.also { if (it == w) wanted = -1 } ?: run { wanted = -1; null }
+                    else null
+                    val at = i ?: run {
+                        while (k < order.size && strip[order[k]] != null) k++
+                        order.getOrNull(k)
+                    } ?: break
+                    val us = at * stripStep * 1000
+                    val bmp = runCatching {
+                        if (android.os.Build.VERSION.SDK_INT >= 27) m.getScaledFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 144)
+                        else m.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    }.getOrNull()
+                    if (bmp == null) { fails++; strip[at] = EMPTY } else { fails = 0; strip[at] = bmp; made++ }
+                    main.post { showThumb() }
+                    // Gentle while it plays and nobody's moving: the film's own loading comes first.
+                    if (wanted < 0) Thread.sleep(if (ui.playing) 250 else 60)
+                }
+            } catch (e: Throwable) {
+                main.post { DebugLog.add("Player: previews couldn't start (${e.javaClass.simpleName})") }
+            } finally {
+                runCatching { m?.release() }
+                val all = strip.none { it == null }
+                main.post {
+                    if (made > 0) DebugLog.add("Player: previews: $made pictures in ${(System.currentTimeMillis() - t0) / 1000} s" + if (all) " (all)" else "")
+                }
+                if (all || fails >= 4) stripDone = true
+                stripOn = false
             }
-        }, 200)
+        }
+    }
+
+    private fun stopStrip() { stripOn = false }
+
+    /** Where it's moving to now: the nearest picture there is, at once, and that spot made next. */
+    private fun preview(ms: Long) {
+        if (!previewsAllowed() || strip.isEmpty() && (player?.duration ?: 0) <= 0) return
+        if (strip.isEmpty()) startStrip()
+        if (stripStep <= 0) return
+        wanted = (ms / stripStep).toInt().coerceIn(0, strip.size - 1)
+        if (!stripOn && !stripDone) startStrip()
+        showThumb()
+    }
+
+    private fun showThumb() {
+        val t = ui.target ?: return
+        if (strip.isEmpty() || stripStep <= 0) return
+        val c = (t / stripStep).toInt().coerceIn(0, strip.size - 1)
+        for (d in 0 until strip.size) {
+            strip.getOrNull(c - d)?.takeIf { it !== EMPTY }?.let { ui.thumb = it.asImageBitmap(); return }
+            strip.getOrNull(c + d)?.takeIf { it !== EMPTY }?.let { ui.thumb = it.asImageBitmap(); return }
+            if (d > 12) break
+        }
     }
 
     // ── Picture-in-picture (a phone) ─────────────────────────────────────
@@ -689,14 +755,20 @@ class PlayerActivity : ComponentActivity() {
         // The small window closed: the player closes too. Home or another app otherwise: paused where it is.
         if (ui.pip) { close(); return }
         player?.pause()
+        stopStrip()
         keepResult()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (started) main.postDelayed({ startStrip() }, 3_000)
     }
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         player?.release()
         player = null
-        runCatching { previewExec.execute { runCatching { retriever?.release() }; retriever = null }; previewExec.shutdown() }
+        stopStrip(); runCatching { previewThread.shutdown() }
         if (OwnPlayer.request != null && isFinishing) OwnPlayer.request = null
         super.onDestroy()
     }
@@ -855,10 +927,17 @@ class PlayerActivity : ComponentActivity() {
                 Image(img, null, contentScale = ContentScale.Crop, modifier = Modifier.offset(x = x, y = (-128).dp).size(w, 112.dp)
                     .clip(RoundedCornerShape(8.dp)).border(2.dp, amber, RoundedCornerShape(8.dp)))
             }
-            Box(Modifier.fillMaxWidth().height(if (tv) 18.dp else 28.dp)
+            Box(Modifier.fillMaxWidth().height(if (tv) 18.dp else 36.dp)
                 .onSizeChanged { width = it.width }
                 .then(if (tv) Modifier else Modifier.pointerInput(dur) {
                     detectTapGestures { o -> if (dur > 0) seekTo((o.x / width * dur).toLong()) }
+                }.pointerInput(dur) {
+                    fun at(x: Float) = ((x / width).coerceIn(0f, 1f) * dur).toLong()
+                    androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                        onDragStart = { o -> if (dur > 0) drag(at(o.x)) },
+                        onDragEnd = { dragEnd() },
+                        onDragCancel = { dragEnd() },
+                    ) { change, _ -> change.consume(); if (dur > 0) drag(at(change.position.x)) }
                 }), contentAlignment = Alignment.CenterStart) {
                 Box(Modifier.fillMaxWidth().height(thick).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f)))
                 Box(Modifier.fillMaxWidth(buf).height(thick).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.35f)))
@@ -873,6 +952,9 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 }
+
+/** A spot in the preview strip that couldn't be made (not tried again). */
+private val EMPTY: android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.RGB_565)
 
 /** "12:09" or "1:02:45". */
 object PlayClock {
