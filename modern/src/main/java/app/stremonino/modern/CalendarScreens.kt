@@ -369,3 +369,41 @@ fun ComingSoonScreen(p: ComingSoonPage, tv: Boolean, state: androidx.compose.fou
         }
     }
 }
+
+
+/** You › Watching › Your likes: what you liked and what's not for you, newest first. Opening one changes it there. */
+class LikesPage : Page()
+
+@Composable
+fun LikesScreen(p: LikesPage, tv: Boolean, state: androidx.compose.foundation.lazy.LazyListState = p.list, onOpen: (Meta) -> Unit) {
+    @Suppress("UNUSED_VARIABLE") val v = Library.version
+    val all = LikesModel.all().reversed()
+    val marks = MyQueue.lists().marks
+    val groups = listOf(
+        "Liked" to all.filter { it.verdict == app.stremiolite.Likes.UP },
+        "Not for me" to all.filter { it.verdict == app.stremiolite.Likes.DOWN },
+    ).filter { it.second.isNotEmpty() }
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        state = state,
+        contentPadding = PaddingValues(horizontal = pad(tv), vertical = Space.top(tv)),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ScreenTop("Your likes", tv, back = { Pages.back() })
+                Text(if (all.isEmpty()) "Nothing yet. Use Like on a title's page, or answer \"liked it?\" as the credits start."
+                    else "They steer For you. Open one to change it.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+            }
+        }
+        groups.forEach { (name, list) ->
+            item(key = "h$name") {
+                Text("$name  ·  ${list.size}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 10.dp))
+            }
+            items(list, key = { name + "/" + it.id }) { e ->
+                val m = LikesModel.meta(e)
+                MetaLine(m, marks[m.id] ?: "", tv, extra = if (e.type == "series") "Show" else "Film") { onOpen(m) }
+            }
+        }
+    }
+}

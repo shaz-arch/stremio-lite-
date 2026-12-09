@@ -2,6 +2,8 @@
 
 package app.stremonino.modern
 
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.runtime.mutableIntStateOf
@@ -583,6 +585,7 @@ fun Poster(
             }
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
             KindTag(m.type, Modifier.align(Alignment.BottomEnd))
+            LikeTag(m.id, Modifier.align(Alignment.BottomStart))
             // Where it is in your queue (watched, ready, waiting…), as a plain mark.
             if (mark.isNotEmpty()) Row(
                 Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
@@ -596,6 +599,18 @@ fun Poster(
         if (showName) Text(m.name, fontFamily = Body, fontSize = T.meta, color = if (ring.on) Ink.text else Ink.dim,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (caption.isNotEmpty()) Text(caption, fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Your verdict on it, in a poster's bottom-left corner: an amber thumb up (liked), a pale thumb down (not for you). */
+@Composable
+fun LikeTag(id: String, modifier: Modifier = Modifier) {
+    @Suppress("UNUSED_VARIABLE") val v = Library.version
+    val verdict = LikesModel.of(id) ?: return
+    val up = verdict == app.stremiolite.Likes.UP
+    Box(modifier.padding(6.dp).padding(bottom = 2.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim).padding(horizontal = 5.dp, vertical = 3.dp)) {
+        Glyph(if (up) androidx.compose.material.icons.Icons.Outlined.ThumbUp else androidx.compose.material.icons.Icons.Outlined.ThumbDown,
+            if (up) Ink.amber else Ink.onScrim.copy(alpha = 0.7f), IconSize.tiny)
     }
 }
 

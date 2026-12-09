@@ -223,6 +223,12 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             val langs = Languages.all
             val li = Shared.int("subLang", 1).coerceIn(0, langs.size - 1)
             line("Subtitles", langs[li].name + " ›", tv) { pickLang = true }
+            run {
+                val l = LikesModel.all()
+                val up = l.count { it.verdict == app.stremiolite.Likes.UP }
+                val down = l.size - up
+                line("Your likes", (if (l.isEmpty()) "none yet" else "$up liked · $down not for me") + " ›", tv) { Pages.open(LikesPage()) }
+            }
             toggle("Autoplay next episode", PlaySettings.autoplay, tv) { PlaySettings.toggleAutoplay() }
             toggle("Skip intros and recaps", PlaySettings.skipIntros, tv) { PlaySettings.toggleSkipIntros() }
             toggle("Trailer previews", TrailerPreviews.on, tv) { TrailerPreviews.toggle(); ver++ }

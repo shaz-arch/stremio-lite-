@@ -1784,6 +1784,7 @@ private fun BasketPoster(i: Queue.Item, badge: String, click: () -> Unit, hold: 
             Box(Modifier.fillMaxWidth(prog).height(4.dp).background(Ink.amber))
         }
         KindTag(i.type, Modifier.align(Alignment.BottomEnd))
+        LikeTag(i.id, Modifier.align(Alignment.BottomStart))
     }
 }
 
