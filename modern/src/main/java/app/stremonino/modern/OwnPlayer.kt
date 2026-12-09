@@ -97,7 +97,7 @@ import app.stremiolite.Skips
  * In the player: a side panel (Menu on a TV, the tune button on a phone) for the sound and
  * subtitle tracks, subtitle size, height and timing, picture size, speed and seek previews; Skip
  * intro and recap (automatic with You › Watching › Skip intros); Up next at the credits; pictures
- * above the bar while moving; picture-in-picture on a phone; time left with an emptying circle by the bar, kept on faint when the bar
+ * above the bar while moving; picture-in-picture on a phone; time left with a filling circle by the bar, kept on (dimmed) when the bar
  * fades (Down on a TV, a tap on it on a phone).
  */
 object OwnPlayer {
@@ -997,9 +997,12 @@ class PlayerActivity : ComponentActivity() {
                         }
                         if (!tv) Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(r.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = white, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // The title, and beside it the rating and age rating.
+                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Text(r.title, Modifier.weight(1f, fill = false).alignByBaseline(), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = white, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (r.facts.isNotEmpty()) Text(r.facts, Modifier.alignByBaseline(), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f), maxLines = 1)
+                            }
                             if (r.line.isNotEmpty()) Text(r.line, fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (r.facts.isNotEmpty()) Text(r.facts, fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (ui.dur > 0) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Ends(white, amber)
@@ -1018,38 +1021,38 @@ class PlayerActivity : ComponentActivity() {
                         contentAlignment = Alignment.Center) {
                         Glyph(if (ui.playing) androidx.compose.material.icons.Icons.Outlined.Pause else androidx.compose.material.icons.Icons.Outlined.PlayArrow, white, 36.dp)
                     }
-                    // Bottom: the bar and the times.
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(190.dp)
-                        .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))))
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = side, vertical = if (tv) 32.dp else 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val at = ui.target ?: ui.pos
+                }
+            }
+            // Bottom: the bar and the times. Faded with the controls, except time left when it's kept on (Down on a TV,
+            // a tap on it on a phone): that only dims, like a light turned down, and comes back up with them.
+            val shownA by androidx.compose.animation.core.animateFloatAsState(if (ui.visible) 1f else 0f,
+                if (ui.visible) Motion.fade(180) else Motion.fade(260), label = "bar")
+            val keepLeft = ui.ring && ui.dur > 0 && !ui.panel
+            val leftA = maxOf(shownA, if (keepLeft) 0.67f else 0f)
+            if (shownA > 0f || keepLeft) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(190.dp).alpha(shownA)
+                    .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))))
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = side, vertical = if (tv) 32.dp else 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val at = ui.target ?: ui.pos
+                    // Only the times stay while it's dimmed (nothing to catch a touch); the row keeps its place at the bottom.
+                    if (shownA > 0f) Column(Modifier.alpha(shownA), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (ui.note.isNotEmpty()) Text(ui.note, fontFamily = Mono, fontSize = T.meta, color = amber)
                         if (ui.choosing) Text("choosing a spot", fontFamily = Mono, fontSize = T.meta, color = amber)
                         else if (tv && !ui.playing && ui.target == null) Text("paused", fontFamily = Mono, fontSize = T.meta, color = amber)
                         SeekBar(at, ui.dur, ui.buffered, moving = ui.target != null, amber = amber)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(PlayClock.of(at), fontFamily = Mono, fontSize = T.label, color = if (ui.target != null) amber else white)
-                            Spacer(Modifier.weight(1f))
-                            // Time left with its emptying circle (a tap on a phone keeps it on when the bar fades), then the length.
-                            if (ui.dur > 0) Row(Modifier.then(if (tv) Modifier else Modifier.clickable { flipRing() }),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Pie(white, leftFrac(at))
-                                Text("-" + PlayClock.of((ui.dur - at).coerceAtLeast(0)) + "  ·  " + PlayClock.of(ui.dur),
-                                    fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
-                            }
-                        }
                     }
-                }
-            }
-            // Kept on (Down on a TV): when the bar fades, the circle and time left stay, faint, where the bar's times were.
-            AnimatedVisibility(ui.dur > 0 && ui.ring && !ui.visible && !ui.panel,
-                Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (tv) 32.dp else 18.dp),
-                enter = fadeIn(Motion.fade(260)), exit = fadeOut(Motion.fade(180))) {
-                Row(Modifier.alpha(0.5f).then(if (tv) Modifier else Modifier.clickable { flipRing() }),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pie(white, leftFrac(ui.pos))
-                    Text("-" + hoursMinutes(((ui.dur - ui.pos).coerceAtLeast(0) / ui.speed).toLong()), fontFamily = Mono, fontSize = T.meta, color = white)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(PlayClock.of(at), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = if (ui.target != null) amber else white)
+                        Spacer(Modifier.weight(1f))
+                        // Time left with its filling circle (a tap on a phone keeps it on), then the length.
+                        if (ui.dur > 0) Row(Modifier.alpha(leftA).then(if (tv) Modifier else Modifier.clickable { flipRing() }),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Pie(white, 1f - leftFrac(at))
+                            Text("-" + PlayClock.of((ui.dur - at).coerceAtLeast(0)), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                        }
+                        if (ui.dur > 0) Text("  ·  " + PlayClock.of(ui.dur), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                    }
                 }
             }
             // Skip intro / recap, bottom right, over everything but the panel.
@@ -1105,10 +1108,7 @@ class PlayerActivity : ComponentActivity() {
     /** How much of the film is left, 0 to 1. */
     private fun leftFrac(at: Long) = if (ui.dur > 0) ((ui.dur - at).coerceAtLeast(0).toFloat() / ui.dur).coerceIn(0f, 1f) else 0f
 
-    /** "-2:23": hours and minutes, no seconds (the last minute counts as one). */
-    private fun hoursMinutes(ms: Long): String { val m = (ms + 59_999) / 60_000; return "${m / 60}:" + (m % 60).toString().padStart(2, '0') }
-
-    /** The ◐ ● circles' look, filled with what's left (emptying clockwise to the top). */
+    /** The ◐ ● circles' look, filling from the top as it plays, left side first, so half way looks like ◐ ([frac]: how much is watched). */
     @Composable
     private fun Pie(c: Color, frac: Float) {
         androidx.compose.foundation.Canvas(Modifier.size(12.dp)) {
