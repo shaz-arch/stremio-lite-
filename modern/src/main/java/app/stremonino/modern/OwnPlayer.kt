@@ -21,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -933,7 +934,7 @@ class PlayerActivity : ComponentActivity() {
                     detectTapGestures { o -> if (dur > 0) seekTo((o.x / width * dur).toLong()) }
                 }.pointerInput(dur) {
                     fun at(x: Float) = ((x / width).coerceIn(0f, 1f) * dur).toLong()
-                    androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                    detectHorizontalDragGestures(
                         onDragStart = { o -> if (dur > 0) drag(at(o.x)) },
                         onDragEnd = { dragEnd() },
                         onDragCancel = { dragEnd() },
