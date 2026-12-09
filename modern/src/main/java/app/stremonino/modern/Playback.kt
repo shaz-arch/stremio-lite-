@@ -530,6 +530,9 @@ object Playback {
             OwnPlayer.request = OwnPlayer.Request(
                 s.url, w.name, listOf(w.label, s.quality.trim()).filter { it.isNotEmpty() }.joinToString("  ·  "), startAt,
                 subs, audio = listOf("en", "eng"), text = if (off) emptyList() else usual.codes, subsOff = off,
+                videoId = w.videoId,
+                // Up next at the credits: only when Autoplay is on and the sleep timer isn't stopping after this one.
+                nextLabel = if (w.type == "series" && PlaySettings.autoplay && !Sleep.stopsNext()) Autoplay.nextOf(w)?.label?.ifEmpty { null } else null,
             )
             try {
                 launcher.launch(Intent(c, PlayerActivity::class.java))
@@ -623,6 +626,10 @@ object Playback {
         }
         // Binge: the next episode leans towards the same release.
         picked?.let { if (w.type == "series") StreamMemory.remember(w.id, it) }
+        // Up next was taken in Stremonino's player (its own countdown ran): the next episode straight away.
+        if (ended && extras?.getBoolean("next_now") == true && w.type == "series") {
+            Autoplay.nextOf(w)?.let { nw -> status = "Watched ✓"; playBest(nw, 0); return }
+        }
         // Autoplay: the next episode after a countdown, unless the sleep timer says stop.
         if (ended && !o.slept && w.type == "series") {
             val nw = Autoplay.nextOf(w)

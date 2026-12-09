@@ -14,47 +14,65 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -63,7 +81,9 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import app.stremiolite.DebugLog
+import app.stremiolite.Skips
 
 /**
  * Stremonino's own player (Media3), Modern only. Play best hands it the stream, the subtitles found
@@ -71,6 +91,11 @@ import app.stremiolite.DebugLog
  * the first picture, with nothing to pick by hand. Closing is just Back: there's no other app to
  * leave open. Where it got to is handed back as VLC's result is, so the play is filed, the next
  * stream tried, and Autoplay and the sleep timer work as before.
+ *
+ * In the player: a side panel (Down or Menu on a TV, the tune button on a phone) for the sound and
+ * subtitle tracks, subtitle size, height and timing, picture size, speed and seek previews; Skip
+ * intro and recap (automatic with You › Watching › Skip intros); Up next at the credits; pictures
+ * above the bar while moving; picture-in-picture on a phone.
  */
 object OwnPlayer {
     const val ID = "stremonino"
@@ -80,6 +105,10 @@ object OwnPlayer {
     class Request(
         val url: String, val title: String, val line: String, val startAt: Long,
         val subs: List<Sub>, val audio: List<String>, val text: List<String>, val subsOff: Boolean,
+        /** "tt…:1:5" for an episode (its intro and credits), "" otherwise. */
+        val videoId: String = "",
+        /** The next episode ("S01E06") when Up next may offer it, else null. */
+        val nextLabel: String? = null,
     )
 
     /** What the next player to open plays (set just before it's started). */
@@ -95,10 +124,47 @@ object OwnPlayer {
             else -> MimeTypes.APPLICATION_SUBRIP
         }
     }
+
+    /** Every subtitle time in a file moved by [ms] (SubRip, WebVTT, ASS). */
+    fun shift(text: String, ms: Long): String {
+        val srt = Regex("""(\d{1,2}):(\d{2}):(\d{2})([,.])(\d{3})""")
+        val vttShort = Regex("""(?<![\d:])(\d{2}):(\d{2})\.(\d{3})""")
+        val ass = Regex("""(\d):(\d{2}):(\d{2})\.(\d{2})""")
+        fun clock(t: Long, sep: String): String { val v = t.coerceAtLeast(0); return "%02d:%02d:%02d%s%03d".format(v / 3_600_000, v / 60_000 % 60, v / 1000 % 60, sep, v % 1000) }
+        return text.lineSequence().joinToString("\n") { line ->
+            when {
+                line.startsWith("Dialogue:") -> ass.replace(line) { m ->
+                    val (h, mi, s, cs) = m.destructured
+                    val t = (h.toLong() * 3_600_000 + mi.toLong() * 60_000 + s.toLong() * 1000 + cs.toLong() * 10 + ms).coerceAtLeast(0)
+                    "%d:%02d:%02d.%02d".format(t / 3_600_000, t / 60_000 % 60, t / 1000 % 60, t % 1000 / 10)
+                }
+                "-->" in line -> {
+                    val a = srt.replace(line) { m -> val (h, mi, s, sep, f) = m.destructured; clock(h.toLong() * 3_600_000 + mi.toLong() * 60_000 + s.toLong() * 1000 + f.toLong() + ms, sep) }
+                    if (a != line) a else vttShort.replace(line) { m -> val (mi, s, f) = m.destructured; clock(mi.toLong() * 60_000 + s.toLong() * 1000 + f.toLong() + ms, ".") }
+                }
+                else -> line
+            }
+        }
+    }
+}
+
+/** The player's own settings, kept on this device. */
+private object PlayerPrefs {
+    private var p: android.content.SharedPreferences? = null
+    fun init(c: android.content.Context) { if (p == null) p = c.getSharedPreferences("ownplayer", android.content.Context.MODE_PRIVATE) }
+    var subSize: Int get() = p?.getInt("subSize", 1) ?: 1; set(v) { p?.edit()?.putInt("subSize", v)?.apply() }
+    var subRaise: Int get() = p?.getInt("subRaise", 0) ?: 0; set(v) { p?.edit()?.putInt("subRaise", v)?.apply() }
+    var fit: Int get() = p?.getInt("fit", 0) ?: 0; set(v) { p?.edit()?.putInt("fit", v)?.apply() }
+    var previews: Boolean get() = p?.getBoolean("previews", true) ?: true; set(v) { p?.edit()?.putBoolean("previews", v)?.apply() }
+    val SIZES = listOf(0.8f to "small", 1.0f to "medium", 1.2f to "large", 1.45f to "larger", 1.75f to "huge")
+    val FITS = listOf(AspectRatioFrameLayout.RESIZE_MODE_FIT to "fit", AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "fill", AspectRatioFrameLayout.RESIZE_MODE_FILL to "stretch")
+    val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 }
 
 class PlayerActivity : ComponentActivity() {
     private var player: ExoPlayer? = null
+    private var view: PlayerView? = null
+    private lateinit var req: OwnPlayer.Request
     private val main = Handler(Looper.getMainLooper())
     private val ui = Ui()
     private var tv = false
@@ -106,6 +172,7 @@ class PlayerActivity : ComponentActivity() {
     private var ended = false
     private var retried = false
     private var opened = 0L
+    private var segs: List<Skips.Seg> = emptyList()
 
     /** What the screen shows: kept apart from the player so the controls redraw on their own. */
     class Ui {
@@ -119,11 +186,27 @@ class PlayerActivity : ComponentActivity() {
         var target by mutableStateOf<Long?>(null)
         var note by mutableStateOf("")
         var shownAt = 0L
+        /** The side panel, and the line the remote is on in it. */
+        var panel by mutableStateOf(false)
+        var at by mutableIntStateOf(0)
+        /** Goes up when tracks or settings change, so the panel redraws. */
+        var ver by mutableIntStateOf(0)
+        /** The intro or recap playing now (Skip), and when it skips by itself (0: it doesn't). */
+        var skip by mutableStateOf<Skips.Seg?>(null)
+        var skipAt by mutableLongStateOf(0L)
+        /** Up next: seconds left (0: not showing). */
+        var next by mutableIntStateOf(0)
+        var thumb by mutableStateOf<ImageBitmap?>(null)
+        var pip by mutableStateOf(false)
+        var delay by mutableLongStateOf(0L)
+        var speed by mutableStateOf(1f)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val r = OwnPlayer.request ?: run { finish(); return }
+        req = r
+        PlayerPrefs.init(this)
         tv = isTv()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -134,31 +217,55 @@ class PlayerActivity : ComponentActivity() {
         opened = System.currentTimeMillis()
         val p = build(r)
         player = p
-        val view = PlayerView(this).apply {
+        val v = PlayerView(this).apply {
             useController = false
             isFocusable = false
             setShutterBackgroundColor(android.graphics.Color.BLACK)
-            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            resizeMode = PlayerPrefs.FITS.getOrElse(PlayerPrefs.fit) { PlayerPrefs.FITS[0] }.first
             subtitleView?.apply {
                 setApplyEmbeddedStyles(true)
                 setApplyEmbeddedFontSizes(false)
-                setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * if (tv) 1.0f else 1.1f)
                 setStyle(CaptionStyleCompat(android.graphics.Color.WHITE, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
                     CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null))
             }
             player = p
         }
+        view = v
+        styleSubs()
+        // An episode's intro, recap and credits (TheIntroDB / IntroDB), looked up if not known yet.
+        if (r.videoId.count { it == ':' } >= 2) {
+            Skips.known(r.videoId)?.let { segs = it } ?: app.stremiolite.Platform.async.background({ Skips.find(r.videoId) }) { res -> segs = res.getOrNull().orEmpty(); ui.ver++ }
+        }
         setContent {
             androidx.compose.runtime.CompositionLocalProvider(LocalTv provides tv) {
-                PlayerScreen(view, r)
+                PlayerScreen(v, r)
             }
         }
         tick()
     }
 
     private fun isTv(): Boolean {
-        val ui = getSystemService(UI_MODE_SERVICE) as? android.app.UiModeManager
-        return ui?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION || packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        val m = getSystemService(UI_MODE_SERVICE) as? android.app.UiModeManager
+        return m?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION || packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+
+    private fun styleSubs() {
+        val sv: SubtitleView = view?.subtitleView ?: return
+        val k = PlayerPrefs.SIZES.getOrElse(PlayerPrefs.subSize) { PlayerPrefs.SIZES[1] }.first
+        sv.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * k * if (tv) 1f else 1.1f)
+        sv.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION + 0.05f * PlayerPrefs.subRaise)
+    }
+
+    private fun item(subs: List<OwnPlayer.Sub>): MediaItem {
+        val cfg = subs.mapIndexed { i, s ->
+            MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.url))
+                .setMimeType(s.mime ?: OwnPlayer.mimeOf(s.url))
+                .setLanguage(s.lang)
+                .setLabel(s.label)
+                .setSelectionFlags(if (i == 0) C.SELECTION_FLAG_DEFAULT else 0)
+                .build()
+        }
+        return MediaItem.Builder().setUri(req.url).setSubtitleConfigurations(cfg).build()
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -183,17 +290,8 @@ class PlayerActivity : ComponentActivity() {
         val p = ExoPlayer.Builder(this, renderers)
             .setTrackSelector(tracks)
             .setMediaSourceFactory(sources)
-            .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
             .build()
-        val subs = r.subs.mapIndexed { i, s ->
-            MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.url))
-                .setMimeType(s.mime ?: OwnPlayer.mimeOf(s.url))
-                .setLanguage(s.lang)
-                .setLabel(s.label)
-                .setSelectionFlags(if (i == 0) C.SELECTION_FLAG_DEFAULT else 0)
-                .build()
-        }
-        p.setMediaItem(MediaItem.Builder().setUri(r.url).setSubtitleConfigurations(subs).build(), r.startAt.coerceAtLeast(0))
+        p.setMediaItem(item(r.subs), r.startAt.coerceAtLeast(0))
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 ui.loading = state == Player.STATE_BUFFERING || (state == Player.STATE_IDLE && !started)
@@ -205,7 +303,7 @@ class PlayerActivity : ComponentActivity() {
                 if (state == Player.STATE_ENDED) { ended = true; keepResult(); finish() }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { ui.playing = isPlaying; keepResult(); if (!isPlaying) show() else hideSoon() }
-            override fun onTracksChanged(t: Tracks) { describe(t) }
+            override fun onTracksChanged(t: Tracks) { describe(t); ui.ver++ }
             override fun onPlayerError(e: PlaybackException) {
                 DebugLog.add("Player: ${r.title}: couldn't play (${e.errorCodeName}" + (e.cause?.message?.let { ": " + it.take(80) } ?: "") + ")")
                 val at = p.currentPosition
@@ -236,34 +334,89 @@ class PlayerActivity : ComponentActivity() {
         }
         val a = audio.firstOrNull { it.isSelected }
         val s = text.firstOrNull { it.isSelected }
-        DebugLog.add("Player: sound " + (a?.let { name(it) } ?: "none") + (if (a == null) " · extra decoder " + (if (runCatching { androidx.media3.decoder.ffmpeg.FfmpegLibrary.isAvailable() }.getOrDefault(false)) "ready" else "missing") else "") + " (of ${audio.size}) · subtitles " + (s?.let { name(it) } ?: "off") + " (of ${text.size})")
+        DebugLog.add("Player: sound " + (a?.let { name(it) } ?: "none") + (if (a == null) " · extra decoder " + (if (runCatching { androidx.media3.decoder.ffmpeg.FfmpegLibrary.isAvailable() }.getOrDefault(false)) "ready" else "missing") else "") +
+            " (of ${audio.size}) · subtitles " + (s?.let { name(it) } ?: "off") + " (of ${text.size})")
         ui.note = if (audio.isNotEmpty() && a == null) {
             "no sound: this file's audio (" + audio.joinToString { g -> g.getTrackFormat(0).sampleMimeType?.substringAfter('/').orEmpty() } + ") doesn't play here"
-        } else ""
+        } else if (ui.note.startsWith("no sound")) "" else ui.note
     }
 
     /** Where it got to, handed back as a player's result (kept current, so however it closes it's known). */
-    private fun keepResult(failed: Boolean = false) {
+    private fun keepResult(failed: Boolean = false, nextNow: Boolean = false) {
         val p = player ?: return
         val dur = p.duration.takeIf { it > 0 } ?: 0L
         val pos = if (ended) dur else p.currentPosition.coerceAtLeast(0)
         setResult(RESULT_OK, Intent().putExtra("extra_position", pos).putExtra("extra_duration", dur).apply {
             if (ended) putExtra("end_by", "playback_completion")
             if (failed) putExtra("own_failed", true)
+            if (nextNow) putExtra("next_now", true)
         })
     }
 
+    // ── Every moment: the bar, Skip, Up next ──────────────────────────────
+
     private val tickRun = Runnable { tick() }
     private var lastKept = 0L
+    private var nextAt = 0L
+    private var nextShut = false
+    private val skipShut = HashSet<Long>()
+
     private fun tick() {
         val p = player ?: return
+        val now = System.currentTimeMillis()
         ui.pos = p.currentPosition.coerceAtLeast(0)
         ui.dur = p.duration.takeIf { it > 0 } ?: 0L
         ui.buffered = p.bufferedPosition
-        if (System.currentTimeMillis() - lastKept > 5_000) { lastKept = System.currentTimeMillis(); keepResult() }
-        if (ui.visible && ui.playing && ui.target == null && System.currentTimeMillis() - ui.shownAt > 4_000) ui.visible = false
-        main.postDelayed(tickRun, if (ui.visible) 250 else 1_000)
+        if (now - lastKept > 5_000) { lastKept = now; keepResult() }
+        if (ui.visible && ui.playing && ui.target == null && !ui.panel && now - ui.shownAt > 4_000) ui.visible = false
+        skipCheck(now)
+        nextCheck(now)
+        main.postDelayed(tickRun, if (ui.visible || ui.skip != null || ui.next > 0) 250 else 500)
     }
+
+    /** An intro or recap playing now: Skip shows (and, with You › Watching › Skip intros, skips by itself in a moment). */
+    private fun skipCheck(now: Long) {
+        val pos = ui.pos
+        val seg = segs.firstOrNull { (it.kind == "intro" || it.kind == "recap") && pos >= it.start && pos < (if (it.end < 0) ui.dur else it.end) - 1_000 && it.start !in skipShut }
+        if (seg !== ui.skip) {
+            ui.skip = seg
+            ui.skipAt = if (seg != null && PlaySettings.skipIntros && started) now + 2_500 else 0L
+        }
+        if (seg != null && ui.skipAt in 1..now && ui.playing) skipNow()
+    }
+
+    fun skipNow() {
+        val s = ui.skip ?: return
+        val end = if (s.end < 0) ui.dur else s.end
+        player?.seekTo(end)
+        skipShut += s.start
+        ui.skip = null; ui.skipAt = 0
+        DebugLog.add("Player: skipped the ${s.kind}")
+    }
+
+    /** At the credits (or the last 25 s): Up next, counting down from 10. */
+    private fun nextCheck(now: Long) {
+        if (req.nextLabel == null || ui.dur < 5 * 60_000 || nextShut) return
+        val credits = Skips.creditsAt(segs) ?: (ui.dur - 25_000)
+        val inEnd = ui.pos >= credits
+        if (inEnd && nextAt == 0L && ui.playing) nextAt = now + 10_000
+        if (!inEnd && nextAt != 0L) { nextAt = 0L; ui.next = 0 }
+        if (nextAt != 0L) {
+            val left = ((nextAt - now + 999) / 1000).toInt()
+            ui.next = left.coerceAtLeast(0)
+            if (left <= 0) goNext()
+        }
+    }
+
+    fun goNext() {
+        ended = true
+        keepResult(nextNow = true)
+        finish()
+    }
+
+    fun closeNext() { nextShut = true; nextAt = 0L; ui.next = 0 }
+
+    // ── Controls ─────────────────────────────────────────────────────────
 
     private fun show() { ui.visible = true; ui.shownAt = System.currentTimeMillis() }
     private fun hideSoon() { ui.shownAt = System.currentTimeMillis() }
@@ -277,6 +430,7 @@ class PlayerActivity : ComponentActivity() {
     private val commit = Runnable {
         ui.target?.let { player?.seekTo(it) }
         ui.target = null
+        ui.thumb = null
         hideSoon()
     }
 
@@ -284,38 +438,75 @@ class PlayerActivity : ComponentActivity() {
     fun scrub(d: Long) {
         val p = player ?: return
         val dur = p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-        ui.target = ((ui.target ?: p.currentPosition) + d).coerceIn(0, (dur - 1_000).coerceAtLeast(0))
+        val t = ((ui.target ?: p.currentPosition) + d).coerceIn(0, (dur - 1_000).coerceAtLeast(0))
+        ui.target = t
         show()
+        preview(t)
         main.removeCallbacks(commit)
-        main.postDelayed(commit, 650)
+        main.postDelayed(commit, 700)
     }
 
-    /** Dragged on a phone's bar: straight there. */
+    /** Dragged or tapped on a phone's bar: straight there. */
     fun seekTo(ms: Long) { main.removeCallbacks(commit); ui.target = ms; main.postDelayed(commit, 50) }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
-        when (e.keyCode) {
+        val k = e.keyCode
+        val ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER || k == KeyEvent.KEYCODE_SPACE
+        val back = k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE
+        // The panel has the remote while it's open.
+        if (ui.panel) {
+            if (!down) return true
+            val list = rows()
+            val picks = list.indices.filter { list[it] !is PRow.Head }
+            if (picks.isEmpty()) { ui.panel = false; return true }
+            val i = picks.indexOf(ui.at).let { if (it < 0) 0 else it }
+            when {
+                back || k == KeyEvent.KEYCODE_MENU -> ui.panel = false
+                k == KeyEvent.KEYCODE_DPAD_UP -> ui.at = picks.getOrElse(i - 1) { picks.first() }
+                k == KeyEvent.KEYCODE_DPAD_DOWN -> ui.at = picks.getOrElse(i + 1) { picks.last() }
+                k == KeyEvent.KEYCODE_DPAD_LEFT -> (list.getOrNull(ui.at) as? PRow.Step)?.dec?.invoke()
+                k == KeyEvent.KEYCODE_DPAD_RIGHT -> (list.getOrNull(ui.at) as? PRow.Step)?.inc?.invoke()
+                ok -> when (val r = list.getOrNull(ui.at)) { is PRow.Pick -> r.act(); is PRow.Step -> r.inc(); else -> {} }
+                k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> togglePause()
+            }
+            return true
+        }
+        when (k) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE,
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> { if (down && e.repeatCount == 0) togglePause(); return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+                if (down && e.repeatCount == 0) when {
+                    // OK does what's on screen: Up next, then Skip, else pause.
+                    ok && ui.next > 0 -> goNext()
+                    ok && ui.skip != null -> skipNow()
+                    else -> togglePause()
+                }
+                return true
+            }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { if (down) { player?.play(); show() }; return true }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (down) { player?.pause(); show() }; return true }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (down) {
                     // Held: 10 s steps, then 30 s, then a minute.
                     val step = when { e.repeatCount >= 30 -> 60_000L; e.repeatCount >= 10 -> 30_000L; else -> 10_000L }
-                    scrub(if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -step else step)
+                    scrub(if (k == KeyEvent.KEYCODE_DPAD_LEFT) -step else step)
                 }
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) scrub(-30_000); return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down) scrub(30_000); return true }
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { if (down) show(); return true }
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> { if (down) openPanel(); return true }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_INFO -> { if (down) show(); return true }
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_MEDIA_STOP -> {
                 if (!down) return true
-                // Moving: Back puts it back where it was; otherwise it closes.
-                if (ui.target != null) { main.removeCallbacks(commit); ui.target = null; return true }
-                close(); return true
+                when {
+                    // Back undoes what's in hand first: moving, Up next, an automatic skip; then it closes.
+                    ui.target != null -> { main.removeCallbacks(commit); ui.target = null; ui.thumb = null }
+                    ui.next > 0 -> closeNext()
+                    ui.skip != null && ui.skipAt > 0 -> { ui.skip?.let { skipShut += it.start }; ui.skip = null; ui.skipAt = 0 }
+                    else -> close()
+                }
+                return true
             }
         }
         return super.dispatchKeyEvent(e)
@@ -323,9 +514,180 @@ class PlayerActivity : ComponentActivity() {
 
     fun close() { keepResult(); finish() }
 
+    fun openPanel() { ui.panel = true; ui.at = rows().indexOfFirst { it !is PRow.Head }.coerceAtLeast(0); ui.visible = false }
+
+    // ── The panel ────────────────────────────────────────────────────────
+
+    sealed class PRow {
+        class Head(val text: String) : PRow()
+        class Pick(val text: String, val on: Boolean, val act: () -> Unit) : PRow()
+        class Step(val text: String, val value: String, val dec: () -> Unit, val inc: () -> Unit) : PRow()
+    }
+
+    private fun trackName(f: Format, type: Int): String {
+        val lang = f.language?.takeIf { it.isNotBlank() && it != "und" }?.let { java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.UK).ifEmpty { it } }
+        val label = f.label?.takeIf { it.isNotBlank() }
+        val parts = mutableListOf<String>()
+        if (label != null && lang != null && label.startsWith(lang, true)) parts += label
+        else { parts += lang ?: "unknown"; label?.let { parts += it } }
+        if (type == C.TRACK_TYPE_AUDIO) {
+            when (f.sampleMimeType) {
+                MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "DD+"
+                MimeTypes.AUDIO_AC3 -> "DD"
+                MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD -> "DTS"
+                MimeTypes.AUDIO_TRUEHD -> "TrueHD"
+                MimeTypes.AUDIO_AAC -> "AAC"
+                MimeTypes.AUDIO_OPUS -> "Opus"
+                MimeTypes.AUDIO_FLAC -> "FLAC"
+                else -> null
+            }?.let { parts += it }
+            when (f.channelCount) { 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> null }?.let { parts += it }
+        }
+        if (type == C.TRACK_TYPE_TEXT && (f.selectionFlags and C.SELECTION_FLAG_FORCED) != 0) parts += "forced"
+        return parts.joinToString("  ·  ")
+    }
+
+    private fun rows(): List<PRow> {
+        val p = player ?: return emptyList()
+        val out = mutableListOf<PRow>()
+        val groups = p.currentTracks.groups
+        val params = p.trackSelectionParameters
+        out += PRow.Head("Sound")
+        groups.filter { it.type == C.TRACK_TYPE_AUDIO }.forEach { g ->
+            for (i in 0 until g.length) if (g.isTrackSupported(i)) out += PRow.Pick(trackName(g.getTrackFormat(i), C.TRACK_TYPE_AUDIO), g.isTrackSelected(i)) {
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
+                ui.ver++
+            }
+        }
+        out += PRow.Head("Subtitles")
+        val textOff = params.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || groups.none { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+        out += PRow.Pick("off", textOff) {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            ui.ver++
+        }
+        groups.filter { it.type == C.TRACK_TYPE_TEXT }.forEach { g ->
+            for (i in 0 until g.length) if (g.isTrackSupported(i)) out += PRow.Pick(trackName(g.getTrackFormat(i), C.TRACK_TYPE_TEXT), !textOff && g.isTrackSelected(i)) {
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
+                ui.ver++
+            }
+        }
+        out += PRow.Head("Subtitle look")
+        out += PRow.Step("size", PlayerPrefs.SIZES.getOrElse(PlayerPrefs.subSize) { PlayerPrefs.SIZES[1] }.second,
+            { PlayerPrefs.subSize = (PlayerPrefs.subSize - 1).coerceAtLeast(0); styleSubs(); ui.ver++ },
+            { PlayerPrefs.subSize = (PlayerPrefs.subSize + 1).coerceAtMost(PlayerPrefs.SIZES.lastIndex); styleSubs(); ui.ver++ })
+        out += PRow.Step("height", if (PlayerPrefs.subRaise == 0) "lowest" else "+${PlayerPrefs.subRaise}",
+            { PlayerPrefs.subRaise = (PlayerPrefs.subRaise - 1).coerceAtLeast(0); styleSubs(); ui.ver++ },
+            { PlayerPrefs.subRaise = (PlayerPrefs.subRaise + 1).coerceAtMost(6); styleSubs(); ui.ver++ })
+        if (req.subs.isNotEmpty()) {
+            val d = ui.delay
+            val shown = if (d == 0L) "in time" else String.format(java.util.Locale.UK, "%.2f s ", kotlin.math.abs(d) / 1000f) + if (d > 0) "later" else "sooner"
+            out += PRow.Step("timing", shown, { setDelay(ui.delay - 250) }, { setDelay(ui.delay + 250) })
+        }
+        out += PRow.Head("Picture")
+        out += PRow.Step("size", PlayerPrefs.FITS.getOrElse(PlayerPrefs.fit) { PlayerPrefs.FITS[0] }.second,
+            { setFit((PlayerPrefs.fit - 1 + PlayerPrefs.FITS.size) % PlayerPrefs.FITS.size) }, { setFit((PlayerPrefs.fit + 1) % PlayerPrefs.FITS.size) })
+        val si = PlayerPrefs.SPEEDS.indexOf(ui.speed).let { if (it < 0) 1 else it }
+        out += PRow.Step("speed", if (ui.speed == 1f) "normal" else "${ui.speed}×",
+            { setSpeed(PlayerPrefs.SPEEDS[(si - 1).coerceAtLeast(0)]) }, { setSpeed(PlayerPrefs.SPEEDS[(si + 1).coerceAtMost(PlayerPrefs.SPEEDS.lastIndex)]) })
+        out += PRow.Step("previews while moving", if (PlayerPrefs.previews) "on" else "off",
+            { PlayerPrefs.previews = !PlayerPrefs.previews; ui.ver++ }, { PlayerPrefs.previews = !PlayerPrefs.previews; ui.ver++ })
+        return out
+    }
+
+    private fun setFit(i: Int) { PlayerPrefs.fit = i; view?.resizeMode = PlayerPrefs.FITS[i].first; ui.ver++ }
+    private fun setSpeed(s: Float) { ui.speed = s; player?.setPlaybackSpeed(s); ui.ver++ }
+
+    // Subtitle timing: the add-on subtitle files are rewritten with every time moved, and reloaded
+    // where the film is (a moment after the last press). The file's own subtitles keep their timing.
+    private val originals = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private var shiftRun = 0
+    private fun setDelay(ms: Long) {
+        ui.delay = ms.coerceIn(-10_000, 10_000)
+        ui.ver++
+        val mine = ++shiftRun
+        main.postDelayed({ if (mine == shiftRun) applyDelay(ui.delay, mine) }, 900)
+    }
+
+    private fun applyDelay(ms: Long, mine: Int) {
+        val dir = java.io.File(cacheDir, "subtitles").apply { mkdirs() }
+        app.stremiolite.Platform.async.background({
+            req.subs.mapIndexed { i, s ->
+                val text = originals.getOrPut(s.url) { runCatching { java.io.File(Uri.parse(s.url).path!!).readText() }.getOrDefault("") }
+                if (text.isEmpty()) s else {
+                    val f = java.io.File(dir, "shift$mine.$i." + (Uri.parse(s.url).lastPathSegment ?: "sub.srt")).apply { writeText(OwnPlayer.shift(text, ms)) }
+                    OwnPlayer.Sub(Uri.fromFile(f).toString(), s.lang, s.label, s.mime)
+                }
+            }
+        }) { r ->
+            val subs = r.getOrNull() ?: return@background
+            val p = player ?: return@background
+            if (mine != shiftRun) return@background
+            p.setMediaItem(item(subs), p.currentPosition)
+            p.prepare()
+            DebugLog.add("Player: subtitle timing $ms ms")
+        }
+    }
+
+    // ── Seek previews ────────────────────────────────────────────────────
+    // A picture of where the remote is moving to, taken from the stream on a thread of its own and
+    // kept for the visit. Not for 4K on a TV (a second 4K decoder can upset the film's own).
+
+    private val previewExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var retriever: android.media.MediaMetadataRetriever? = null
+    private val thumbs = android.util.LruCache<Long, android.graphics.Bitmap>(48)
+    private var previewAsk = 0
+    private var previewFails = 0
+
+    private fun preview(ms: Long) {
+        if (!PlayerPrefs.previews || previewFails >= 2) return
+        if (tv && (player?.videoSize?.height ?: 0) > 1100) return
+        val key = ms / 10_000
+        thumbs.get(key)?.let { ui.thumb = it.asImageBitmap(); return }
+        val mine = ++previewAsk
+        main.postDelayed({
+            if (mine != previewAsk || ui.target == null) return@postDelayed
+            previewExec.execute {
+                if (mine != previewAsk) return@execute
+                val bmp = runCatching {
+                    val m = retriever ?: android.media.MediaMetadataRetriever().also {
+                        if (req.url.startsWith("http")) it.setDataSource(req.url, mapOf("User-Agent" to app.stremiolite.Http.userAgent)) else it.setDataSource(this, Uri.parse(req.url))
+                        retriever = it
+                    }
+                    val us = key * 10_000_000L
+                    if (android.os.Build.VERSION.SDK_INT >= 27) m.getScaledFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 180)
+                    else m.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }.onFailure { e ->
+                    previewFails++
+                    if (previewFails == 2) main.post { DebugLog.add("Player: previews off for this one (${e.javaClass.simpleName})") }
+                }.getOrNull()
+                main.post {
+                    if (bmp != null) { thumbs.put(key, bmp); if (mine == previewAsk && ui.target != null) ui.thumb = bmp.asImageBitmap() }
+                }
+            }
+        }, 200)
+    }
+
+    // ── Picture-in-picture (a phone) ─────────────────────────────────────
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!tv && ui.playing && android.os.Build.VERSION.SDK_INT >= 26 &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            runCatching { enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build()) }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        ui.pip = isInPictureInPictureMode
+        if (isInPictureInPictureMode) { ui.visible = false; ui.panel = false }
+    }
+
     override fun onStop() {
         super.onStop()
-        // Home or another app: paused where it is (it carries on from there when you come back).
+        // The small window closed: the player closes too. Home or another app otherwise: paused where it is.
+        if (ui.pip) { close(); return }
         player?.pause()
         keepResult()
     }
@@ -334,30 +696,34 @@ class PlayerActivity : ComponentActivity() {
         main.removeCallbacksAndMessages(null)
         player?.release()
         player = null
+        runCatching { previewExec.execute { runCatching { retriever?.release() }; retriever = null }; previewExec.shutdown() }
         if (OwnPlayer.request != null && isFinishing) OwnPlayer.request = null
         super.onDestroy()
     }
+
+    // ── The screen ───────────────────────────────────────────────────────
 
     @Composable
     private fun PlayerScreen(view: PlayerView, r: OwnPlayer.Request) {
         val amber = Color(0xFFF2B53F)
         val white = Ink.onScrim
+        val side = if (tv) 48.dp else 20.dp
         Box(Modifier.fillMaxSize().background(Color.Black)
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = { if (ui.visible) ui.visible = false else show() },
+                    onTap = { if (ui.panel) ui.panel = false else if (ui.visible) ui.visible = false else show() },
                     onDoubleTap = { o -> scrub(if (o.x < size.width / 2) -10_000 else 10_000) },
                 )
             }) {
             AndroidView({ view }, Modifier.fillMaxSize())
+            if (ui.pip) return@Box
             if (ui.loading) Text(if (started) "buffering…" else "loading…", fontFamily = Mono, fontSize = T.meta, color = white,
                 modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(6.dp)).background(Ink.scrim).padding(horizontal = 12.dp, vertical = 6.dp))
             AnimatedVisibility(ui.visible, Modifier.fillMaxSize(), enter = fadeIn(Motion.fade(180)), exit = fadeOut(Motion.fade(260))) {
                 Box(Modifier.fillMaxSize()) {
                     // Top: what's playing, and the time it'll end.
                     Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.75f), 1f to Color.Transparent)))
-                    Row(Modifier.fillMaxWidth().padding(horizontal = if (tv) 48.dp else 20.dp, vertical = if (tv) 28.dp else 16.dp),
-                        verticalAlignment = Alignment.Top) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = side, vertical = if (tv) 28.dp else 16.dp), verticalAlignment = Alignment.Top) {
                         if (!tv) Box(Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { close() }, contentAlignment = Alignment.Center) {
                             Glyph(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowBack, white, IconSize.big)
                         }
@@ -367,8 +733,14 @@ class PlayerActivity : ComponentActivity() {
                             if (r.line.isNotEmpty()) Text(r.line, fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         val left = (ui.dur - ui.pos).coerceAtLeast(0)
-                        if (ui.dur > 0) Text("ends " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK).format(java.util.Date(System.currentTimeMillis() + left)),
+                        if (ui.dur > 0) Text("ends " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK).format(java.util.Date(System.currentTimeMillis() + (left / ui.speed).toLong())),
                             fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
+                        if (!tv) {
+                            Spacer(Modifier.width(12.dp))
+                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { openPanel() }, contentAlignment = Alignment.Center) {
+                                Glyph(androidx.compose.material.icons.Icons.Outlined.Tune, white, IconSize.big)
+                            }
+                        }
                     }
                     // Middle (a phone): pause and play.
                     if (!tv) Box(Modifier.align(Alignment.Center).size(72.dp).clip(RoundedCornerShape(50)).background(Ink.scrim).clickable { togglePause() },
@@ -376,9 +748,9 @@ class PlayerActivity : ComponentActivity() {
                         Glyph(if (ui.playing) androidx.compose.material.icons.Icons.Outlined.Pause else androidx.compose.material.icons.Icons.Outlined.PlayArrow, white, 36.dp)
                     }
                     // Bottom: the bar and the times.
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(190.dp)
                         .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))))
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = if (tv) 48.dp else 20.dp, vertical = if (tv) 32.dp else 18.dp),
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = side, vertical = if (tv) 32.dp else 18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         val at = ui.target ?: ui.pos
                         if (ui.note.isNotEmpty()) Text(ui.note, fontFamily = Mono, fontSize = T.meta, color = amber)
@@ -393,6 +765,76 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
             }
+            // Skip intro / recap, bottom right, over everything but the panel.
+            ui.skip?.let { s ->
+                val word = if (s.kind == "recap") "recap" else "intro"
+                Text(if (ui.skipAt > 0) "skipping $word…" else "Skip $word ›", fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.body,
+                    color = if (ui.skipAt > 0) white else Ink.onAmber,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else 48.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(if (ui.skipAt > 0) Ink.scrim else amber).clickable { skipNow() }
+                        .padding(horizontal = 18.dp, vertical = 12.dp))
+            }
+            // Up next, bottom right.
+            if (ui.next > 0) Column(Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else 48.dp)
+                .clip(RoundedCornerShape(14.dp)).background(Ink.scrim).border(1.dp, amber.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("up next", fontFamily = Mono, fontSize = T.small, color = amber)
+                Text((r.nextLabel ?: "") + "  ·  in ${ui.next}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = white)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Play now", fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.label, color = Ink.onAmber,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(amber).clickable { goNext() }.padding(horizontal = 14.dp, vertical = 8.dp))
+                    Text("Watch the credits", fontFamily = Body, fontSize = T.label, color = white,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, white.copy(alpha = 0.4f), RoundedCornerShape(8.dp)).clickable { closeNext() }
+                            .padding(horizontal = 14.dp, vertical = 8.dp))
+                }
+            }
+            // The side panel.
+            AnimatedVisibility(ui.panel, Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                enter = slideInHorizontally(Motion.glide(320)) { it } + fadeIn(Motion.fade(200)),
+                exit = slideOutHorizontally(Motion.leave(260)) { it } + fadeOut(Motion.fade(160))) {
+                Panel(amber, white)
+            }
+        }
+    }
+
+    @Composable
+    private fun Panel(amber: Color, white: Color) {
+        @Suppress("UNUSED_VARIABLE") val v = ui.ver
+        val list = rows()
+        val state = rememberLazyListState()
+        LaunchedEffect(ui.at) { state.animateScrollToItem((ui.at - 3).coerceAtLeast(0)) }
+        LazyColumn(
+            Modifier.width(if (tv) 420.dp else 340.dp).fillMaxHeight().background(Color(0xF20E0B07))
+                .pointerInput(Unit) { detectTapGestures { } },
+            state = state,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            itemsIndexed(list) { i, row ->
+                val lit = tv && i == ui.at
+                val shape = RoundedCornerShape(10.dp)
+                when (row) {
+                    is PRow.Head -> Text(row.text.uppercase(), fontFamily = Mono, fontSize = T.small, color = amber,
+                        modifier = Modifier.padding(top = if (i == 0) 0.dp else 14.dp, bottom = 4.dp, start = 10.dp))
+                    is PRow.Pick -> Row(Modifier.fillMaxWidth().clip(shape).background(if (lit) amber.copy(alpha = 0.22f) else Color.Transparent)
+                        .then(if (lit) Modifier.border(1.dp, amber, shape) else Modifier).clickable { ui.at = i; row.act() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (row.on) "●" else "○", fontFamily = Mono, fontSize = T.label, color = if (row.on) amber else white.copy(alpha = 0.5f))
+                        Spacer(Modifier.width(10.dp))
+                        Text(row.text, fontFamily = Body, fontSize = T.label, color = white, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    is PRow.Step -> Row(Modifier.fillMaxWidth().clip(shape).background(if (lit) amber.copy(alpha = 0.22f) else Color.Transparent)
+                        .then(if (lit) Modifier.border(1.dp, amber, shape) else Modifier)
+                        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(row.text, fontFamily = Body, fontSize = T.label, color = white, modifier = Modifier.weight(1f))
+                        Text("‹", fontFamily = Mono, fontSize = T.title, color = white.copy(alpha = 0.7f),
+                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable { ui.at = i; row.dec() }.padding(horizontal = 10.dp))
+                        Text(row.value, fontFamily = Mono, fontSize = T.label, color = amber)
+                        Text("›", fontFamily = Mono, fontSize = T.title, color = white.copy(alpha = 0.7f),
+                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable { ui.at = i; row.inc() }.padding(horizontal = 10.dp))
+                    }
+                }
+            }
         }
     }
 
@@ -400,15 +842,34 @@ class PlayerActivity : ComponentActivity() {
     private fun SeekBar(at: Long, dur: Long, buffered: Long, moving: Boolean, amber: Color) {
         val frac = if (dur > 0) (at.toFloat() / dur).coerceIn(0f, 1f) else 0f
         val buf = if (dur > 0) (buffered.toFloat() / dur).coerceIn(0f, 1f) else 0f
-        var width by androidx.compose.runtime.remember { mutableStateOf(1) }
-        Box(Modifier.fillMaxWidth().height(if (tv) 18.dp else 28.dp)
-            .onSizeChanged { width = it.width }
-            .then(if (tv) Modifier else Modifier.pointerInput(dur) {
-                detectTapGestures { o -> if (dur > 0) seekTo((o.x / width * dur).toLong()) }
-            }), contentAlignment = Alignment.CenterStart) {
-            Box(Modifier.fillMaxWidth().height(if (moving) 8.dp else 5.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f)))
-            Box(Modifier.fillMaxWidth(buf).height(if (moving) 8.dp else 5.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.35f)))
-            Box(Modifier.fillMaxWidth(frac).height(if (moving) 8.dp else 5.dp).clip(RoundedCornerShape(50)).background(amber))
+        var width by remember { mutableStateOf(1) }
+        val thick = if (moving) 8.dp else 5.dp
+        @Suppress("UNUSED_VARIABLE") val v = ui.ver
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val full = maxWidth
+            // The picture of where it's moving to, above the bar.
+            val img = ui.thumb
+            if (img != null && moving) {
+                val w = 200.dp
+                val x = (full * frac - w / 2).coerceIn(0.dp, (full - w).coerceAtLeast(0.dp))
+                Image(img, null, contentScale = ContentScale.Crop, modifier = Modifier.offset(x = x, y = (-128).dp).size(w, 112.dp)
+                    .clip(RoundedCornerShape(8.dp)).border(2.dp, amber, RoundedCornerShape(8.dp)))
+            }
+            Box(Modifier.fillMaxWidth().height(if (tv) 18.dp else 28.dp)
+                .onSizeChanged { width = it.width }
+                .then(if (tv) Modifier else Modifier.pointerInput(dur) {
+                    detectTapGestures { o -> if (dur > 0) seekTo((o.x / width * dur).toLong()) }
+                }), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth().height(thick).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f)))
+                Box(Modifier.fillMaxWidth(buf).height(thick).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.35f)))
+                // Intro, recap and credits marked on the bar.
+                if (dur > 0) segs.forEach { s ->
+                    val a = (s.start.toFloat() / dur).coerceIn(0f, 1f)
+                    val b = ((if (s.end < 0) dur else s.end).toFloat() / dur).coerceIn(0f, 1f)
+                    if (b > a) Box(Modifier.offset(x = full * a).width(full * (b - a)).height(thick).background(Color.White.copy(alpha = 0.45f)))
+                }
+                Box(Modifier.fillMaxWidth(frac).height(thick).clip(RoundedCornerShape(50)).background(amber))
+            }
         }
     }
 }
