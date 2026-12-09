@@ -1,6 +1,8 @@
 package app.stremonino.modern
 
 import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.PushPin
 
 import androidx.activity.compose.BackHandler
