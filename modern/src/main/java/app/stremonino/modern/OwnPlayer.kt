@@ -57,6 +57,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -1040,7 +1042,7 @@ class PlayerActivity : ComponentActivity() {
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         // Left: where it is, and the length beside it.
-                        Text(PlayClock.of(at), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = if (ui.target != null) amber else white)
+                        Text(PlayClock.of(at), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = amber)
                         if (ui.dur > 0) Text("  ·  " + PlayClock.of(ui.dur), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                         Spacer(Modifier.weight(1f))
                         // Right: time left with its filling circle (a tap on a phone keeps it on). Dimmed, its
@@ -1048,10 +1050,14 @@ class PlayerActivity : ComponentActivity() {
                         if (ui.dur > 0) Row(Modifier.then(if (tv) Modifier else Modifier.clickable { flipRing() }), verticalAlignment = Alignment.CenterVertically) {
                             val left = PlayClock.of((ui.dur - at).coerceAtLeast(0))
                             val cut = left.lastIndexOf(':')
-                            Box(Modifier.alpha(leftA)) { Pie(white, 1f - leftFrac(at)) }
-                            Spacer(Modifier.width(6.dp))
                             Text("-" + left.substring(0, cut), Modifier.alpha(leftA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
-                            Text(left.substring(cut), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                            // The seconds shrink as they fade, so "-2:27" glides up to the circle (which never moves).
+                            Text(left.substring(cut), Modifier.alpha(shownA).clipToBounds().layout { m, c ->
+                                val p = m.measure(c.copy(minWidth = 0))
+                                layout((p.width * shownA).toInt(), p.height) { p.place(0, 0) }
+                            }, fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f), maxLines = 1, softWrap = false)
+                            Spacer(Modifier.width(6.dp))
+                            Box(Modifier.alpha(leftA)) { Pie(white, 1f - leftFrac(at)) }
                         }
                     }
                 }
@@ -1097,16 +1103,17 @@ class PlayerActivity : ComponentActivity() {
         val half = if (ui.pos < ui.dur / 2) now + ((ui.dur / 2 - ui.pos) / ui.speed).toLong() else null
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             // Now: the clock, with the circle filling as the film goes.
-            Pie(white, 1f - leftFrac(ui.target ?: ui.pos))
+            // Each time with its circle after it.
             Text(fmt.format(java.util.Date(now)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
+            Pie(white, 1f - leftFrac(ui.target ?: ui.pos))
             Spacer(Modifier.width(6.dp))
             if (half != null) {
-                Circle(white, half = true)
                 Text(fmt.format(java.util.Date(half)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
+                Circle(white, half = true)
                 Spacer(Modifier.width(6.dp))
             }
-            Circle(white, half = false)
             Text(fmt.format(java.util.Date(end)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
+            Circle(white, half = false)
         }
     }
 
