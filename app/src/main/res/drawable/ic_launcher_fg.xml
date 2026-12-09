@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon's mark, in Android's 108 dp adaptive-icon box (inside the 66 dp safe circle). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#F2B53F" android:strokeColor="#F2B53F" android:strokeWidth="4" android:strokeLineJoin="round" android:pathData="M24,36 L24,72 L52,54 Z"/>
+    <path android:fillColor="#F4EBDD" android:pathData="M59.5,66 h25 a1.5,1.5 0 0 1 1.5,1.5 v5 a1.5,1.5 0 0 1 -1.5,1.5 h-25 a1.5,1.5 0 0 1 -1.5,-1.5 v-5 a1.5,1.5 0 0 1 1.5,-1.5 z"/>
+</vector>
