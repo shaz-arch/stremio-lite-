@@ -41,6 +41,8 @@ internal class KeyPreviews(
     private val key: String,
     private val cacheRoot: File,
     private val metered: () -> Boolean,
+    /** On mobile data, a heavy film: pictures only where you move from now on. */
+    private val onlyMoving: () -> Unit = {},
     private val main: Handler,
     private val ready: (stepMs: Long, n: Int) -> Unit,
     private val put: (i: Int, jpg: ByteArray?) -> Unit,
@@ -477,7 +479,7 @@ internal class KeyPreviews(
             if (!onlyFocus && pictures == 6 && metered() && !PreviewData.mobile) {
                 val each = (fetched - startBytes) / 6
                 val est = each * n / (1 shl 20)
-                if (est > 40) { onlyFocus = true; if (!noted) { noted = true; log("previews: on mobile data, only where you move (the whole film would be about $est MB)") } }
+                if (est > 40) { onlyFocus = true; onlyMoving(); if (!noted) { noted = true; log("previews: on mobile data, only where you move (the whole film would be about $est MB)") } }
             }
         }
         runCatching { dec?.stop(); dec?.release() }

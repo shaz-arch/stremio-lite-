@@ -55,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -93,10 +94,11 @@ import app.stremiolite.Skips
  * leave open. Where it got to is handed back as VLC's result is, so the play is filed, the next
  * stream tried, and Autoplay and the sleep timer work as before.
  *
- * In the player: a side panel (Down or Menu on a TV, the tune button on a phone) for the sound and
+ * In the player: a side panel (Menu on a TV, the tune button on a phone) for the sound and
  * subtitle tracks, subtitle size, height and timing, picture size, speed and seek previews; Skip
  * intro and recap (automatic with You › Watching › Skip intros); Up next at the credits; pictures
- * above the bar while moving; picture-in-picture on a phone.
+ * above the bar while moving; picture-in-picture on a phone; a time-left ring top right that can stay on (Down on a TV, a tap on
+ * it on a phone).
  */
 object OwnPlayer {
     const val ID = "stremonino"
@@ -157,6 +159,8 @@ private object PlayerPrefs {
     var subRaise: Int get() = p?.getInt("subRaise", 0) ?: 0; set(v) { p?.edit()?.putInt("subRaise", v)?.apply() }
     var fit: Int get() = p?.getInt("fit", 0) ?: 0; set(v) { p?.edit()?.putInt("fit", v)?.apply() }
     var previews: Boolean get() = p?.getBoolean("previews", true) ?: true; set(v) { p?.edit()?.putBoolean("previews", v)?.apply() }
+    /** The time-left ring stays on screen when the controls fade (Down on a TV, a tap on it on a phone). */
+    var ring: Boolean get() = p?.getBoolean("timeLeft", false) ?: false; set(v) { p?.edit()?.putBoolean("timeLeft", v)?.apply() }
     val SIZES = listOf(0.8f to "small", 1.0f to "medium", 1.2f to "large", 1.45f to "larger", 1.75f to "huge")
     val FITS = listOf(AspectRatioFrameLayout.RESIZE_MODE_FIT to "fit", AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "fill", AspectRatioFrameLayout.RESIZE_MODE_FILL to "stretch")
     val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -207,6 +211,10 @@ class PlayerActivity : ComponentActivity() {
         var made by mutableIntStateOf(0)
         var of by mutableIntStateOf(0)
         var speed by mutableStateOf(1f)
+        /** The time-left ring kept on when the controls fade. */
+        var ring by mutableStateOf(false)
+        /** Why previews aren't the usual count (none for this film, only where you move…); empty: the count. */
+        var pvNote by mutableStateOf("")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -216,6 +224,7 @@ class PlayerActivity : ComponentActivity() {
         PlayerPrefs.init(this)
         PreviewData.init(this)
         tv = isTv()
+        ui.ring = PlayerPrefs.ring
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).run {
@@ -432,6 +441,15 @@ class PlayerActivity : ComponentActivity() {
     // ── Controls ─────────────────────────────────────────────────────────
 
     private fun show() { ui.visible = true; ui.shownAt = System.currentTimeMillis() }
+
+    /** A line for a moment, above the bar. */
+    private fun flash(m: String) { ui.note = m; main.postDelayed({ if (ui.note == m) ui.note = "" }, 2_500) }
+
+    /** The time-left ring: kept on when the controls fade, or not. */
+    fun flipRing() {
+        ui.ring = !ui.ring; PlayerPrefs.ring = ui.ring
+        if (ui.visible) flash(if (ui.ring) "time left stays on" else "time left hides with the controls")
+    }
     private fun hideSoon() { ui.shownAt = System.currentTimeMillis() }
 
     fun togglePause() {
@@ -536,7 +554,9 @@ class PlayerActivity : ComponentActivity() {
             }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) scrub(-30_000); return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down) scrub(30_000); return true }
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> { if (down) openPanel(); return true }
+            // Down: the time-left ring on or off; Menu: the panel.
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (down && e.repeatCount == 0) flipRing(); return true }
+            KeyEvent.KEYCODE_MENU -> { if (down) openPanel(); return true }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_INFO -> {
                 // Up shows the controls; Up again (with them showing) is choosing a spot.
                 if (down && e.repeatCount == 0) { if (ui.visible && k == KeyEvent.KEYCODE_DPAD_UP && ui.target == null) startChoosing() else show() }
@@ -700,7 +720,11 @@ class PlayerActivity : ComponentActivity() {
         return cm.isActiveNetworkMetered
     }
 
-    private fun counted() { ui.made = strip.count { it != null }; ui.of = strip.size }
+    private fun counted() {
+        ui.made = strip.count { it != null }; ui.of = strip.size
+        // All tried and not one picture: none for this film.
+        if (ui.of > 0 && ui.made == ui.of && ui.pvNote.isEmpty() && strip.none { it != null && it.isNotEmpty() }) ui.pvNote = "no previews for this one"
+    }
 
     private fun place(i: Int, jpg: ByteArray?) {
         if (i !in strip.indices) return
@@ -713,6 +737,7 @@ class PlayerActivity : ComponentActivity() {
     /** Starts (or carries on) the strip once the film's length is known. */
     private fun startStrip() {
         val dur = player?.duration?.takeIf { it > 0 } ?: return
+        if (PlayerPrefs.previews && !previewsAllowed()) ui.pvNote = "no previews for 4K here"
         if (stripOn || stripDone || !previewsAllowed()) return
         stripOn = true
         if (!keyFailed) startKeys(dur) else startGrab(dur)
@@ -735,6 +760,7 @@ class PlayerActivity : ComponentActivity() {
                 keys = null; keyFailed = true; stripOn = false; startStrip()
             },
             log = { m -> main.post { DebugLog.add("Player: $m") } },
+            onlyMoving = { main.post { ui.pvNote = "previews where you move (mobile data)" } },
         )
         keys = k
         k.pos = ui.pos
@@ -757,7 +783,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun startGrab(dur: Long) {
         if (grabView == null) { stripOn = false; return }
-        if (metered() && !PreviewData.mobile) { DebugLog.add("Player: previews: not on mobile data for this file"); stripOn = false; stripDone = true; return }
+        if (metered() && !PreviewData.mobile) { DebugLog.add("Player: previews: not on mobile data for this file"); ui.pvNote = "no previews on mobile data"; stripOn = false; stripDone = true; return }
         if (strip.isEmpty()) { stripStep = maxOf(10_000L, dur / 200); strip = arrayOfNulls((dur / stripStep).toInt() + 1); counted() }
         val n = strip.size
         val seen = BooleanArray(n)
@@ -792,7 +818,11 @@ class PlayerActivity : ComponentActivity() {
                 grabMisses++
                 if (grabAt >= 0) place(grabAt, null)
                 grabAt = -1
-                if (grabMisses >= 6) { DebugLog.add("Player: previews: stopped (${e.errorCodeName})"); endGrab(); return }
+                if (grabMisses >= 6) {
+                    DebugLog.add("Player: previews: stopped (${e.errorCodeName})")
+                    ui.pvNote = if (grabMade == 0) "no previews for this one" else "previews stopped part way"
+                    endGrab(); return
+                }
                 main.postDelayed({ if (stripOn) { g.prepare(); nextGrab() } }, 3_000)
             }
         })
@@ -941,6 +971,8 @@ class PlayerActivity : ComponentActivity() {
         val amber = Color(0xFFF2B53F)
         val white = Ink.onScrim
         val side = if (tv) 48.dp else 20.dp
+        val top = if (tv) 28.dp else 16.dp
+        val ringH = if (tv) 26.dp else 22.dp
         Box(Modifier.fillMaxSize().background(Color.Black)
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -958,7 +990,7 @@ class PlayerActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize()) {
                     // Top: what's playing, and the time it'll end.
                     Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.75f), 1f to Color.Transparent)))
-                    Row(Modifier.fillMaxWidth().padding(horizontal = side, vertical = if (tv) 28.dp else 16.dp), verticalAlignment = Alignment.Top) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = side, vertical = top), verticalAlignment = Alignment.Top) {
                         if (!tv) Box(Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { close() }, contentAlignment = Alignment.Center) {
                             Glyph(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowBack, white, IconSize.big)
                         }
@@ -968,10 +1000,11 @@ class PlayerActivity : ComponentActivity() {
                             if (r.line.isNotEmpty()) Text(r.line, fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (ui.dur > 0) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            // The time-left ring sits above (drawn on its own, so it can stay when the controls fade).
+                            Spacer(Modifier.height(ringH))
                             Ends(white, amber)
-                            // Seek previews still being made: a quiet count while they are.
-                            if (PlayerPrefs.previews && ui.of > 0 && ui.made < ui.of)
-                                Text("previews ${ui.made * 100 / ui.of}%", fontFamily = Mono, fontSize = T.small, color = white.copy(alpha = 0.5f))
+                            // Seek previews: a quiet count while they're made, a tick when they're all there, or why there aren't any.
+                            previewLine()?.let { Text(it, fontFamily = Mono, fontSize = T.small, color = white.copy(alpha = 0.5f)) }
                         }
                         if (!tv) {
                             Spacer(Modifier.width(12.dp))
@@ -1003,6 +1036,13 @@ class PlayerActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+            // Time left, top right: with the controls, and on its own (faint) when it's kept on.
+            AnimatedVisibility(ui.dur > 0 && (ui.visible || ui.ring) && !ui.panel,
+                Modifier.align(Alignment.TopEnd).padding(top = top, end = side + if (tv) 0.dp else 52.dp),
+                enter = fadeIn(Motion.fade(180)), exit = fadeOut(Motion.fade(260))) {
+                val a by androidx.compose.animation.core.animateFloatAsState(if (ui.visible) 1f else 0.6f, Motion.fade(260), label = "ring")
+                TimeLeft(white, ringH, Modifier.alpha(a).then(if (tv) Modifier else Modifier.clickable { flipRing() }))
             }
             // Skip intro / recap, bottom right, over everything but the panel.
             ui.skip?.let { s ->
@@ -1052,6 +1092,43 @@ class PlayerActivity : ComponentActivity() {
             Circle(white, half = false)
             Text(fmt.format(java.util.Date(end)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
         }
+    }
+
+    /** A ring that empties as the film goes, and how long is left beside it (real time, at the speed it's playing). */
+    @Composable
+    private fun TimeLeft(white: Color, h: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+        val at = ui.target ?: ui.pos
+        val leftMs = ((ui.dur - at).coerceAtLeast(0) / ui.speed).toLong()
+        val frac = if (ui.dur > 0) ((ui.dur - at).coerceAtLeast(0).toFloat() / ui.dur).coerceIn(0f, 1f) else 0f
+        val shade = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.8f), androidx.compose.ui.geometry.Offset(0f, 1f), 6f))
+        Row(modifier.height(h), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.Canvas(Modifier.size(if (tv) 20.dp else 17.dp)) {
+                val w = 2.2.dp.toPx()
+                val r = size.minDimension / 2 - w / 2
+                val tl = androidx.compose.ui.geometry.Offset(size.width / 2 - r, size.height / 2 - r)
+                val sz = androidx.compose.ui.geometry.Size(r * 2, r * 2)
+                // A dark edge so it reads over a bright picture, the faint track, then what's left (emptying clockwise to the top).
+                drawCircle(Color.Black.copy(alpha = 0.35f), radius = r, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w + 1.5.dp.toPx()))
+                drawCircle(white.copy(alpha = 0.22f), radius = r, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w))
+                if (frac > 0f) drawArc(white.copy(alpha = 0.9f), -90f + 360f * (1f - frac), 360f * frac, useCenter = false, topLeft = tl, size = sz,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            }
+            Text(leftText(leftMs), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.9f), style = shade)
+        }
+    }
+
+    private fun leftText(ms: Long): String {
+        if (ms < 60_000) return "${(ms + 999) / 1000}s left"
+        val m = (ms + 59_999) / 60_000
+        return if (m >= 60) "${m / 60}h ${m % 60}m left" else "${m}m left"
+    }
+
+    /** The previews line under the end times (null: nothing to say, or previews switched off). */
+    private fun previewLine(): String? {
+        if (!PlayerPrefs.previews) return null
+        if (ui.pvNote.isNotEmpty()) return ui.pvNote
+        if (ui.of <= 0) return null
+        return if (ui.made < ui.of) "previews ${ui.made * 100 / ui.of}%" else "previews ✓"
     }
 
     @Composable
