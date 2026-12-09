@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1129,7 +1130,7 @@ class PlayerActivity : ComponentActivity() {
                 // (the phone's own pull-down) or the bottom (the bar), nor with the panel open.
                 var on = false
                 var from = 0f
-                androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                detectVerticalDragGestures(
                     onDragStart = { o ->
                         on = !ui.panel && o.y > size.height * 0.12f && o.y < size.height * 0.78f
                         if (on) { from = o.y; swipeBegin(right = o.x > size.width / 2) }
