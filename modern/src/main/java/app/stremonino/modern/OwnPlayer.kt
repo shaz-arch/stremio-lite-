@@ -1050,7 +1050,7 @@ class PlayerActivity : ComponentActivity() {
                         if (ui.dur > 0) Row(Modifier.then(if (tv) Modifier else Modifier.clickable { flipRing() }), verticalAlignment = Alignment.CenterVertically) {
                             val left = PlayClock.of((ui.dur - at).coerceAtLeast(0))
                             val cut = left.lastIndexOf(':')
-                            Pie(white.copy(alpha = leftA), 1f - leftFrac(at))
+                            Box(Modifier.alpha(leftA)) { Pie(white, 1f - leftFrac(at)) }
                             Spacer(Modifier.width(6.dp))
                             Text("-" + left.substring(0, cut), Modifier.alpha(leftA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                             Text(left.substring(cut), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
