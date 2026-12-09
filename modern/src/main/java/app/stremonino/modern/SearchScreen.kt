@@ -32,6 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -168,6 +172,11 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
     var text by remember { mutableStateOf(SearchModel.query) }
     var sort by Page.Search::sort
     val focus = remember { FocusRequester() }
+    // On a TV the box doesn't open the keyboard just by being reached (it flashed up and away as the page
+    // opened): OK opens it. Left from the box goes back to the menu, as from anything else.
+    var typing by remember { mutableStateOf(!tv) }
+    val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val moves = androidx.compose.ui.platform.LocalFocusManager.current
     val marks = MyQueue.lists().marks
     @Suppress("UNUSED_VARIABLE") val ages = AgeFill.version
     val pad = Space.side(tv)
@@ -188,8 +197,20 @@ fun SearchScreen(tv: Boolean, asTab: Boolean = false, onOpen: (Meta) -> Unit) {
                     value = text, onValueChange = { text = it }, singleLine = true,
                     label = { Text(if (hasAi) "Film or show (or describe one, then Ask AI)" else "Film or show name") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { SearchModel.search(text) }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    keyboardActions = KeyboardActions(onSearch = { SearchModel.search(text); if (tv) { typing = false; keys?.hide() } }),
+                    readOnly = !typing,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                        .onFocusChanged { if (tv && !it.isFocused) typing = false }
+                        .then(if (!tv) Modifier else Modifier.onPreviewKeyEvent { e ->
+                            if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (e.key) {
+                                androidx.compose.ui.input.key.Key.DirectionCenter, androidx.compose.ui.input.key.Key.Enter,
+                                androidx.compose.ui.input.key.Key.NumPadEnter -> if (!typing) { typing = true; keys?.show(); true } else false
+                                androidx.compose.ui.input.key.Key.DirectionLeft -> if (!typing) { RailAsk.at = System.currentTimeMillis(); moves.moveFocus(androidx.compose.ui.focus.FocusDirection.Left); true } else false
+                                androidx.compose.ui.input.key.Key.DirectionDown -> if (!typing) { moves.moveFocus(androidx.compose.ui.focus.FocusDirection.Down); true } else false
+                                else -> false
+                            }
+                        }),
                     colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink.text, unfocusedTextColor = Ink.text, focusedBorderColor = Ink.amber,
                         unfocusedBorderColor = Ink.line, focusedLabelColor = Ink.amber, unfocusedLabelColor = Ink.dim, cursorColor = Ink.amber),
                 )

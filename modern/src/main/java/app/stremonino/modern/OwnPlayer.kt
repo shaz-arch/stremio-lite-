@@ -19,6 +19,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -212,6 +214,9 @@ class PlayerActivity : ComponentActivity() {
         /** Up next: seconds left (0: not showing). */
         var next by mutableIntStateOf(0)
         var thumb by mutableStateOf<ImageBitmap?>(null)
+        /** A phone's swipe: "volume" or "brightness" while one is being moved, and its level (0 to 1). */
+        var swipe by mutableStateOf("")
+        var swipeLevel by mutableStateOf(0f)
         var pip by mutableStateOf(false)
         /** Choosing a spot (a TV: Up twice): ◀ ▶ move the picture, OK plays from there, Back keeps your place. */
         var choosing by mutableStateOf(false)
@@ -552,8 +557,63 @@ class PlayerActivity : ComponentActivity() {
     fun seekTo(ms: Long) { main.removeCallbacks(commit); ui.target = ms; main.postDelayed(commit, 50) }
 
     /** A finger along a phone's bar: the time and picture follow it; it jumps when the finger lifts. */
-    fun drag(ms: Long) { main.removeCallbacks(commit); ui.target = ms; show(); preview(ms) }
-    fun dragEnd() { main.removeCallbacks(commit); main.post(commit) }
+    fun drag(ms: Long) {
+        main.removeCallbacks(commit); ui.target = ms; show(); preview(ms)
+        // A light tick as the finger passes each step along the bar (a sixtieth of the film, at least 30 s),
+        // so you can feel it move.
+        val step = maxOf(30_000L, ui.dur / 60)
+        val notch = ms / step
+        if (notch != lastNotch) {
+            if (lastNotch != Long.MIN_VALUE) window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            lastNotch = notch
+        }
+    }
+    private var lastNotch = Long.MIN_VALUE
+    fun dragEnd() { lastNotch = Long.MIN_VALUE; main.removeCallbacks(commit); main.post(commit) }
+
+    // A phone's swipes, as VLC's: up and down on the right for the volume, on the left for the brightness.
+    private var swipeStart = 0f
+    private var swipeAt = 0f
+    private val swipeHide = Runnable { ui.swipe = "" }
+
+    fun swipeBegin(right: Boolean) {
+        main.removeCallbacks(swipeHide)
+        if (right) {
+            val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            swipeStart = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max
+            ui.swipe = "volume"
+        } else {
+            val w = window.attributes.screenBrightness
+            swipeStart = if (w >= 0f) w else runCatching {
+                android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f
+            }.getOrDefault(0.5f)
+            ui.swipe = "brightness"
+        }
+        swipeAt = swipeStart
+        ui.swipeLevel = swipeStart
+    }
+
+    /** [by]: how far the finger has gone, as a share of the screen's height (up is more). */
+    fun swipeMove(by: Float) {
+        val level = (swipeStart + by).coerceIn(0f, 1f)
+        if (ui.swipe == "volume") {
+            val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val step = Math.round(level * max)
+            if (step != am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)) {
+                am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, step, 0)
+                window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            }
+            ui.swipeLevel = step.toFloat() / max
+        } else if (ui.swipe == "brightness") {
+            window.attributes = window.attributes.apply { screenBrightness = level.coerceAtLeast(0.01f) }
+            ui.swipeLevel = level
+        }
+        swipeAt = level
+    }
+
+    fun swipeEnd() { main.postDelayed(swipeHide, 700) }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
@@ -1063,7 +1123,23 @@ class PlayerActivity : ComponentActivity() {
                     onTap = { if (ui.panel) ui.panel = false else if (ui.visible) ui.visible = false else show() },
                     onDoubleTap = { o -> scrub(if (o.x < size.width / 2) -10_000 else 10_000) },
                 )
-            }) {
+            }
+            .then(if (tv) Modifier else Modifier.pointerInput(Unit) {
+                // Up and down: the volume on the right, the brightness on the left. Not from the very top
+                // (the phone's own pull-down) or the bottom (the bar), nor with the panel open.
+                var on = false
+                var from = 0f
+                androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                    onDragStart = { o ->
+                        on = !ui.panel && o.y > size.height * 0.12f && o.y < size.height * 0.78f
+                        if (on) { from = o.y; swipeBegin(right = o.x > size.width / 2) }
+                    },
+                    onDragEnd = { if (on) swipeEnd(); on = false },
+                    onDragCancel = { if (on) swipeEnd(); on = false },
+                ) { change, _ ->
+                    if (on) { change.consume(); swipeMove((from - change.position.y) / (size.height * 0.8f)) }
+                }
+            })) {
             // The previews' hidden surface: a dot under the film's own picture, never seen.
             grabView?.let { gv -> AndroidView({ gv }, Modifier.align(Alignment.Center).size(2.dp)) }
             AndroidView({ view }, Modifier.fillMaxSize())
@@ -1144,6 +1220,19 @@ class PlayerActivity : ComponentActivity() {
                             Box(Modifier.alpha(leftA)) { Pie(white, 1f - leftFrac(at)) }
                         }
                     }
+                }
+            }
+            // A swipe's level: a slim bar at its side of the screen, with its icon and how much.
+            AnimatedVisibility(ui.swipe.isNotEmpty(), Modifier.align(if (ui.swipe == "brightness") Alignment.CenterStart else Alignment.CenterEnd)
+                .padding(horizontal = 36.dp), enter = fadeIn(Motion.fade(120)), exit = fadeOut(Motion.fade(260))) {
+                Column(Modifier.clip(RoundedCornerShape(18.dp)).background(Ink.scrim).padding(horizontal = 10.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${(ui.swipeLevel * 100).toInt()}", fontFamily = Mono, fontSize = T.small, color = white)
+                    Box(Modifier.width(6.dp).height(120.dp).clip(RoundedCornerShape(50)).background(white.copy(alpha = 0.25f)), contentAlignment = Alignment.BottomCenter) {
+                        Box(Modifier.fillMaxWidth().fillMaxHeight(ui.swipeLevel.coerceIn(0f, 1f)).clip(RoundedCornerShape(50)).background(amber))
+                    }
+                    Glyph(if (ui.swipe == "brightness") androidx.compose.material.icons.Icons.Outlined.LightMode
+                        else androidx.compose.material.icons.Icons.Outlined.VolumeUp, white, IconSize.inline)
                 }
             }
             // Skip intro / recap, bottom right, over everything but the panel.
@@ -1301,7 +1390,7 @@ class PlayerActivity : ComponentActivity() {
         val frac = if (dur > 0) (at.toFloat() / dur).coerceIn(0f, 1f) else 0f
         val buf = if (dur > 0) (buffered.toFloat() / dur).coerceIn(0f, 1f) else 0f
         var width by remember { mutableStateOf(1) }
-        val thick = if (moving) 8.dp else 5.dp
+        val thick by androidx.compose.animation.core.animateDpAsState(if (moving) (if (tv) 8.dp else 14.dp) else 5.dp, Motion.glide(200), label = "barThick")
         @Suppress("UNUSED_VARIABLE") val v = ui.ver
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val full = maxWidth
@@ -1334,6 +1423,15 @@ class PlayerActivity : ComponentActivity() {
                     if (b > a) Box(Modifier.offset(x = full * a).width(full * (b - a)).height(thick).background(Color.White.copy(alpha = 0.45f)))
                 }
                 Box(Modifier.fillMaxWidth(frac).height(thick).clip(RoundedCornerShape(50)).background(amber))
+                // A phone's handle: a small upright bar to grab, which grows and lights while it's moved,
+                // standing above and below the bar so it shows past a thumb.
+                if (!tv && dur > 0) {
+                    val hw by androidx.compose.animation.core.animateDpAsState(if (moving) 12.dp else 8.dp, Motion.glide(200), label = "handleW")
+                    val hh by androidx.compose.animation.core.animateDpAsState(if (moving) 34.dp else 20.dp, Motion.glide(200), label = "handleH")
+                    Box(Modifier.offset(x = (full * frac - hw / 2).coerceIn(0.dp, full - hw)).size(hw, hh)
+                        .clip(RoundedCornerShape(4.dp)).background(if (moving) amber else Color(0xFFF4EBDD))
+                        .border(1.5.dp, Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp)))
+                }
             }
         }
     }
