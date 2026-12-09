@@ -1316,7 +1316,7 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
                         LikesModel.set(id, type, name, app.stremiolite.Likes.UP); note = "Liked: For you will find more like it"
                     })
                     add(Action(if (v == app.stremiolite.Likes.DOWN) "Not for me ✓" else "Not for me") {
-                        LikesModel.set(id, type, name, app.stremiolite.Likes.DOWN); note = "Not for me: For you won't suggest it, or follow it"
+                        LikesModel.set(id, type, name, app.stremiolite.Likes.DOWN); note = "Not for me: For you won't suggest it, or anything because of it"
                     })
                     if (v != null) add(Action("Take my verdict off") { LikesModel.set(id, type, name, null); note = "Verdict taken off" })
                 },

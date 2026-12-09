@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap
  * "For you": suggestions from what you watch, using TMDB's "people who liked this also liked".
  * Top picks are titles several of your recent watches point to; "Because you watched" rows follow
  * one title each; "More like what you liked" follows your liked and ♡ titles. Liked titles also
- * count towards Top picks (more than a watch does); "Not for me" titles are never suggested or followed.
+ * count towards Top picks (more than a watch does); "Not for me" titles are never suggested, and never steer the suggestions.
  */
 object ForYou {
     class Seed(val id: String, val type: String, val name: String)
