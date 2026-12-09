@@ -933,7 +933,7 @@ internal class TitleNav {
     var inside = false
     /** Moves the remote to a row (set by the TV page; Play best's Pick uses it). */
     var go: ((Zone) -> Unit)? = null
-    val acts = List(5) { FocusRequester() }
+    val acts = List(6) { FocusRequester() }
     private val chips = HashMap<Int, FocusRequester>()
     private val eps = HashMap<String, FocusRequester>()
     private val likes = HashMap<String, FocusRequester>()
@@ -1121,12 +1121,13 @@ private fun RoundAction(icon: ImageVector, label: String, on: Boolean, tv: Boole
 }
 
 /**
- * The title's actions as five round icons, lining up your watching:
+ * The title's actions as six round icons, lining up your watching:
  * - Basket: ready to watch: Next watch, Favourite, Pin (its word says where it sits).
  * - Checkout: one press, the supermarket way: its streams are checked, then you choose where it goes.
  * - Lists: your lists and shared ones in one panel, with a count once it's on any.
  * - Follow: a film: a stream, or a better stream; a show: new episodes, or new seasons. Outlined
  *   amber when nothing plays yet, as that's the next step.
+ * - Like: Like or Not for me (or take it off), which steer For you.
  * - More: the trailer, from the start, check streams again, downloads, taking it off watched or Continue, IMDb.
  */
 @Composable
@@ -1211,13 +1212,13 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
     val lists = myOn + sharedOn
     val canTrailer = f != null && (f.trailerUrl.isNotBlank() || tmdb.isNotBlank())
     val nudge = type == "movie" && nothingPlays && !following
-    // A phone spreads the five across; a TV keeps them together after Play best.
+    // A phone spreads the six across; a TV keeps them together after Play best.
     Row(
         Modifier.then(if (tv) Modifier else Modifier.fillMaxWidth()),
         horizontalArrangement = if (tv) Arrangement.spacedBy(14.dp) else Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
     ) {
-        val each = if (tv) Modifier else Modifier.width(68.dp)
+        val each = if (tv) Modifier else Modifier.width(58.dp)
         // On a TV each button has its place on the page's map (Left and Right go along them).
         fun at(i: Int): Modifier = if (nav == null) each else each.focusRequester(nav.acts[i]).onFocusChanged { nav.held("act$i", it.hasFocus); if (it.hasFocus) { nav.at = Zone.ACTIONS; nav.act = i } }
         RoundAction(Icons.Outlined.ShoppingBasket, if (ready.isEmpty()) "Basket" else "In $ready", ready.isNotEmpty(), tv, at(0)) { open = "basket" }
@@ -1228,7 +1229,10 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
         RoundAction(Icons.Outlined.BookmarkBorder, if (lists > 0) "On $lists list${if (lists == 1) "" else "s"}" else "Lists", lists > 0, tv, at(2), count = lists) { open = "lists" }
         RoundAction(if (following) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone, if (following) "Following" else "Follow",
             following, tv, at(3), nudge = nudge) { open = "follow" }
-        RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(4)) { open = "more" }
+        val liked = LikesModel.of(id)
+        RoundAction(if (liked == app.stremiolite.Likes.DOWN) androidx.compose.material.icons.Icons.Outlined.ThumbDown else androidx.compose.material.icons.Icons.Outlined.ThumbUp,
+            LikesModel.word(liked), liked != null, tv, at(4)) { open = "like" }
+        RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(5)) { open = "more" }
     }
     // A download under way or done (phone) shows here; starting one is in More.
     if (!tv && w != null && Offline.item(w.videoId) != null) DownloadButtons(w, f)
@@ -1236,6 +1240,7 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
     val sits = buildList {
         if (ready.isNotEmpty()) add("in " + ready.lowercase())
         if (pinned && ready != "Pinned") add("pinned")
+        LikesModel.of(id)?.let { add(LikesModel.word(it).lowercase()) }
         if (basket) add("in checkout")
         MyListsModel.all().filter { MyListsModel.has(it, id) }.forEach { add(it.name) }
         if (!Kids.locked()) SharedModel.mine().forEach { sl -> SharedModel.views[sl.list]?.let { v -> if (v.items.any { it.title == id }) add(v.name) } }
@@ -1299,6 +1304,22 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
             },
         ) { open = "" }
         "lists" -> ListsPanel(id, type, name, year, { note = it }) { open = "" }
+        "like" -> {
+            val v = LikesModel.of(id)
+            ActionPanel(
+                "Like · $name",
+                line = "Likes steer For you: more like what you liked, nothing like what's not for you.",
+                actions = buildList {
+                    add(Action(if (v == app.stremiolite.Likes.UP) "Liked ✓" else "Like", main = v == null) {
+                        LikesModel.set(id, type, name, app.stremiolite.Likes.UP); note = "Liked: For you will find more like it"
+                    })
+                    add(Action(if (v == app.stremiolite.Likes.DOWN) "Not for me ✓" else "Not for me") {
+                        LikesModel.set(id, type, name, app.stremiolite.Likes.DOWN); note = "Not for me: For you won't suggest it, or follow it"
+                    })
+                    if (v != null) add(Action("Take my verdict off") { LikesModel.set(id, type, name, null); note = "Verdict taken off" })
+                },
+            ) { open = "" }
+        }
         "more" -> {
             val watchedFilm = type == "movie" && item?.filmWatched == true && !unwatched
             val going = item?.continuing == true && item.offset > 1

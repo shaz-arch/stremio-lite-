@@ -114,8 +114,12 @@ object OwnPlayer {
         val videoId: String = "",
         /** The next episode ("S01E06") when Up next may offer it, else null. */
         val nextLabel: String? = null,
-        /** "★ 7.6  ·  15": the rating and age rating, under the quality line. */
+        /** "★ 7.6  ·  15": the rating and age rating, beside the title. */
         val facts: String = "",
+        /** The film or show ("tt…"), its type and name, for "Liked it?" at the end. */
+        val titleId: String = "", val type: String = "", val name: String = "",
+        /** Ask "Liked it?" near the end (a film, or a show's season or latest episode, not rated yet). */
+        val askLike: Boolean = false,
     )
 
     /** What the next player to open plays (set just before it's started). */
@@ -217,6 +221,9 @@ class PlayerActivity : ComponentActivity() {
         var speed by mutableStateOf(1f)
         /** The time-left ring kept on when the controls fade. */
         var ring by mutableStateOf(false)
+        /** "Liked it?" showing near the end; what was just said to it ("Liked", "Not for me") for a moment. */
+        var like by mutableStateOf(false)
+        var likeSaid by mutableStateOf("")
         /** Why previews aren't the usual count (none for this film, only where you move…); empty: the count. */
         var pvNote by mutableStateOf("")
     }
@@ -397,6 +404,7 @@ class PlayerActivity : ComponentActivity() {
         if (ui.visible && ui.playing && ui.target == null && !ui.panel && now - ui.shownAt > 4_000) ui.visible = false
         skipCheck(now)
         nextCheck(now)
+        likeCheck(now)
         main.postDelayed(tickRun, if (ui.visible || ui.skip != null || ui.next > 0) 250 else 500)
     }
 
@@ -441,6 +449,27 @@ class PlayerActivity : ComponentActivity() {
     }
 
     fun closeNext() { nextShut = true; nextAt = 0L; ui.next = 0 }
+
+    // "Liked it?": once, as the credits start (a film: their time if known, else the last few minutes;
+    // an episode: as Up next), for 20 seconds. A TV answers with Up (like) or Down (not for me).
+    private var likeShut = false
+    private var likeFrom = 0L
+
+    private fun likeCheck(now: Long) {
+        if (!req.askLike || likeShut || ui.dur < 5 * 60_000) return
+        val start = Skips.creditsAt(segs) ?: if (req.type == "movie") ui.dur - minOf(180_000L, ui.dur * 5 / 100) else ui.dur - 60_000
+        if (!ui.like && ui.pos >= start && ui.pos < ui.dur - 3_000) { ui.like = true; likeFrom = now }
+        if (ui.like && now - likeFrom > 20_000) closeLike()
+    }
+
+    fun closeLike() { likeShut = true; ui.like = false }
+
+    fun answerLike(v: String) {
+        LikesModel.set(req.titleId, req.type, req.name, v)
+        closeLike()
+        ui.likeSaid = LikesModel.word(v)
+        main.postDelayed({ ui.likeSaid = "" }, 2_000)
+    }
 
     // ── Controls ─────────────────────────────────────────────────────────
 
@@ -526,6 +555,11 @@ class PlayerActivity : ComponentActivity() {
             return true
         }
         if (down) ui.lastKey = System.currentTimeMillis()
+        // "Liked it?" showing: Up likes it, Down says it's not for you.
+        if (ui.like && !ui.choosing && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            if (down && e.repeatCount == 0) answerLike(if (k == KeyEvent.KEYCODE_DPAD_UP) app.stremiolite.Likes.UP else app.stremiolite.Likes.DOWN)
+            return true
+        }
         // Choosing a spot: OK plays from it, Back (or Down) keeps your place; ◀ ▶ as usual.
         if (ui.choosing) when {
             ok -> { if (down && e.repeatCount == 0) endChoosing(play = true); return true }
@@ -568,6 +602,7 @@ class PlayerActivity : ComponentActivity() {
                 when {
                     // Back undoes what's in hand first: moving, Up next, an automatic skip; then it closes.
                     ui.target != null -> { main.removeCallbacks(commit); ui.target = null; ui.thumb = null }
+                    ui.like -> closeLike()
                     ui.next > 0 -> closeNext()
                     ui.skip != null && ui.skipAt > 0 -> { ui.skip?.let { skipShut += it.start }; ui.skip = null; ui.skipAt = 0 }
                     else -> close()
@@ -1070,6 +1105,29 @@ class PlayerActivity : ComponentActivity() {
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else if (ui.ring) 72.dp else 48.dp)
                         .clip(RoundedCornerShape(10.dp)).background(if (ui.skipAt > 0) Ink.scrim else amber).clickable { skipNow() }
                         .padding(horizontal = 18.dp, vertical = 12.dp))
+            }
+            // "Liked it?", bottom right (above Up next when both are there), then a moment's word once answered.
+            val likeBottom = (if (ui.visible) 150.dp else if (ui.ring) 72.dp else 48.dp) + if (ui.next > 0) 150.dp else 0.dp
+            AnimatedVisibility(ui.like || ui.likeSaid.isNotEmpty(), Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = likeBottom),
+                enter = fadeIn(Motion.fade(220)), exit = fadeOut(Motion.fade(220))) {
+                Column(Modifier.clip(RoundedCornerShape(14.dp)).background(Ink.scrim).border(1.dp, amber.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (ui.likeSaid.isNotEmpty()) Text(ui.likeSaid + " ✓", fontFamily = Mono, fontSize = T.label, color = amber)
+                    else {
+                        Text("liked it?" + if (tv) "   ▲ like  ·  ▼ not for me" else "", fontFamily = Mono, fontSize = T.small, color = amber)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            listOf(app.stremiolite.Likes.UP to androidx.compose.material.icons.Icons.Outlined.ThumbUp,
+                                app.stremiolite.Likes.DOWN to androidx.compose.material.icons.Icons.Outlined.ThumbDown).forEach { (v, icon) ->
+                                Row(Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, white.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                    .clickable { answerLike(v) }.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Glyph(icon, white, IconSize.inline)
+                                    Text(if (v == app.stremiolite.Likes.UP) "Like" else "Not for me", fontFamily = Body, fontSize = T.label, color = white)
+                                }
+                            }
+                        }
+                    }
+                }
             }
             // Up next, bottom right.
             if (ui.next > 0) Column(Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else if (ui.ring) 72.dp else 48.dp)

@@ -536,6 +536,10 @@ object Playback {
                     listOf(f?.rating?.takeIf { it.isNotBlank() }?.let { "★ $it" }.orEmpty(), AgeNow.of(w.id.substringBefore(':'), f?.certification.orEmpty()))
                         .filter { it.isNotBlank() }.joinToString("  ·  ")
                 },
+                titleId = w.id, type = w.type, name = w.name,
+                // "Liked it?" at the end: a film, or a show's season finale or latest episode; not if already rated.
+                askLike = LikesModel.of(w.id) == null && (w.type != "series" || Autoplay.nextOf(w).let { n ->
+                    n == null || n.videoId.split(':').let { it.getOrNull(it.size - 2) } != w.videoId.split(':').let { it.getOrNull(it.size - 2) } }),
                 // Up next at the credits: only when Autoplay is on and the sleep timer isn't stopping after this one.
                 nextLabel = if (w.type == "series" && PlaySettings.autoplay && !Sleep.stopsNext()) Autoplay.nextOf(w)?.label?.ifEmpty { null } else null,
             )

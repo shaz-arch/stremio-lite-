@@ -173,7 +173,7 @@ object ComingRows {
 
 /**
  * For you as Browse rows after Coming soon (Classic's For you rows): Top picks, Because you
- * watched…, More like your favourites. A stand-in add-on like [ComingRows]: the titles come from
+ * watched…, More like what you liked. A stand-in add-on like [ComingRows]: the titles come from
  * [ForYouModel] (TMDB), and See all opens the whole For you list.
  */
 object ForYouRows {
@@ -183,7 +183,7 @@ object ForYouRows {
         listOf(
             app.stremiolite.Addon.Catalog("all", "foryou-top", "Top picks for you", emptyList()),
             app.stremiolite.Addon.Catalog("all", "foryou-because", "Because you watched…", emptyList()),
-            app.stremiolite.Addon.Catalog("all", "foryou-favs", "More like your favourites", emptyList()),
+            app.stremiolite.Addon.Catalog("all", "foryou-favs", "More like what you liked", emptyList()),
         ),
     )
 
@@ -192,11 +192,12 @@ object ForYouRows {
     /** A row's titles ("Because you watched…" takes every title you watched, in turn). */
     fun metas(catalogId: String): List<Meta> {
         val r = ForYouModel.result ?: return emptyList()
+        val rated = LikesModel.rated()
         return when (catalogId) {
             "foryou-top" -> r.top
             "foryou-because" -> r.because.flatMap { it.second }.distinctBy { it.id }
             else -> r.favourites
-        }.map { meta(it) }
+        }.filter { it.id !in rated }.map { meta(it) }
     }
 
     /** Fills the For you rows (after a refresh, or straight away when suggestions are already there). */
@@ -220,6 +221,8 @@ class ForYouPage(val section: String) : Page()
 @Composable
 fun ForYouScreen(p: ForYouPage, tv: Boolean, state: androidx.compose.foundation.lazy.LazyListState = p.list, onOpen: (Meta) -> Unit) {
     LaunchedEffect(Unit) { ForYouModel.refresh() }
+    @Suppress("UNUSED_VARIABLE") val lv = Library.version
+    val rated = LikesModel.rated()
     val r = ForYouModel.result
     val marks = MyQueue.lists().marks
     val groups = r?.let {
@@ -228,8 +231,8 @@ fun ForYouScreen(p: ForYouPage, tv: Boolean, state: androidx.compose.foundation.
             "foryou-favs" -> listOf("" to it.favourites)
             else -> listOf("" to it.top)
         }
-    }.orEmpty().filter { it.second.isNotEmpty() }
-    val title = when (p.section) { "foryou-because" -> "Because you watched…"; "foryou-favs" -> "More like your favourites"; else -> "Top picks for you" }
+    }.orEmpty().map { (n, l) -> n to l.filter { p -> p.id !in rated } }.filter { it.second.isNotEmpty() }
+    val title = when (p.section) { "foryou-because" -> "Because you watched…"; "foryou-favs" -> "More like what you liked"; else -> "Top picks for you" }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = state,

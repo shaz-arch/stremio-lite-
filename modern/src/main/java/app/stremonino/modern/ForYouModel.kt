@@ -49,12 +49,28 @@ object ForYouModel {
         val next = NextWatch.parse(AccountLibrary.raw(NextWatch.ID)).map { it.id }
         val exclude = (infos.filter { it.filmWatched || it.continuing || Following.started(it) }.map { it.id } + next).toSet()
         val avoid = if (force) have?.top?.map { it.id }?.toSet().orEmpty() else emptySet()
-        ModernPlatform.async({ app.stremiolite.Timings.time("For you: suggestions") { ForYou.build(key, recent, favs, exclude, avoid = avoid) } }) { r ->
+        val likes = LikesModel.all()
+        val liked = likes.filter { it.verdict == app.stremiolite.Likes.UP }.reversed().map { ForYou.Seed(it.id, it.type, it.name) }
+        val disliked = likes.filter { it.verdict == app.stremiolite.Likes.DOWN }.mapTo(HashSet()) { it.id }
+        ModernPlatform.async({ app.stremiolite.Timings.time("For you: suggestions") { ForYou.build(key, recent, favs, exclude, avoid = avoid, liked = liked, disliked = disliked) } }) { r ->
             building = false
             r.onSuccess { res -> result = res; note = ""; prefs.edit().putString("forYou", ForYou.json(res)).apply() }
                 .onFailure { note = "Couldn't find suggestions: " + app.stremiolite.Http.describe(it) }
             ForYouRows.fill()
         }
+    }
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val rebuild = Runnable { tried = 0; result?.let { result = ForYou.Result(it.top, it.because, it.favourites, 0L) }; refresh() }
+
+    /**
+     * A like or "Not for me" changed: that title leaves the rows at once, and the suggestions are
+     * built again a little later (one rebuild for several changes in a row).
+     */
+    fun likesChanged() {
+        ForYouRows.fill()
+        main.removeCallbacks(rebuild)
+        main.postDelayed(rebuild, 20_000)
     }
 
     fun forget() { result = null; if (::prefs.isInitialized) prefs.edit().clear().apply() }
