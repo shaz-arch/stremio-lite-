@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity() {
                     }
                     SayHost()
                     PinDialog()
+                    // The opening, over everything, once per start of the app.
+                    OpeningOverlay(tv)
                 }
             } }
         }

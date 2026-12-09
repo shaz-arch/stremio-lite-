@@ -524,7 +524,9 @@ private fun WhoItem(who: String, labels: Float, lit: Boolean, modifier: Modifier
         verticalArrangement = Arrangement.Center,
     ) {
         Row {
-            Text(first, style = style, color = mark, maxLines = 1)
+            // Where the opening's logo lands (it becomes this letter).
+            Text(first, style = style, color = mark, maxLines = 1,
+                modifier = Modifier.onGloballyPositioned { Opening.initial = it.boundsInRoot() })
             Text(who.drop(1), style = style, color = ink, maxLines = 1, softWrap = false,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = labels })
         }
