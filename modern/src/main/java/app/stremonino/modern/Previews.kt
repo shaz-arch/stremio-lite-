@@ -434,6 +434,9 @@ internal class KeyPreviews(
         }
         val mbps = if (total > 0 && durMs > 0) total * 8.0 / (durMs / 1000.0) / 1e6 else 0.0
         step = if (mbps >= 20) 30_000 else 10_000
+        // A phone: at most about 400 pictures (a long film spaced wider; dragging doesn't need every 10 s).
+        // A TV keeps one every 10 s: each ◀ ▶ press its own picture.
+        if (!tv) step = maxOf(step, ((durMs / 400 + 999) / 1000) * 1000)
         n = (durMs / step).toInt() + 1
         done = BooleanArray(n)
         spread = IntArray(96) { ((durMs * (it + 0.5) / 96) / step).toInt().coerceIn(0, n - 1) }.distinct().toIntArray()
