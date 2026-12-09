@@ -679,12 +679,14 @@ class PlayerActivity : ComponentActivity() {
             var fullWay = false
             val t0 = System.currentTimeMillis()
             try {
-                m = android.media.MediaMetadataRetriever().apply {
+                // A fresh reader for the file (again after a run of failures: one that's failed can stay failed).
+                fun open(): android.media.MediaMetadataRetriever = android.media.MediaMetadataRetriever().apply {
                     if (req.url.startsWith("http")) setDataSource(req.url, mapOf("User-Agent" to app.stremiolite.Http.userAgent))
                     else setDataSource(this@PlayerActivity, Uri.parse(req.url))
                 }
+                m = open()
                 var k = 0
-                while (stripOn && fails < 4) {
+                while (stripOn && fails < 12) {
                     // Around where you're moving to first; otherwise the next in the coarse-to-fine order.
                     val w = wanted
                     val i = if (w >= 0) (0..6).flatMap { listOf(w + it, w - it) }.firstOrNull { it in 0 until n && strip[it] == null }
@@ -707,6 +709,14 @@ class PlayerActivity : ComponentActivity() {
                     tried++
                     if (blank) blanks++
                     if (bmp == null || blank) { fails += if (bmp == null) 1 else 0; strip[at] = EMPTY } else { fails = 0; strip[at] = bmp; made++ }
+                    // A spot that wouldn't come: left, and after every third in a row, the reader opened afresh
+                    // after a short rest (the film's own connection comes first).
+                    if (bmp == null && fails % 3 == 0) {
+                        runCatching { m?.release() }
+                        Thread.sleep(3_000)
+                        m = runCatching { open() }.getOrNull() ?: break
+                        main.post { DebugLog.add("Player: previews: reader reopened after $fails misses") }
+                    }
                     // Mostly black so far: the other way, once; still black: stop (nothing rather than black boxes).
                     if (tried >= 8 && made == 0 && blanks >= 6) {
                         if (!fullWay) {
@@ -735,7 +745,8 @@ class PlayerActivity : ComponentActivity() {
                 main.post {
                     if (made > 0) DebugLog.add("Player: previews: $made pictures in ${(System.currentTimeMillis() - t0) / 1000} s" + if (all) " (all)" else "")
                 }
-                if (all || fails >= 4) stripDone = true
+                if (all || fails >= 12) stripDone = true
+                if (fails >= 12) main.post { DebugLog.add("Player: previews: stopped after 12 misses in a row ($made made)") }
                 stripOn = false
             }
         }

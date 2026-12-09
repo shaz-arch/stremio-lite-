@@ -45,7 +45,8 @@ object DebugLog {
     /** Oldest first. */
     @Synchronized fun all(): List<String> { load(); return lines.toList() }
 
-    fun text(header: String): String = header + "\n" + all().joinToString("\n")
+    /** Newest first, as on screen: if it's cut short on the way (a paste, a message), the old end goes. */
+    fun text(header: String): String = header + "\n" + all().asReversed().joinToString("\n")
 
     fun ms(start: Long) = (System.currentTimeMillis() - start).let { if (it < 1_000) "$it ms" else String.format(java.util.Locale.UK, "%.1f s", it / 1000.0) }
 }
