@@ -284,8 +284,14 @@ class PlayerActivity : ComponentActivity() {
         val sv: SubtitleView = view?.subtitleView ?: return
         val k = PlayerPrefs.SIZES.getOrElse(PlayerPrefs.subSize) { PlayerPrefs.SIZES[1] }.first
         sv.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * k * if (tv) 1f else 1.1f)
-        sv.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION + 0.05f * PlayerPrefs.subRaise)
+        // Height: the whole subtitle layer is lifted. (Its bottom padding only moves cues that don't
+        // say where they go, and SubRip's, the usual add-on kind, always do, so that never moved them.)
+        sv.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+        val lift = { sv.translationY = -sv.height * 0.05f * PlayerPrefs.subRaise }
+        if (!subsWatched) { subsWatched = true; sv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> lift() } }
+        if (sv.height > 0) lift() else sv.post { lift() }
     }
+    private var subsWatched = false
 
     private fun item(subs: List<OwnPlayer.Sub>): MediaItem {
         val cfg = subs.mapIndexed { i, s ->
@@ -300,7 +306,10 @@ class PlayerActivity : ComponentActivity() {
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private fun build(r: OwnPlayer.Request): ExoPlayer {
+    /** Sound decoded here rather than sent on as it is (passthrough), so the speed can change. */
+    private var decodeHere = false
+
+    private fun build(r: OwnPlayer.Request, startAt: Long = r.startAt): ExoPlayer {
         // Your language first for the sound and the subtitles, decided before the first picture.
         val tracks = DefaultTrackSelector(this).apply {
             parameters = buildUponParameters()
@@ -316,13 +325,22 @@ class PlayerActivity : ComponentActivity() {
         val sources = DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http))
         // Sound the device can't play itself (a phone and Dolby Digital Plus, DTS, TrueHD): decoded
         // here instead. What the device or the TV's sound system plays stays theirs.
-        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink? =
+                if (!decodeHere) super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
+                // Sound sent on to the TV or sound system untouched (Dolby, DTS) can't be sped up: decoded here instead.
+                else androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+        }.setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         val p = ExoPlayer.Builder(this, renderers)
             .setTrackSelector(tracks)
             .setMediaSourceFactory(sources)
             .build()
-        p.setMediaItem(item(r.subs), r.startAt.coerceAtLeast(0))
+        p.setMediaItem(item(r.subs), startAt.coerceAtLeast(0))
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 ui.loading = state == Player.STATE_BUFFERING || (state == Player.STATE_IDLE && !started)
@@ -337,6 +355,10 @@ class PlayerActivity : ComponentActivity() {
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { ui.playing = isPlaying; keepResult(); if (!isPlaying) show() else hideSoon() }
             override fun onTracksChanged(t: Tracks) { describe(t); ui.ver++ }
+            override fun onPlaybackParametersChanged(pp: androidx.media3.common.PlaybackParameters) {
+                // Asked for another speed and the sound stayed at normal: it's going out untouched. Decode it here.
+                if (ui.speed != 1f && pp.speed == 1f && !decodeHere) main.post { decodeForSpeed() }
+            }
             override fun onPlayerError(e: PlaybackException) {
                 DebugLog.add("Player: ${r.title}: couldn't play (${e.errorCodeName}" + (e.cause?.message?.let { ": " + it.take(80) } ?: "") + ")")
                 val at = p.currentPosition
@@ -699,8 +721,33 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun flipPreviews() { PlayerPrefs.previews = !PlayerPrefs.previews; if (PlayerPrefs.previews) startStrip() else stopStrip(); ui.ver++ }
-    private fun setFit(i: Int) { PlayerPrefs.fit = i; view?.resizeMode = PlayerPrefs.FITS[i].first; ui.ver++ }
-    private fun setSpeed(s: Float) { ui.speed = s; player?.setPlaybackSpeed(s); ui.ver++ }
+    private fun setFit(i: Int) {
+        PlayerPrefs.fit = i; view?.resizeMode = PlayerPrefs.FITS[i].first; ui.ver++
+        val v = player?.videoSize
+        DebugLog.add("Player: picture ${PlayerPrefs.FITS[i].second}" + (v?.let { " (film ${it.width}×${it.height}, screen ${view?.width}×${view?.height})" } ?: ""))
+    }
+    private fun setSpeed(s: Float) { ui.speed = s; player?.setPlaybackSpeed(s); DebugLog.add("Player: speed $s×"); ui.ver++ }
+
+    /** The player again, from where it is, with the sound decoded here so the speed can change. */
+    private fun decodeForSpeed() {
+        val old = player ?: return
+        if (decodeHere) return
+        decodeHere = true
+        val at = old.currentPosition
+        val playing = old.playWhenReady
+        val choice = old.trackSelectionParameters
+        old.release()
+        val p = build(req, at)
+        p.trackSelectionParameters = choice
+        p.playWhenReady = playing
+        p.setPlaybackSpeed(ui.speed)
+        player = p
+        view?.player = p
+        if (ui.delay != 0L) setDelay(ui.delay)
+        DebugLog.add("Player: speed ${ui.speed}×: the sound was going out untouched (passthrough), so it's decoded here now")
+        ui.note = "sound decoded here so the speed can change"
+        main.postDelayed({ if (ui.note.startsWith("sound decoded")) ui.note = "" }, 3_000)
+    }
 
     // Subtitle timing: the add-on subtitle files are rewritten with every time moved, and reloaded
     // where the film is (a moment after the last press). The file's own subtitles keep their timing.
