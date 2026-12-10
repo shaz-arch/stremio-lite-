@@ -216,6 +216,10 @@ class PlayerActivity : ComponentActivity() {
         /** Up next: seconds left (0: not showing). */
         var next by mutableIntStateOf(0)
         var thumb by mutableStateOf<ImageBitmap?>(null)
+        /** The film's own chapters, your moments in it, and where you've jumped from lately (newest first, with when). */
+        var chapters by mutableStateOf<List<Chapters.Chapter>>(emptyList())
+        var moments by mutableStateOf<List<app.stremiolite.Moments.Moment>>(emptyList())
+        var places by mutableStateOf<List<Pair<Long, Long>>>(emptyList())
         /** Where it was before a big jump (null: none lately): "back to 1:23:45" for a while, and a mark on the bar. */
         var undo by mutableStateOf<Long?>(null)
         /** A phone's swipe: "volume" or "brightness" while one is being moved, and its level (0 to 1). */
@@ -272,6 +276,14 @@ class PlayerActivity : ComponentActivity() {
         view = v
         grabView = android.view.TextureView(this).apply { isFocusable = false }
         styleSubs()
+        // The file's chapters (an MKV's, one or two small reads) and your moments in it.
+        ui.moments = MomentsModel.of(r.videoId)
+        app.stremiolite.Platform.async.background({ Chapters.read(r.url, app.stremiolite.Http.userAgent) }) { res ->
+            ui.chapters = res.getOrNull().orEmpty()
+            if (ui.chapters.isNotEmpty()) DebugLog.add("Player: ${ui.chapters.size} chapters in the file")
+        }
+        lastTouchPos = r.startAt.coerceAtLeast(0)
+        lastTouchAt = System.currentTimeMillis()
         // An episode's intro, recap and credits (TheIntroDB / IntroDB), looked up if not known yet.
         if (r.videoId.count { it == ':' } >= 2) {
             Skips.known(r.videoId)?.let { segs = it } ?: app.stremiolite.Platform.async.background({ Skips.find(r.videoId) }) { res -> segs = res.getOrNull().orEmpty(); ui.ver++ }
@@ -409,7 +421,7 @@ class PlayerActivity : ComponentActivity() {
     private fun keepResult(failed: Boolean = false, nextNow: Boolean = false) {
         val p = player ?: return
         val dur = p.duration.takeIf { it > 0 } ?: 0L
-        val pos = if (ended) dur else p.currentPosition.coerceAtLeast(0)
+        val pos = if (ended) dur else (dozeAt ?: p.currentPosition).coerceAtLeast(0)
         setResult(RESULT_OK, Intent().putExtra("extra_position", pos).putExtra("extra_duration", dur).apply {
             if (ended) putExtra("end_by", "playback_completion")
             if (failed) putExtra("own_failed", true)
@@ -527,7 +539,11 @@ class PlayerActivity : ComponentActivity() {
             val p = player ?: return@let
             val from = p.currentPosition
             // A jump of more than 20 s can be taken back for a while (an accidental move, a slip of the thumb).
-            if (kotlin.math.abs(to - from) > 20_000) { ui.undo = from; undoUntil = System.currentTimeMillis() + 12_000 }
+            if (kotlin.math.abs(to - from) > 20_000) {
+                ui.undo = from; undoUntil = System.currentTimeMillis() + 12_000
+                // Places you've been: the last six spots you jumped away from (one near another replaces it).
+                ui.places = (listOf(from to System.currentTimeMillis()) + ui.places.filter { kotlin.math.abs(it.first - from) > 30_000 }).take(6)
+            }
             p.seekTo(to)
         }
         ui.target = null
@@ -537,6 +553,35 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private var undoUntil = 0L
+
+    /** Saves where it is as a moment (hold OK on the stick, a long press on a phone, or the panel). */
+    fun addMoment() {
+        val p = player ?: return
+        val at = p.currentPosition.coerceAtLeast(0)
+        if (!MomentsModel.add(req.videoId, at, req.title)) { note("moments need your Stremio account"); return }
+        ui.moments = MomentsModel.of(req.videoId)
+        window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        DebugLog.add("Player: moment saved at ${PlayClock.of(at)}")
+        note("moment saved · " + PlayClock.of(at))
+        show()
+    }
+
+    /** A line above the bar for a moment. */
+    private fun note(m: String) { ui.note = m; main.postDelayed({ if (ui.note == m) ui.note = "" }, 2_500) }
+
+    /** Straight to [ms] (a moment, a chapter, a place): a jump like any other, so it can be taken back. */
+    fun jumpTo(ms: Long) { ui.panel = false; main.removeCallbacks(commit); ui.target = ms; main.post(commit); show() }
+
+    // Where you last touched the remote or the screen (and where it was playing then): if the sleep timer
+    // stops the film long after, that's where you'll carry on from, as you'd likely nodded off by then.
+    private var lastTouchAt = 0L
+    private var lastTouchPos = 0L
+    private fun touched() { lastTouchAt = System.currentTimeMillis(); player?.let { lastTouchPos = it.currentPosition } }
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) touched()
+        return super.dispatchTouchEvent(ev)
+    }
+    private var dozeAt: Long? = null
 
     /** Back to where it was before the jump. */
     fun goBack() {
@@ -591,6 +636,8 @@ class PlayerActivity : ComponentActivity() {
         }
     }
     private var lastNotch = Long.MIN_VALUE
+    private var okDown = false
+    private var okHeld = false
     fun dragEnd() { lastNotch = Long.MIN_VALUE; main.removeCallbacks(commit); main.post(commit) }
 
     // A phone's swipes, as VLC's: up and down on the right for the volume, on the left for the brightness.
@@ -660,7 +707,7 @@ class PlayerActivity : ComponentActivity() {
             }
             return true
         }
-        if (down) ui.lastKey = System.currentTimeMillis()
+        if (down) { ui.lastKey = System.currentTimeMillis(); touched() }
         // "Liked it?" showing: Up likes it, Down says it's not for you.
         if (ui.like && !ui.choosing && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) {
             if (down && e.repeatCount == 0) answerLike(if (k == KeyEvent.KEYCODE_DPAD_UP) app.stremiolite.Likes.UP else app.stremiolite.Likes.DOWN)
@@ -675,6 +722,14 @@ class PlayerActivity : ComponentActivity() {
         when (k) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+                // OK held: a moment saved. A press (let go before that) pauses or plays, as before.
+                if (ok && ui.next <= 0 && ui.skip == null) {
+                    if (down) {
+                        if (e.repeatCount == 0) { okDown = true; okHeld = false }
+                        else if (!okHeld && okDown) { okHeld = true; addMoment() }
+                    } else if (okDown) { okDown = false; if (!okHeld) togglePause() }
+                    return true
+                }
                 if (down && e.repeatCount == 0) when {
                     // OK does what's on screen: Up next, then Skip, else pause.
                     ok && ui.next > 0 -> goNext()
@@ -801,6 +856,29 @@ class PlayerActivity : ComponentActivity() {
             { setSpeed(PlayerPrefs.SPEEDS[(si - 1).coerceAtLeast(0)]) }, { setSpeed(PlayerPrefs.SPEEDS[(si + 1).coerceAtMost(PlayerPrefs.SPEEDS.lastIndex)]) })
         out += PRow.Step("previews while moving", if (PlayerPrefs.previews) "on" else "off",
             { flipPreviews() }, { flipPreviews() })
+        // Moments: yours in this film or episode, and saving one here.
+        out += PRow.Head("Moments")
+        out += PRow.Pick("save this moment (" + PlayClock.of(p.currentPosition.coerceAtLeast(0)) + ")", false) { addMoment(); ui.ver++ }
+        ui.moments.forEach { m -> out += PRow.Pick(PlayClock.of(m.at) + "  ·  saved " + MomentsModel.day(m.day), false) { jumpTo(m.at) } }
+        if (ui.moments.isNotEmpty()) out += PRow.Pick("clear these moments", false) { MomentsModel.clear(req.videoId); ui.moments = emptyList(); ui.ver++ }
+        // The file's own chapters, the one playing marked.
+        if (ui.chapters.isNotEmpty()) {
+            out += PRow.Head("Chapters")
+            val now = p.currentPosition
+            val playing = ui.chapters.indexOfLast { it.at <= now }
+            ui.chapters.forEachIndexed { i, c ->
+                out += PRow.Pick((c.name.ifBlank { "Chapter ${i + 1}" }) + "  ·  " + PlayClock.of(c.at), i == playing) { jumpTo(c.at) }
+            }
+        }
+        // Places you've been: where you jumped away from lately.
+        if (ui.places.isNotEmpty()) {
+            out += PRow.Head("Places you've been")
+            val t = System.currentTimeMillis()
+            ui.places.forEach { (at, w) ->
+                val ago = ((t - w) / 60_000).let { if (it < 1) "just now" else "$it min ago" }
+                out += PRow.Pick(PlayClock.of(at) + "  ·  " + ago, false) { jumpTo(at) }
+            }
+        }
         return out
     }
 
@@ -1115,6 +1193,15 @@ class PlayerActivity : ComponentActivity() {
         // The small window closed: the player closes too. Home or another app otherwise: paused where it is.
         if (ui.pip) { close(); return }
         player?.pause()
+        // The sleep timer stopped it, and nobody had touched anything for 10 minutes: you'd likely nodded off,
+        // so it carries on from where you last touched the remote (a little before).
+        if (dozeAt == null && app.stremiolite.Sleep.stoppedSince(opened) && System.currentTimeMillis() - lastTouchAt > 10 * 60_000) {
+            val at = (lastTouchPos - 30_000).coerceAtLeast(0)
+            dozeAt = at
+            player?.seekTo(at)
+            DebugLog.add("Player: sleep timer: carrying on from ${PlayClock.of(at)}, where the remote was last touched")
+            Playback.note("Sleep timer: you'll carry on from ${PlayClock.of(at)}, where you last touched the remote")
+        }
         stopStrip()
         keepResult()
     }
@@ -1146,6 +1233,7 @@ class PlayerActivity : ComponentActivity() {
                 detectTapGestures(
                     onTap = { if (ui.panel) ui.panel = false else if (ui.visible) ui.visible = false else show() },
                     onDoubleTap = { o -> scrub(if (o.x < size.width / 2) -10_000 else 10_000) },
+                    onLongPress = { if (!ui.panel) addMoment() },
                 )
             }
             .then(if (tv) Modifier else Modifier.pointerInput(Unit) {
@@ -1459,6 +1547,16 @@ class PlayerActivity : ComponentActivity() {
                     if (b > a) Box(Modifier.offset(x = full * a).width(full * (b - a)).height(thick).background(Color.White.copy(alpha = 0.45f)))
                 }
                 Box(Modifier.fillMaxWidth(frac).height(thick).clip(RoundedCornerShape(50)).background(amber))
+                // The file's chapters: small breaks in the bar.
+                if (dur > 0) ui.chapters.forEach { c ->
+                    if (c.at > 0) Box(Modifier.offset(x = (full * (c.at.toFloat() / dur).coerceIn(0f, 1f) - 1.dp).coerceIn(0.dp, full - 2.dp))
+                        .size(2.dp, thick).background(Color.Black.copy(alpha = 0.7f)))
+                }
+                // Your moments: amber dots just above the bar.
+                if (dur > 0) ui.moments.forEach { m ->
+                    Box(Modifier.offset(x = (full * (m.at.toFloat() / dur).coerceIn(0f, 1f) - 3.dp).coerceIn(0.dp, full - 6.dp), y = -(thick / 2 + 7.dp))
+                        .size(6.dp).clip(RoundedCornerShape(50)).background(amber))
+                }
                 // Where you were: while moving, the spot it's still playing; just after a jump, the spot you left.
                 val was = if (moving) ui.pos else ui.undo
                 if (was != null && dur > 0) {
