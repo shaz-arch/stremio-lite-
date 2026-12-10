@@ -532,10 +532,11 @@ class PlayerActivity : ComponentActivity() {
      * What stays, dimmed, when the controls fade, in turn (Down on the stick, a tap on the times on a phone):
      * nothing → all the times → the end time and time left → time left → nothing.
      */
-    fun flipRing() {
-        ui.corner = when (ui.corner) { 0 -> 3; 3 -> 2; 2 -> 1; else -> 0 }
-        PlayerPrefs.corner = ui.corner
-    }
+    fun flipRing() = setCorner(when (ui.corner) { 0 -> 3; 3 -> 2; 2 -> 1; else -> 0 })
+
+    private fun setCorner(c: Int) { ui.corner = c; PlayerPrefs.corner = c; ui.ver++ }
+
+    private val CORNER_WORDS = listOf("off", "time left", "end and time left", "all")
     private fun hideSoon() { ui.shownAt = System.currentTimeMillis() }
 
     fun togglePause() {
@@ -876,6 +877,9 @@ class PlayerActivity : ComponentActivity() {
             { setSpeed(PlayerPrefs.SPEEDS[(si - 1).coerceAtLeast(0)]) }, { setSpeed(PlayerPrefs.SPEEDS[(si + 1).coerceAtMost(PlayerPrefs.SPEEDS.lastIndex)]) })
         out += PRow.Step("previews while moving", if (PlayerPrefs.previews) "on" else "off",
             { flipPreviews() }, { flipPreviews() })
+        // What stays, dimmed, when the controls fade (also Down on the stick, a tap on the times on a phone).
+        out += PRow.Step("times kept on screen", CORNER_WORDS[ui.corner.coerceIn(0, 3)],
+            { setCorner(when (ui.corner) { 0 -> 1; 1 -> 2; 2 -> 3; else -> 0 }) }, { flipRing() })
         // Moments: yours in this film or episode, and saving one here.
         out += PRow.Head("Moments")
         out += PRow.Pick("save this moment (" + PlayClock.of(p.currentPosition.coerceAtLeast(0)) + ")", false) { addMoment(); ui.ver++ }
@@ -1295,14 +1299,13 @@ class PlayerActivity : ComponentActivity() {
                             }
                             if (r.line.isNotEmpty()) Text(r.line, fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (ui.dur > 0) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Ends(white, amber)
+                        // The top right corner: the times, the previews line under them, and (a phone) the settings under that.
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (ui.dur > 0) Ends(white, amber)
                             // Seek previews: a quiet count while they're made, a tick when they're all there, or why there aren't any.
-                            previewLine()?.let { Text(it, fontFamily = Mono, fontSize = T.small, color = white.copy(alpha = 0.5f)) }
-                        }
-                        if (!tv) {
-                            Spacer(Modifier.width(12.dp))
-                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { openPanel() }, contentAlignment = Alignment.Center) {
+                            if (ui.dur > 0) previewLine()?.let { Text(it, fontFamily = Mono, fontSize = T.small, color = white.copy(alpha = 0.5f)) }
+                            // The settings button's icon lines up with the times' right edge.
+                            if (!tv) Box(Modifier.offset(x = 8.dp).size(40.dp).clip(RoundedCornerShape(50)).clickable { openPanel() }, contentAlignment = Alignment.Center) {
                                 Glyph(androidx.compose.material.icons.Icons.Outlined.Tune, white, IconSize.big)
                             }
                         }
@@ -1357,7 +1360,7 @@ class PlayerActivity : ComponentActivity() {
             // Kept on with the end time or everything: those times stay top right, dimmed, where they were,
             // as the controls fade (the end time; with "all", the time now and half way too).
             if (ui.corner >= 2 && ui.dur > 0 && !ui.panel && shownA < 1f) Box(
-                Modifier.align(Alignment.TopEnd).padding(top = top, end = side + if (tv) 0.dp else 52.dp)
+                Modifier.align(Alignment.TopEnd).padding(top = top, end = side)
                     .alpha((1f - shownA) * 0.67f).then(if (tv) Modifier else Modifier.clickable { flipRing() })) {
                 Ends(white, amber, showNow = ui.corner == 3, showHalf = ui.corner == 3)
             }
