@@ -130,6 +130,7 @@ object Playback {
     }
 
     fun playBest(w: Watch, startAt: Long) {
+        Autoplay.stop()   // one thing playing: a countdown left running can't start something else later
         if (kidsStop(w) { playBest(w, startAt) }) return
         toPlayer = Perf.start("Play best: press to player")
         val f = fetch.takeIf { videoId == w.videoId && it?.done == true }
@@ -146,6 +147,7 @@ object Playback {
 
     /** One stream chosen from the list. */
     fun play(w: Watch, s: Stream, startAt: Long) {
+        Autoplay.stop()
         if (kidsStop(w) { play(w, s, startAt) }) return
         retry = null
         picked = s
@@ -647,6 +649,7 @@ object Playback {
         // Reaching the credits counts as the end (for Autoplay and the watched mark).
         val credits = app.stremiolite.Skips.known(w.videoId)?.let { app.stremiolite.Skips.creditsAt(it) }
         val ended = o.finished || (credits != null && (o.position ?: 0) >= credits)
+        app.stremiolite.DebugLog.add("Played: ${w.name} ${w.label} to ${PlayOutcome.clock(o.position ?: 0)}" + (o.duration?.let { " of " + PlayOutcome.clock(it) } ?: "") + if (ended) " (ended)" else "")
         // A download watched to the end goes, if you've asked for that (Download settings).
         if (ended) Offline.watched(w.videoId)
         if (o.position != null || o.completed) {

@@ -82,7 +82,10 @@ abstract class Page {
 /** The pages open, most recent last (a title opened from one goes on top of all of them). */
 object Pages {
     val stack = mutableStateListOf<Page>()
-    fun open(p: Page) { PageMotion.forward = true; if (p.openedAt == null) p.openedAt = FocusSpots.last; stack += p; FocusSpots.landNew() }
+    fun open(p: Page) {
+        // Going somewhere else while Up next counts down means you've moved on: it stops, rather than starting later on its own.
+        if (Autoplay.next != null) { Autoplay.stop(); app.stremiolite.DebugLog.add("Autoplay: stopped (opened another page)") }
+        PageMotion.forward = true; if (p.openedAt == null) p.openedAt = FocusSpots.last; stack += p; FocusSpots.landNew() }
     fun back() {
         if (stack.isEmpty()) return
         PageMotion.forward = false
