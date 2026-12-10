@@ -1080,7 +1080,8 @@ private fun StreamCard(text: String, detail: String, mark: String, picked: Boole
  */
 @Composable
 private fun RoundAction(icon: ImageVector, label: String, on: Boolean, tv: Boolean, modifier: Modifier = Modifier, count: Int = 0,
-                        nudge: Boolean = false, circle: androidx.compose.ui.unit.Dp = 48.dp, click: () -> Unit) {
+                        nudge: Boolean = false, circle: androidx.compose.ui.unit.Dp = 48.dp, short: String? = null,
+                        side: Alignment.Horizontal = Alignment.CenterHorizontally, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(50)
     val color = if (on) Ink.onAmber else if (nudge) Ink.amber else Ink.text
@@ -1117,8 +1118,8 @@ private fun RoundAction(icon: ImageVector, label: String, on: Boolean, tv: Boole
                     .border(if (nudge) 2.dp else 1.dp, edge, shape),
                 contentAlignment = Alignment.Center,
             ) { glyph() }
-            Text(label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.small, color = if (nudge) Ink.amber else Ink.text,
-                maxLines = 1, softWrap = false, modifier = Modifier.wrapContentWidth(Alignment.CenterHorizontally, unbounded = true))
+            Text(short ?: label, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.small, color = if (nudge) Ink.amber else Ink.text,
+                maxLines = 1, softWrap = false, modifier = Modifier.wrapContentWidth(side, unbounded = true))
         }
     }
 }
@@ -1228,18 +1229,20 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
         val each = if (tv) Modifier else Modifier.width(circle)
         // On a TV each button has its place on the page's map (Left and Right go along them).
         fun at(i: Int): Modifier = if (nav == null) each else each.focusRequester(nav.acts[i]).onFocusChanged { nav.held("act$i", it.hasFocus); if (it.hasFocus) { nav.at = Zone.ACTIONS; nav.act = i } }
-        RoundAction(Icons.Outlined.ShoppingBasket, if (ready.isEmpty()) "Basket" else "In $ready", ready.isNotEmpty(), tv, at(0), circle = circle) { open = "basket" }
-        RoundAction(Icons.Outlined.ShoppingCartCheckout, if (basket) "In Checkout" else "Checkout", basket, tv, at(1), circle = circle) {
+        RoundAction(Icons.Outlined.ShoppingBasket, if (ready.isEmpty()) "Basket" else "In $ready", ready.isNotEmpty(), tv, at(0), circle = circle,
+            short = "Basket", side = Alignment.Start) { open = "basket" }
+        RoundAction(Icons.Outlined.ShoppingCartCheckout, if (basket) "In Checkout" else "Checkout", basket, tv, at(1), circle = circle, short = "Checkout") {
             MyQueue.toggleBasket(id, type, name, year)
             note = if (basket) "Taken off Checkout" else "In Checkout: its streams are checked, then you choose where it goes (Basket › Checkout)"
         }
-        RoundAction(Icons.Outlined.BookmarkBorder, if (lists > 0) "On $lists list${if (lists == 1) "" else "s"}" else "Lists", lists > 0, tv, at(2), circle = circle, count = lists) { open = "lists" }
+        RoundAction(Icons.Outlined.BookmarkBorder, if (lists > 0) "On $lists list${if (lists == 1) "" else "s"}" else "Lists", lists > 0, tv, at(2), circle = circle, count = lists, short = "Lists") { open = "lists" }
         RoundAction(if (following) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone, if (following) "Following" else "Follow",
-            following, tv, at(3), nudge = nudge, circle = circle) { open = "follow" }
+            following, tv, at(3), nudge = nudge, circle = circle, short = "Follow") { open = "follow" }
         val liked = LikesModel.of(id)
         RoundAction(if (liked == app.stremiolite.Likes.DOWN) androidx.compose.material.icons.Icons.Outlined.ThumbDown else androidx.compose.material.icons.Icons.Outlined.ThumbUp,
-            LikesModel.word(liked), liked != null, tv, at(4), circle = circle) { open = "like" }
-        RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(5), circle = circle) { open = "more" }
+            LikesModel.word(liked), liked != null, tv, at(4), circle = circle,
+            short = if (liked == app.stremiolite.Likes.DOWN) "Disliked" else if (liked != null) "Liked" else "Like") { open = "like" }
+        RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(5), circle = circle, side = Alignment.End) { open = "more" }
     }
     }
     // A download under way or done (phone) shows here; starting one is in More.
