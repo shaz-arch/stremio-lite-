@@ -175,6 +175,8 @@ private object PlayerPrefs {
     var previews: Boolean get() = p?.getBoolean("previews", true) ?: true; set(v) { p?.edit()?.putBoolean("previews", v)?.apply() }
     /** The time-left ring stays on screen when the controls fade (Down on a TV, a tap on it on a phone). */
     var ring: Boolean get() = p?.getBoolean("timeLeft", false) ?: false; set(v) { p?.edit()?.putBoolean("timeLeft", v)?.apply() }
+    /** What stays, dimmed, when the controls fade: 0 nothing, 1 time left, 2 time left and the end time, 3 all the times. */
+    var corner: Int get() = p?.getInt("corner", if (ring) 1 else 0) ?: 0; set(v) { p?.edit()?.putInt("corner", v)?.apply() }
     val SIZES = listOf(0.8f to "small", 1.0f to "medium", 1.2f to "large", 1.45f to "larger", 1.75f to "huge")
     val FITS = listOf(AspectRatioFrameLayout.RESIZE_MODE_FIT to "fit", AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "fill", AspectRatioFrameLayout.RESIZE_MODE_FILL to "stretch")
     val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -235,7 +237,8 @@ class PlayerActivity : ComponentActivity() {
         var of by mutableIntStateOf(0)
         var speed by mutableStateOf(1f)
         /** The time-left ring kept on when the controls fade. */
-        var ring by mutableStateOf(false)
+        var corner by mutableStateOf(0)
+        val ring get() = corner > 0
         /** "Liked it?" showing near the end; what was just said to it ("Liked", "Not for me") for a moment. */
         var like by mutableStateOf(false)
         var likeSaid by mutableStateOf("")
@@ -250,7 +253,7 @@ class PlayerActivity : ComponentActivity() {
         PlayerPrefs.init(this)
         PreviewData.init(this)
         tv = isTv()
-        ui.ring = PlayerPrefs.ring
+        ui.corner = PlayerPrefs.corner
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).run {
@@ -282,6 +285,9 @@ class PlayerActivity : ComponentActivity() {
             ui.chapters = res.getOrNull().orEmpty()
             if (ui.chapters.isNotEmpty()) DebugLog.add("Player: ${ui.chapters.size} chapters in the file")
         }
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (ui.panel) ui.panel = false else backToClose() }
+        })
         lastTouchPos = r.startAt.coerceAtLeast(0)
         lastTouchAt = System.currentTimeMillis()
         // An episode's intro, recap and credits (TheIntroDB / IntroDB), looked up if not known yet.
@@ -522,9 +528,13 @@ class PlayerActivity : ComponentActivity() {
     private fun show() { ui.visible = true; ui.shownAt = System.currentTimeMillis() }
 
 
-    /** The time-left ring: kept on when the controls fade, or not. */
+    /**
+     * What stays, dimmed, when the controls fade, in turn (Down on the stick, a tap on the times on a phone):
+     * nothing → all the times → the end time and time left → time left → nothing.
+     */
     fun flipRing() {
-        ui.ring = !ui.ring; PlayerPrefs.ring = ui.ring
+        ui.corner = when (ui.corner) { 0 -> 3; 3 -> 2; 2 -> 1; else -> 0 }
+        PlayerPrefs.corner = ui.corner
     }
     private fun hideSoon() { ui.shownAt = System.currentTimeMillis() }
 
@@ -768,7 +778,7 @@ class PlayerActivity : ComponentActivity() {
                     ui.like -> closeLike()
                     ui.next > 0 -> closeNext()
                     ui.skip != null && ui.skipAt > 0 -> { ui.skip?.let { skipShut += it.start }; ui.skip = null; ui.skipAt = 0 }
-                    else -> close()
+                    else -> backToClose()
                 }
                 return true
             }
@@ -777,6 +787,16 @@ class PlayerActivity : ComponentActivity() {
     }
 
     fun close() { keepResult(); finish() }
+
+    /** Back with nothing else to undo: a first press says so, a second within a moment closes. */
+    private var backAt = 0L
+    fun backToClose() {
+        val now = System.currentTimeMillis()
+        if (now - backAt < 2_500) { close(); return }
+        backAt = now
+        note("press Back again to close")
+        show()
+    }
 
     fun openPanel() { ui.panel = true; ui.at = rows().indexOfFirst { it !is PRow.Head }.coerceAtLeast(0); ui.visible = false }
 
@@ -1334,6 +1354,13 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
             }
+            // Kept on with the end time or everything: those times stay top right, dimmed, where they were,
+            // as the controls fade (the end time; with "all", the time now and half way too).
+            if (ui.corner >= 2 && ui.dur > 0 && !ui.panel && shownA < 1f) Box(
+                Modifier.align(Alignment.TopEnd).padding(top = top, end = side + if (tv) 0.dp else 52.dp)
+                    .alpha((1f - shownA) * 0.67f).then(if (tv) Modifier else Modifier.clickable { flipRing() })) {
+                Ends(white, amber, showNow = ui.corner == 3, showHalf = ui.corner == 3)
+            }
             // Just jumped a long way: a way back, bottom left (tap on a phone, Back on a TV).
             AnimatedVisibility(ui.undo != null && !ui.panel, Modifier.align(Alignment.BottomStart)
                 .padding(start = side, bottom = if (ui.visible) 150.dp else 48.dp),
@@ -1416,7 +1443,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** The time now (the filling circle), when it's half watched (a half circle, before the half-way point) and when it ends (a full circle). */
     @Composable
-    private fun Ends(white: Color, amber: Color) {
+    private fun Ends(white: Color, amber: Color, showNow: Boolean = true, showHalf: Boolean = true) {
         val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK)
         val now = System.currentTimeMillis()
         val end = now + ((ui.dur - ui.pos).coerceAtLeast(0) / ui.speed).toLong()
@@ -1424,10 +1451,12 @@ class PlayerActivity : ComponentActivity() {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             // Now: the clock, with the circle filling as the film goes.
             // Each time with its circle after it.
-            Text(fmt.format(java.util.Date(now)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
-            Pie(white, 1f - leftFrac(ui.target ?: ui.pos))
-            Spacer(Modifier.width(6.dp))
-            if (half != null) {
+            if (showNow) {
+                Text(fmt.format(java.util.Date(now)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
+                Pie(white, 1f - leftFrac(ui.target ?: ui.pos))
+                Spacer(Modifier.width(6.dp))
+            }
+            if (half != null && showHalf) {
                 Text(fmt.format(java.util.Date(half)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
                 Circle(white, half = true)
                 Spacer(Modifier.width(6.dp))
