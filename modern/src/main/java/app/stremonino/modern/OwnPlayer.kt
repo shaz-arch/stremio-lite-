@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.Pause
@@ -215,6 +216,8 @@ class PlayerActivity : ComponentActivity() {
         /** Up next: seconds left (0: not showing). */
         var next by mutableIntStateOf(0)
         var thumb by mutableStateOf<ImageBitmap?>(null)
+        /** Where it was before a big jump (null: none lately): "back to 1:23:45" for a while, and a mark on the bar. */
+        var undo by mutableStateOf<Long?>(null)
         /** A phone's swipe: "volume" or "brightness" while one is being moved, and its level (0 to 1). */
         var swipe by mutableStateOf("")
         var swipeLevel by mutableStateOf(0f)
@@ -435,6 +438,7 @@ class PlayerActivity : ComponentActivity() {
         skipCheck(now)
         nextCheck(now)
         likeCheck(now)
+        if (ui.undo != null && now > undoUntil) ui.undo = null
         main.postDelayed(tickRun, if (ui.visible || ui.skip != null || ui.next > 0) 250 else 500)
     }
 
@@ -519,11 +523,28 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private val commit = Runnable {
-        ui.target?.let { player?.seekTo(it) }
+        ui.target?.let { to ->
+            val p = player ?: return@let
+            val from = p.currentPosition
+            // A jump of more than 20 s can be taken back for a while (an accidental move, a slip of the thumb).
+            if (kotlin.math.abs(to - from) > 20_000) { ui.undo = from; undoUntil = System.currentTimeMillis() + 12_000 }
+            p.seekTo(to)
+        }
         ui.target = null
         ui.thumb = null
         // The controls stay a few seconds longer after moving, so where you landed is seen.
         ui.shownAt = System.currentTimeMillis() + 4_000
+    }
+
+    private var undoUntil = 0L
+
+    /** Back to where it was before the jump. */
+    fun goBack() {
+        val to = ui.undo ?: return
+        ui.undo = null
+        player?.seekTo(to)
+        DebugLog.add("Player: back to ${PlayClock.of(to)} (after a jump)")
+        show()
     }
 
     /** Moves by [d] ms; presses add up, and it jumps once the remote stops. */
@@ -687,6 +708,8 @@ class PlayerActivity : ComponentActivity() {
                 when {
                     // Back undoes what's in hand first: moving, Up next, an automatic skip; then it closes.
                     ui.target != null -> { main.removeCallbacks(commit); ui.target = null; ui.thumb = null }
+                    // Just jumped a long way: Back takes you back to where you were.
+                    ui.undo != null -> goBack()
                     ui.like -> closeLike()
                     ui.next > 0 -> closeNext()
                     ui.skip != null && ui.skipAt > 0 -> { ui.skip?.let { skipShut += it.start }; ui.skip = null; ui.skipAt = 0 }
@@ -1223,6 +1246,18 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
             }
+            // Just jumped a long way: a way back, bottom left (tap on a phone, Back on a TV).
+            AnimatedVisibility(ui.undo != null && !ui.panel, Modifier.align(Alignment.BottomStart)
+                .padding(start = side, bottom = if (ui.visible) 150.dp else 48.dp),
+                enter = fadeIn(Motion.fade(180)), exit = fadeOut(Motion.fade(260))) {
+                val was = ui.undo ?: 0L
+                Row(Modifier.clip(RoundedCornerShape(50)).background(Ink.scrim).border(1.dp, amber.copy(alpha = 0.6f), RoundedCornerShape(50))
+                    .clickable { goBack() }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Glyph(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.Undo, amber, IconSize.inline)
+                    Text("back to " + PlayClock.of(was) + if (tv) "  ·  Back" else "", fontFamily = Mono, fontSize = T.label, color = white)
+                }
+            }
             // A swipe's level: a slim bar at its side of the screen, with its icon and how much.
             AnimatedVisibility(ui.swipe.isNotEmpty(), Modifier.align(if (ui.swipe == "brightness") Alignment.CenterStart else Alignment.CenterEnd)
                 .padding(horizontal = 36.dp), enter = fadeIn(Motion.fade(120)), exit = fadeOut(Motion.fade(260))) {
@@ -1424,6 +1459,13 @@ class PlayerActivity : ComponentActivity() {
                     if (b > a) Box(Modifier.offset(x = full * a).width(full * (b - a)).height(thick).background(Color.White.copy(alpha = 0.45f)))
                 }
                 Box(Modifier.fillMaxWidth(frac).height(thick).clip(RoundedCornerShape(50)).background(amber))
+                // Where you were: while moving, the spot it's still playing; just after a jump, the spot you left.
+                val was = if (moving) ui.pos else ui.undo
+                if (was != null && dur > 0) {
+                    val wf = (was.toFloat() / dur).coerceIn(0f, 1f)
+                    Box(Modifier.offset(x = (full * wf - 1.5.dp).coerceIn(0.dp, full - 3.dp)).size(3.dp, thick + 10.dp)
+                        .clip(RoundedCornerShape(2.dp)).background(Color(0xFFF4EBDD)))
+                }
                 // A phone's handle: a small upright bar to grab, which grows and lights while it's moved,
                 // standing above and below the bar so it shows past a thumb.
                 if (!tv && dur > 0) {
