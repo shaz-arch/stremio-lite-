@@ -1506,7 +1506,7 @@ internal fun BasketHome(
         if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
         shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
         // Lists in their hours (Evening Movies at 9pm), once they have something in them.
-        nowLists.forEach { e -> listShelf(e, pad, onOpen) }
+        nowLists.forEach { e -> listShelf(e, pad, onOpen, now = true) }
 
         // What I'm watching right now.
         if (all[WFolder.CONTINUE].orEmpty().isNotEmpty()) item(key = "s-now") { SectionLabel("Watching now", pad) }
@@ -1555,12 +1555,14 @@ internal fun BasketHome(
 }
 
 /** A list as a row of posters (your own or a shared one); nothing when it's empty. */
-private fun LazyListScope.listShelf(e: MyListsModel.Entry, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
+private fun LazyListScope.listShelf(e: MyListsModel.Entry, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit, now: Boolean = false) {
     when (e) {
         is MyListsModel.Entry.Mine -> item(key = "list-" + e.key) {
             @Suppress("UNUSED_VARIABLE") val lv = MyListsModel.version
             val items = MyListsModel.titles(e.l).map { Queue.Item(it.id, it.type, it.name, it.year, "", it.id) }
-            if (items.isNotEmpty()) ShelfRow(e.l.name, Icons.Outlined.BookmarkBorder, items, pad, { "" }, { MyListsModel.open = e.l.id }, { onOpen(metaOfItem(it)) }, {})
+            // In its hours (and so at the top): framed, with its hours beside the name.
+            if (items.isNotEmpty()) ShelfRow(e.l.name, Icons.Outlined.BookmarkBorder, items, pad, { "" }, { MyListsModel.open = e.l.id }, { onOpen(metaOfItem(it)) }, {},
+                hours = if (now) e.l.hours else "")
         }
         is MyListsModel.Entry.Shared -> item(key = "list-" + e.key) {
             @Suppress("UNUSED_VARIABLE") val sv = SharedModel.version
@@ -1724,8 +1726,15 @@ private fun Tonight(f: WFolder, i: Queue.Item, pad: androidx.compose.ui.unit.Dp,
 private fun ShelfRow(
     title: String, icon: ImageVector, items: List<Queue.Item>, pad: androidx.compose.ui.unit.Dp, badge: (Queue.Item) -> String,
     open: () -> Unit, tap: (Queue.Item) -> Unit, hold: (Queue.Item) -> Unit,
+    /** A list in its hours: "06:00–11:00" beside its name, and the shelf framed in amber. */
+    hours: String = "",
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val framed = hours.isNotEmpty()
+    val outer = pad
+    @Suppress("NAME_SHADOWING") val pad = if (framed) 12.dp else pad
+    Column(Modifier.then(if (!framed) Modifier else Modifier.padding(horizontal = (outer - 12.dp).coerceAtLeast(0.dp))
+        .border(1.5.dp, Ink.amber.copy(alpha = 0.55f), RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).padding(vertical = 12.dp)),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val rt = LocalTv.current
         Row(Modifier.fillMaxWidth().then(if (rt) Modifier else Modifier.clickable(onClick = open)).padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1735,6 +1744,8 @@ private fun ShelfRow(
                 Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
                 Text("${items.size}", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+                if (framed) Text(hours, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 6.dp, vertical = 2.dp))
             }
             if (!rt) Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber, maxLines = 1)
         }

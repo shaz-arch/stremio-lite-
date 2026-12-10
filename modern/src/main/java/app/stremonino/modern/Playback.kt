@@ -372,6 +372,21 @@ object Playback {
         }
     }
 
+    /** "S02E06" when [s]'s name names only other episodes than [w]'s (null: fine, or it doesn't say). */
+    private fun wrongEpisode(w: Watch, s: Stream): String? {
+        if (w.type != "series") return null
+        val p = w.videoId.split(':')
+        val ws = p.getOrNull(p.size - 2)?.toIntOrNull() ?: return null
+        val we = p.lastOrNull()?.toIntOrNull() ?: return null
+        val named = Regex("""S(\d{1,2})[ ._-]?E(\d{1,3})(?:[ ._-]?(?:-|E)[ ._-]?E?(\d{1,3}))?""").findAll(s.text).toList()
+        if (named.isEmpty()) return null
+        val fits = named.any { m ->
+            val ns = m.groupValues[1].toInt(); val a = m.groupValues[2].toInt(); val b = m.groupValues[3].toIntOrNull() ?: a
+            ns == ws && we in minOf(a, b)..maxOf(a, b)
+        }
+        return if (fits) null else named.first().value
+    }
+
     private fun next(w: Watch, startAt: Long, checked: Boolean = false) {
         val f = fetch ?: return
         val s = Best.pick(f.found.filter { it.url !in tried && it.url !in bad }, minutes, prefer)
@@ -388,9 +403,17 @@ object Playback {
             }
             return
         }
+        // An episode's stream must be that episode: one whose name says another (a season pack's wrong
+        // file, an add-on's mix-up) is passed over, so the next episode never replays the last one.
+        wrongEpisode(w, s)?.let { other ->
+            bad += s.url
+            app.stremiolite.DebugLog.add("Play best: passed over a stream for $other when ${w.label} was wanted")
+            next(w, startAt); return
+        }
         tried += s.url
         picked = s
         status = "Playing ${s.quality.trim()}…"
+        app.stremiolite.DebugLog.add("Play best: ${w.name} ${w.label}".trim() + " · " + s.quality.trim() + " " + s.size)
         retry = {
             val more = Best.pick(f.found.filter { it.url !in tried }, minutes, prefer) != null
             if (more) { status = "That stream didn't play: trying the next…"; next(w, startAt) }
