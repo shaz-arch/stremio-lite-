@@ -287,13 +287,34 @@ private fun InfoBand(marks: Map<String, String>) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The same two lines as the title page: the facts, then the genres (a press of ▶‖ says what it did there for a moment).
             @Suppress("UNUSED_VARIABLE") val ages = AgeNow.version
-            FactLines(m.type, m.year, m.runtime, m.rating, AgeNow.of(m.id), BrowseFocus.status[m.id].orEmpty(), m.genres, flash = BrowseFocus.flash)
+            FactLines(m.type, m.year, m.runtime, m.rating, AgeNow.of(m.id), BrowseFocus.status[m.id].orEmpty(), m.genres, flash = BrowseFocus.flash,
+                tag = filmTag(m.id, m.type, wait = 700))
             val story = m.description.ifEmpty { BrowseFocus.stories[m.id].orEmpty() }
             if (story.isNotEmpty()) Text(story, fontFamily = Body, fontSize = T.label, lineHeight = 21.sp, color = Ink.text,
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         }
     }
+}
+
+/**
+ * A recent film's IN CINEMAS or STREAMING (TMDB's dates, your key; "" otherwise). Looked up once the
+ * remote has rested on it [wait] ms (Browse: not for every poster passed), then kept for a day.
+ */
+@Composable
+fun filmTag(id: String, type: String, imdbUrl: String = "", wait: Long = 0): String {
+    val filmId = id.substringBefore(':')
+    val region = Shared.text("watchRegion").ifEmpty { "GB" }
+    val key = Shared.text("tmdbKey")
+    var tag by androidx.compose.runtime.remember(filmId) {
+        androidx.compose.runtime.mutableStateOf(app.stremiolite.WhereToWatch.known("movie", filmId, region)?.tag(System.currentTimeMillis()).orEmpty())
+    }
+    androidx.compose.runtime.LaunchedEffect(filmId, type) {
+        if (type != "movie" || key.isBlank() || tag.isNotEmpty() || app.stremiolite.WhereToWatch.known("movie", filmId, region) != null) return@LaunchedEffect
+        if (wait > 0) kotlinx.coroutines.delay(wait)
+        ModernPlatform.async({ app.stremiolite.WhereToWatch.load(key, "movie", filmId, imdbUrl, region) }) { r -> r.getOrNull()?.let { tag = it.tag(System.currentTimeMillis()) } }
+    }
+    return if (type == "movie") tag else ""
 }
 
 /**

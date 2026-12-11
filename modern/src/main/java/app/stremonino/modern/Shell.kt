@@ -531,7 +531,7 @@ private fun WhoItem(who: String, labels: Float, lit: Boolean, modifier: Modifier
     ) {
         Row {
             // Where the opening's logo lands (it becomes this letter).
-            // A ring draws round the letter as the menu opens (and goes back as it shuts).
+            // A ring round the letter while the menu is shut; it unwinds as the menu opens (and draws back as it shuts).
             val ringW = with(density) { 1.5.dp.toPx() }
             val ringGap = with(density) { 7.dp.toPx() }
             Text(first, style = style, color = mark, maxLines = 1,
@@ -542,16 +542,16 @@ private fun WhoItem(who: String, labels: Float, lit: Boolean, modifier: Modifier
                     val next = want - base
                     if (kotlin.math.abs(next - shift) > 0.5f) shift = next
                 }.drawBehind {
-                    if (labels > 0.01f) {
+                    if (labels < 0.99f) {
                         val r = maxOf(size.width, size.height) / 2f + ringGap - size.height * 0.08f
-                        drawArc(mark, -90f, 360f * labels, useCenter = false,
+                        drawArc(mark, -90f, 360f * (1f - labels), useCenter = false,
                             topLeft = androidx.compose.ui.geometry.Offset(center.x - r, center.y - r),
                             size = androidx.compose.ui.geometry.Size(r * 2, r * 2),
                             style = androidx.compose.ui.graphics.drawscope.Stroke(width = ringW, cap = androidx.compose.ui.graphics.StrokeCap.Round))
                     }
                 })
             Text(who.drop(1), style = style, color = ink, maxLines = 1, softWrap = false,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = labels; translationX = ringGap * 1.4f * labels })
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = labels })
         }
         Text("Switch profile", fontFamily = Body, fontSize = T.small, color = if (lit) Ink.onAmber else Ink.dim, maxLines = 1,
             modifier = Modifier.graphicsLayer { alpha = labels })

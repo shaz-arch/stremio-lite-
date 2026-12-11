@@ -605,21 +605,10 @@ private fun Heads(
                 // returning; then the genres on their own line (never cut off).
                 @Suppress("UNUSED_VARIABLE") val ages = AgeNow.version
                 LaunchedEffect(m.id) { AgeNow.ask(m.id.substringBefore(':'), f?.type ?: m.type) }
-                // A recent film: IN CINEMAS or STREAMING at the end of the facts (TMDB's dates, with your key).
-                val filmId = m.id.substringBefore(':')
-                val region = Shared.text("watchRegion").ifEmpty { "GB" }
-                val tmdbKey = Shared.text("tmdbKey")
-                var whereTag by remember(filmId) {
-                    mutableStateOf(WhereToWatch.known("movie", filmId, region)?.tag(System.currentTimeMillis()).orEmpty())
-                }
-                LaunchedEffect(filmId, f != null) {
-                    if ((f?.type ?: m.type) != "movie" || tmdbKey.isBlank() || f == null || whereTag.isNotEmpty()) return@LaunchedEffect
-                    ModernPlatform.async({ WhereToWatch.load(tmdbKey, "movie", filmId, f.imdbUrl, region) }) { r -> r.getOrNull()?.let { whereTag = it.tag(System.currentTimeMillis()) } }
-                }
                 FactLines(f?.type ?: m.type, f?.year ?: m.year, f?.runtime ?: m.runtime, f?.rating ?: m.rating,
                     AgeNow.of(m.id.substringBefore(':'), f?.certification.orEmpty()),
                     if ((f?.type ?: m.type) == "series") f?.statusText.orEmpty() else "", f?.genres ?: m.genres,
-                    tag = if ((f?.type ?: m.type) == "movie") whereTag else "")
+                    tag = filmTag(m.id, f?.type ?: m.type, f?.imdbUrl.orEmpty()))
                 // Who made it and who's in it (kept in place while the details load).
                 val people = listOfNotNull(
                     f?.director?.take(2)?.takeIf { it.isNotEmpty() }?.let { "Dir. " + it.joinToString(", ") },
@@ -655,11 +644,12 @@ private fun Heads(
         // (no line arriving later and pushing Play best down).
         val long = f?.description?.ifBlank { null } ?: m.description
         val alt = TitleTv.story[m.id]
-        // The story, once: the shorter of the two (Cinemeta's is often tidier); on a phone, a tap opens the full one.
+        // The story, once, and the same one Browse showed (its row's own); the details' or Cinemeta's only when
+        // the row had none. Opened in full (Up on a TV, a tap on a phone), it's that same text, uncut.
         var wholeHere by remember(m.id) { mutableStateOf(false) }
         // A TV opens it from the page's own Up (TitleTv.storyOpen); a phone with a tap.
         val whole = if (tv) TitleTv.storyOpen else wholeHere
-        val story = if (!whole && !alt.isNullOrBlank() && (long.isBlank() || alt.length < long.length)) alt else long
+        val story = m.description.ifBlank { long.ifBlank { alt.orEmpty() } }
         var cut by remember(m.id) { mutableStateOf(false) }
         val fade = !tv && cut && !whole
         val lines = if (tv) (if (compact) 2 else 3) else 4
