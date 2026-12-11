@@ -50,7 +50,7 @@ object PreviewPrefetch {
     }
 
     /** While [w] plays: the episode after it, first in line, started a minute in (the player's own go first). */
-    fun nextEpisode(w: Playback.Watch) {
+    fun nextEpisode(w: Watch) {
         if (w.type != "series") return
         val n = Autoplay.nextOf(w) ?: return
         add(Job("series", w.id, n.videoId, "${w.name} ${n.label}".trim(), "next episode"), first = true)
