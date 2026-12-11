@@ -1778,13 +1778,14 @@ private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
         .border(1.5.dp, Ink.amber.copy(alpha = 0.55f), shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("ROTATION", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.amber, letterSpacing = 1.5.sp)
-            Text((occ?.let { app.stremiolite.Tiers.whenName(it) } ?: now.label) + " · " + app.stremiolite.Tiers.plural(lead),
+            @Suppress("UNUSED_VARIABLE") val rv = Routine.version
+            Text((occ?.let { Routine.name(it) } ?: now.label) + " · " + app.stremiolite.Tiers.plural(lead),
                 fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(app.stremiolite.Tiers.ME, app.stremiolite.Tiers.TOGETHER, app.stremiolite.Tiers.FAMILY).forEach { o ->
-                ToolChip(app.stremiolite.Tiers.whenName(o), on = occ == o) { TiersModel.occasion = if (occ == o) null else o }
+                ToolChip(Routine.name(o), on = occ == o) { TiersModel.occasion = if (occ == o) null else o }
             }
         }
         if (picks.isEmpty()) Text("Nothing in your tiers suits now. Give more titles a tier (Fits, on a title page).",

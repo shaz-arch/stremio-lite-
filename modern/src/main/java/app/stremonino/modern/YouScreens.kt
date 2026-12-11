@@ -241,6 +241,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             if (!tv) { PreviewData.init(c); toggle("Seek previews on mobile data", PreviewData.mobile, tv) { PreviewData.mobile = !PreviewData.mobile; ver++ } }
             toggle("Hide spoilers", Shared.flag("hideSpoilers"), tv) { Shared.putFlag("hideSpoilers", !Shared.flag("hideSpoilers")); Shared.send(); ver++ }
             toggle("Follow shows I start", Shared.flag("autoFollow"), tv) { Shared.putFlag("autoFollow", !Shared.flag("autoFollow")); Shared.send(); ver++ }
+            line("Routine", "what comes first in the Rotation ›", tv) { Pages.open(RoutinePage) }
             line("Sleep timer", (if (Sleep.on) Sleep.summary() else "off") + " ›", tv) { Pages.open(SleepPage) }
             if (!tv) line("Downloads", "quality, Wi-Fi ›", tv) { Pages.open(DownloadPage.Settings) }
         },

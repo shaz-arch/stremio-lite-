@@ -54,8 +54,9 @@ object TiersModel {
     fun rotation(): Pair<String, List<Tiers.Entry>> {
         val n = now()
         val occ = occasion
-        val lead = Tiers.order(n.part, occ).first()
-        return lead to Tiers.rotation(all().filter { playable(it) }, n.part, n.weekend, occ, 3, n.seed)
+        val mine = Routine.lead(n.part)
+        val lead = Tiers.order(n.part, occ, mine).first()
+        return lead to Tiers.rotation(all().filter { playable(it) }, n.part, n.weekend, occ, 3, n.seed, mine, Routine.noMorningFilms)
     }
 
     /**

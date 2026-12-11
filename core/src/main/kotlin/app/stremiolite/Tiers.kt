@@ -79,7 +79,11 @@ object Tiers {
     fun partOf(hour: Int) = when (hour) { in 5..10 -> MORNING; in 11..17 -> DAYTIME; else -> EVENING }
 
     /** Which tiers come first now: by the time of day, unless an occasion says otherwise. */
-    fun order(part: String, occasion: String?): List<String> = when (occasion) {
+    fun order(part: String, occasion: String?, lead: String? = null): List<String> = orderBase(part, occasion).let { o ->
+        if (occasion == null && lead != null && lead in o) listOf(lead) + (o - lead) else o
+    }
+
+    private fun orderBase(part: String, occasion: String?): List<String> = when (occasion) {
         ME -> listOf(SPECIALITY, TASTER, STAPLE, MAIN)
         TOGETHER -> listOf(MAIN, TASTER, STAPLE, SPECIALITY)
         FAMILY -> listOf(STAPLE, MAIN, TASTER, SPECIALITY)
@@ -97,11 +101,12 @@ object Tiers {
             e.whens.none { it == MORNING || it == DAYTIME || it == EVENING || it == WEEKEND } && occasion == null
 
     /** Up to [n] for the Rotation banner now: the first tier's first, then one from each next, never two films in the morning. */
-    fun rotation(all: List<Entry>, part: String, weekend: Boolean, occasion: String?, n: Int = 3, seed: Long = 0): List<Entry> {
+    fun rotation(all: List<Entry>, part: String, weekend: Boolean, occasion: String?, n: Int = 3, seed: Long = 0,
+                 lead: String? = null, noMorningFilms: Boolean = true): List<Entry> {
         val fit = all.filter { suits(it, part, weekend, occasion) }
-            .filter { !(part == MORNING && occasion == null && it.type == "movie") }
+            .filter { !(noMorningFilms && part == MORNING && occasion == null && it.type == "movie") }
         // A new mix each part of each day ([seed]), the same one all through it.
-        val byTier = order(part, occasion).map { t -> fit.filter { it.tier == t }.shuffled(kotlin.random.Random(seed + t.hashCode())) }
+        val byTier = order(part, occasion, lead).map { t -> fit.filter { it.tier == t }.shuffled(kotlin.random.Random(seed + t.hashCode())) }
         val out = ArrayList<Entry>()
         // Two from the lead tier, then one from each of the rest, until there are n.
         byTier.firstOrNull()?.take(2)?.let { out += it }

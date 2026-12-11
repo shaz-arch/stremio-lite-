@@ -1180,7 +1180,7 @@ private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (St
             Text("WHEN · OPTIONAL", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 app.stremiolite.Tiers.WHENS.forEach { w ->
-                    ToolChip(app.stremiolite.Tiers.whenName(w), on = w in whens) {
+                    ToolChip(Routine.name(w), on = w in whens) {
                         whens = if (w in whens) whens - w else whens + w; save(tier, whens)
                     }
                 }
