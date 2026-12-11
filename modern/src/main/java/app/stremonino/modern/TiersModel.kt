@@ -1,0 +1,60 @@
+package app.stremonino.modern
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.stremiolite.AccountLibrary
+import app.stremiolite.Tiers
+
+/** Your tiers ([Tiers], on the account): read (cached by the record), set, and the Rotation's picks now. */
+object TiersModel {
+    private var seenRaw: String? = null
+    private var seen: List<Tiers.Entry> = emptyList()
+    private var byId: Map<String, Tiers.Entry> = emptyMap()
+
+    fun all(): List<Tiers.Entry> {
+        val raw = AccountLibrary.raw(Tiers.ID)
+        if (raw !== seenRaw) { seenRaw = raw; seen = Tiers.parse(raw); byId = seen.associateBy { it.id } }
+        return seen
+    }
+
+    fun of(id: String): Tiers.Entry? { all(); return byId[id] }
+
+    fun set(id: String, type: String, name: String, tier: String?, whens: Set<String>) {
+        if (Account.authKey == null) return
+        AccountLibrary.put(Account.authKey, Tiers.set(AccountLibrary.raw(Tiers.ID), id, type, name, tier, whens))
+    }
+
+    /** The occasion chosen on the Rotation banner, kept until the next part of the day. */
+    private var occasionFor by mutableStateOf("")
+    private var chosen by mutableStateOf<String?>(null)
+
+    private fun partKey(): String {
+        val c = java.util.Calendar.getInstance()
+        return c.get(java.util.Calendar.DAY_OF_YEAR).toString() + ":" + Tiers.partOf(c.get(java.util.Calendar.HOUR_OF_DAY))
+    }
+    var occasion: String?
+        get() = if (occasionFor == partKey()) chosen else null
+        set(v) { chosen = v; occasionFor = partKey() }
+
+    class Now(val part: String, val weekend: Boolean, val label: String, val seed: Long)
+
+    fun now(): Now {
+        val c = java.util.Calendar.getInstance()
+        val part = Tiers.partOf(c.get(java.util.Calendar.HOUR_OF_DAY))
+        val dow = c.get(java.util.Calendar.DAY_OF_WEEK)
+        val weekend = dow == java.util.Calendar.SATURDAY || dow == java.util.Calendar.SUNDAY
+        val day = java.text.SimpleDateFormat("EEEE", java.util.Locale.UK).format(c.time)
+        val partWord = when (part) { Tiers.MORNING -> "morning"; Tiers.DAYTIME -> "afternoon"; else -> "evening" }
+        val seed = c.get(java.util.Calendar.YEAR) * 1000L + c.get(java.util.Calendar.DAY_OF_YEAR) * 3L + part.hashCode()
+        return Now(part, weekend, "$day $partWord", seed)
+    }
+
+    /** The banner's picks now, and the tier they lead with. */
+    fun rotation(): Pair<String, List<Tiers.Entry>> {
+        val n = now()
+        val occ = occasion
+        val lead = Tiers.order(n.part, occ).first()
+        return lead to Tiers.rotation(all(), n.part, n.weekend, occ, 3, n.seed)
+    }
+}

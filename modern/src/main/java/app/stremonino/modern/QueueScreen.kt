@@ -28,6 +28,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -1542,7 +1545,10 @@ internal fun BasketHome(
                 if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = T.small, color = Ink.amber)
             }
         }
-        if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
+        // Rotation (once you've given titles a tier): picks from your tiers for now; else the one thing to put on.
+        val tiered = TiersModel.all().isNotEmpty()
+        if (tiered) item(key = "rotation") { RotationBanner(pad, onOpen) }
+        else if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
         shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
         // Lists in their hours (Evening Movies at 9pm), once they have something in them.
         nowLists.forEach { e -> listShelf(e, pad, onOpen, now = true) }
@@ -1745,6 +1751,63 @@ private fun RowScope.IconTile(icon: ImageVector, label: String, count: Int, lit:
 }
 
 /** Tonight's pick, on a wide picture, with Play best on it (it opens the title and plays). */
+/**
+ * The Basket's banner once you have tiers: three picks for now (the part of the day and the day, or the
+ * occasion chosen here), led by the tier that suits it ("Friday evening · Mains"). An occasion lasts
+ * until the next part of the day. Continue watching stays below as it was.
+ */
+@Composable
+private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
+    @Suppress("UNUSED_VARIABLE") val lv = Library.version
+    val tv = LocalTv.current
+    val now = TiersModel.now()
+    val occ = TiersModel.occasion
+    val (lead, picks) = TiersModel.rotation()
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.padding(horizontal = pad).fillMaxWidth().clip(shape).background(Ink.raised)
+        .border(1.5.dp, Ink.amber.copy(alpha = 0.55f), shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("ROTATION", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.amber, letterSpacing = 1.5.sp)
+            Text((occ?.let { app.stremiolite.Tiers.whenName(it) } ?: now.label) + " · " + app.stremiolite.Tiers.plural(lead),
+                fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(app.stremiolite.Tiers.ME, app.stremiolite.Tiers.TOGETHER, app.stremiolite.Tiers.FAMILY).forEach { o ->
+                ToolChip(app.stremiolite.Tiers.whenName(o), on = occ == o) { TiersModel.occasion = if (occ == o) null else o }
+            }
+        }
+        if (picks.isEmpty()) Text("Nothing in your tiers suits now. Give more titles a tier (Fits, on a title page).",
+            fontFamily = Body, fontSize = T.meta, color = Ink.dim)
+        else androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(picks, key = { it.id }) { e -> RotationCard(e, tv, onOpen) }
+        }
+    }
+}
+
+@Composable
+private fun RotationCard(e: app.stremiolite.Tiers.Entry, tv: Boolean, onOpen: (Meta) -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val ring = rememberFocus()
+    val meta = Meta(e.id, e.type, e.name, "", "", "", emptyList(), "", poster = Library.poster(e.id))
+    val wide = if (e.id.startsWith("tt")) "https://images.metahub.space/background/medium/${e.id}/img" else ""
+    // A show: the episode it's up to ("S04E13"), or the start.
+    val ep = if (e.type == "movie") "" else Library.info(e.id)?.videoId?.split(':')?.takeIf { it.size >= 3 }
+        ?.let { p -> "S%02dE%02d".format(p[p.size - 2].toIntOrNull() ?: 0, p.last().toIntOrNull() ?: 0) } ?: "from the start"
+    Column(Modifier.width(if (tv) 280.dp else 240.dp).focusLook(ring, shape, grow = true).clip(shape).background(Ink.ground).clickable { onOpen(meta) }) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Ink.raised)) {
+            if (wide.isNotEmpty()) coil.compose.AsyncImage(model = wide, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else PosterImage(e.id, e.type, meta.poster, Modifier.fillMaxSize())
+        }
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(e.name + if (ep.isNotEmpty() && ep != "from the start") " · $ep" else "", fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.body,
+                color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(app.stremiolite.Tiers.name(e.tier) + (if (e.type == "movie") " · film" else if (ep == "from the start") " · from the start" else " · next up"),
+                fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
+        }
+    }
+}
+
 @Composable
 private fun Tonight(f: WFolder, i: Queue.Item, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
     val shape = RoundedCornerShape(16.dp)

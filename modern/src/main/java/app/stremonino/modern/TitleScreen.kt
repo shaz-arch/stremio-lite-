@@ -1,6 +1,7 @@
 package app.stremonino.modern
 
 import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.PushPin
@@ -1149,6 +1150,55 @@ private fun StreamCard(text: String, detail: String, mark: String, picked: Boole
  * origin do); on a phone its word sits under it. Filled amber when it's on; [count] for Lists;
  * [nudge] outlines it in amber when it's the next step (Follow, when nothing plays yet).
  */
+/**
+ * Where it fits: the four tiers (the suggested one marked, with why), the optional whens, and Like or
+ * Not for me (until the after-watch survey takes their place). Each press counts at once.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (String) -> Unit, close: () -> Unit) {
+    val e = TiersModel.of(id)
+    var tier by remember(id) { mutableStateOf(e?.tier) }
+    var whens by remember(id) { mutableStateOf(e?.whens ?: emptySet()) }
+    val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    val (sug, why) = app.stremiolite.Tiers.suggest(f?.type ?: type, f?.genres.orEmpty(), f?.runtime?.let { app.stremiolite.Best.minutes(it) },
+        f?.year.orEmpty(), f?.rating.orEmpty(), thisYear)
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    fun save(t: String?, w: Set<String>) { TiersModel.set(id, type, name, t, w) }
+    PanelShell("Where it fits · $name", if (tier == null) "Suggested: ${app.stremiolite.Tiers.name(sug)} (${why})" else app.stremiolite.Tiers.line(tier!!), close, focus = first) {
+        app.stremiolite.Tiers.ALL.forEach { t ->
+            val chosen = tier == t
+            val label = app.stremiolite.Tiers.name(t) + when { chosen -> "  ✓"; tier == null && t == sug -> "  · suggested"; else -> "" }
+            Button(label, Modifier.fillMaxWidth().then(if ((tier ?: sug) == t) Modifier.focusRequester(first) else Modifier),
+                kind = if (chosen || (tier == null && t == sug)) Kind.Main else Kind.Second) {
+                tier = t; save(t, whens); say("${app.stremiolite.Tiers.name(t)}: it joins your Rotation")
+            }
+            Text(app.stremiolite.Tiers.line(t), fontFamily = Body, fontSize = T.meta, color = Ink.dim, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+        }
+        if (tier != null) {
+            Text("WHEN · OPTIONAL", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                app.stremiolite.Tiers.WHENS.forEach { w ->
+                    ToolChip(app.stremiolite.Tiers.whenName(w), on = w in whens) {
+                        whens = if (w in whens) whens - w else whens + w; save(tier, whens)
+                    }
+                }
+            }
+            Button("Take it out of your tiers", Modifier.fillMaxWidth(), kind = Kind.Quiet) { tier = null; whens = emptySet(); save(null, emptySet()); say("Out of your tiers") }
+        }
+        // Like and Not for me, as before (For you still reads them).
+        val v = LikesModel.of(id)
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(if (v == app.stremiolite.Likes.UP) "Liked ✓" else "Like", kind = Kind.Quiet) {
+                LikesModel.set(id, type, name, if (v == app.stremiolite.Likes.UP) null else app.stremiolite.Likes.UP)
+            }
+            Button(if (v == app.stremiolite.Likes.DOWN) "Not for me ✓" else "Not for me", kind = Kind.Quiet) {
+                LikesModel.set(id, type, name, if (v == app.stremiolite.Likes.DOWN) null else app.stremiolite.Likes.DOWN)
+            }
+        }
+    }
+}
+
 @Composable
 private fun RoundAction(icon: ImageVector, label: String, on: Boolean, tv: Boolean, modifier: Modifier = Modifier, count: Int = 0,
                         nudge: Boolean = false, circle: androidx.compose.ui.unit.Dp = 48.dp, short: String? = null,
@@ -1312,10 +1362,11 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
         RoundAction(Icons.Outlined.BookmarkBorder, if (lists > 0) "On $lists list${if (lists == 1) "" else "s"}" else "Lists", lists > 0, tv, at(2), circle = circle, count = lists, short = "Lists") { open = "lists" }
         RoundAction(if (following) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone, if (following) "Following" else "Follow",
             following, tv, at(3), nudge = nudge, circle = circle, short = "Follow") { open = "follow" }
-        val liked = LikesModel.of(id)
-        RoundAction(if (liked == app.stremiolite.Likes.DOWN) androidx.compose.material.icons.Icons.Outlined.ThumbDown else androidx.compose.material.icons.Icons.Outlined.ThumbUp,
-            LikesModel.word(liked), liked != null, tv, at(4), circle = circle,
-            short = if (liked == app.stremiolite.Likes.DOWN) "Disliked" else if (liked != null) "Liked" else "Like") { open = "like" }
+        // Where it fits (Staple, Speciality, Main, Taster): the Rotation's tiers. (Like and Not for me are in there too.)
+        val tierNow = TiersModel.of(id)
+        RoundAction(androidx.compose.material.icons.Icons.Outlined.Category,
+            tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Where it fits", tierNow != null, tv, at(4), circle = circle,
+            short = tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Fits") { open = "like" }
         RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(5), circle = circle, side = Alignment.End) { open = "more" }
     }
     }
@@ -1325,6 +1376,7 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
     val sits = buildList {
         if (ready.isNotEmpty()) add("in " + ready.lowercase())
         if (pinned && ready != "Pinned") add("pinned")
+        TiersModel.of(id)?.let { add(app.stremiolite.Tiers.name(it.tier).lowercase()) }
         LikesModel.of(id)?.let { add(LikesModel.word(it).lowercase()) }
         if (basket) add("in checkout")
         MyListsModel.all().filter { MyListsModel.has(it, id) }.forEach { add(it.name) }
@@ -1390,7 +1442,8 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
             },
         ) { open = "" }
         "lists" -> ListsPanel(id, type, name, year, { note = it }) { open = "" }
-        "like" -> {
+        "like" -> FitsPanel(id, type, name, f, { note = it }) { open = "" }
+        "likeOld" -> {
             val v = LikesModel.of(id)
             ActionPanel(
                 "Like · $name",
