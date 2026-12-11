@@ -139,11 +139,10 @@ object HomeModel {
         }
     }
 
-    /** Poster rows for a folder's rows (the main add-on untagged, as on Browse). */
+    /** Poster rows for a folder's rows, each saying where it comes from (AIOMetadata, Stremonino, Cinemeta…). */
     fun rowsFor(entries: List<Folders.Entry>): List<PosterRow> {
-        val main = entries.groupingBy { it.addon }.eachCount().maxByOrNull { it.value }?.key
         return entries.distinctBy { Folders.rowKey(it.addon, it.catalog) }.map { e ->
-            val tag = (if (e.addon === main) "" else e.addon.name.substringBefore('|').trim().take(18) + " · ") + MetaParse.typeLabel(e.catalog.type)
+            val tag = app.stremiolite.AddonNames.shown(e.addon.name.substringBefore('|').trim()).take(22) + " · " + MetaParse.typeLabel(e.catalog.type)
             PosterRow(e.addon, e.catalog, e.name, tag)
         }
     }

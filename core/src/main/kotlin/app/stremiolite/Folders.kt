@@ -82,7 +82,10 @@ object Folders {
             Entry(a, c, folder, rest)
         }.let { rows ->
             // The Index has every row: each Browse row is listed there too, in its topic's folder.
-            if (!indexAll) rows else rows + rows.filter { it.folder == null }.map { Entry(it.addon, it.catalog, topicOf(it.catalog), it.name, indexCopy = true) }
+            // Stremonino's own rows (Coming soon, For you) go together in a folder of their own.
+            if (!indexAll) rows else rows + rows.filter { it.folder == null }.map {
+                Entry(it.addon, it.catalog, if (it.addon.id.startsWith("stremonino.")) "Stremonino" else topicOf(it.catalog), it.name, indexCopy = true)
+            }
         }
     }
 
