@@ -70,6 +70,12 @@ import coil.compose.AsyncImage
 @Composable
 fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     LaunchedEffect(Unit) { HomeModel.loadOnce() }
+    // Can't decide? after four minutes here without playing (once a visit, and only with tiers to pick from).
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(4 * 60_000L)
+        if (!CantDecide.shownThisVisit && TiersModel.all().isNotEmpty() && TitleOpen.id == null) { CantDecide.shownThisVisit = true; CantDecide.open = true }
+    }
+    CantDecideCard(onOpen)
     val pad = Space.side(tv)
     val version = Library.version
     val going = remember(version) { Library.continuing().take(20) }
@@ -113,6 +119,9 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             }
         }
         if (going.isNotEmpty()) item(key = "continue") { ContinueRow(going, tv, pad, onOpen) }
+        // Your tiers for now, then Samples like them (once titles have a tier), before the rest.
+        @Suppress("UNUSED_VARIABLE") val tv2 = Routine.version
+        NowRows.rows().forEach { row -> item(key = row.key) { RowOfPosters(row, tv, pad, marks, onOpen) } }
         val kind = if (tv) "" else BrowseFocus.kind
         items(HomeModel.rows.filter { kind.isEmpty() || it.catalog.type == kind }, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
     }

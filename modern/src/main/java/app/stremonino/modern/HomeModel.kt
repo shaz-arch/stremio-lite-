@@ -153,6 +153,7 @@ object HomeModel {
     fun loadRow(r: PosterRow) {
         if ((r.items != null && !r.stale) || r.loading) return
         if (r.addon === ForYouRows.addon) { ForYouRows.load(r); return }
+        if (r.addon === NowRows.addon) return   // filled by NowRows itself
         // Coming soon: from your Releases lists, soonest first (not an add-on of its own).
         if (r.addon === ComingRows.addon) {
             r.loading = true
