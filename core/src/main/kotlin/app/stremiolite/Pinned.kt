@@ -37,3 +37,14 @@ object WatchlistSeen {
         return watchlist.filter { it.id !in seen && !known(it.id) && (it.type == "movie" || it.type == "series") }.distinctBy { it.id }
     }
 }
+
+/**
+ * Kept at the front: titles that stay first in whichever Basket row or folder they're in (a show you
+ * follow among many new seasons), however many more are added. On the account, as [Pinned].
+ */
+object AtFront {
+    const val ID = "stremiolite:front"
+    fun ids(raw: String?): Set<String> = NextWatch.parse(raw).mapTo(LinkedHashSet()) { it.id }
+    fun with(raw: String?, e: NextWatch.Entry) = NextWatch.record(raw, NextWatch.added(NextWatch.parse(raw), e), ID)
+    fun without(raw: String?, id: String) = NextWatch.record(raw, NextWatch.removed(NextWatch.parse(raw), id), ID)
+}

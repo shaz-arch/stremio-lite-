@@ -94,3 +94,42 @@ fun AfterWatchBar(tv: Boolean) {
         }
     }
 }
+
+/**
+ * A quick yes or no after you've acted on a title, in Up next's place and look: done with something in
+ * Checkout (played, put on a list, followed)? Off Continue watching once you're waiting for a better version?
+ */
+object QuickAsk {
+    class Ask(val title: String, val line: String, val yes: String, val no: String, val act: () -> Unit)
+    var now by mutableStateOf<Ask?>(null)
+        private set
+    fun clear() { now = null }
+
+    /** [id] still in Checkout after you've acted on it: asks whether it can go. */
+    fun checkout(id: String, name: String) {
+        if (!MyQueue.inBasket(id)) return
+        now = Ask("Done with it?", "$name is still in Checkout.", "Take it out", "Keep it") { MyQueue.outOfBasket(id); Playback.note("$name: out of Checkout") }
+    }
+
+    /** Waiting for a better version of something you'd started: asks whether it leaves Continue watching. */
+    fun continuing(id: String, name: String) {
+        if (Library.continuing().none { it.id == id }) return
+        now = Ask("Off Continue watching?", "You're waiting for a better version of $name.", "Take it off", "Keep it") { MyQueue.removeFromContinue(id); Playback.note("$name: off Continue watching") }
+    }
+}
+
+@Composable
+fun QuickAskBar(tv: Boolean) {
+    val a = QuickAsk.now ?: return
+    if (Autoplay.next != null || AfterWatch.done != null) return
+    val focus = remember { FocusRequester() }
+    PopCard(top = false, takesRemote = true, onDismiss = { QuickAsk.clear() }) {
+        LaunchedEffect(a) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } }
+        Text(a.title, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
+        Text(a.line, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(a.yes, Modifier.focusRequester(focus), primary = true) { QuickAsk.clear(); a.act() }
+            Button(a.no) { QuickAsk.clear() }
+        }
+    }
+}

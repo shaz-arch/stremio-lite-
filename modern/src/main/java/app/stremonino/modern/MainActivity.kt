@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
                             }
                             UpNextBar(tv)
                             AfterWatchBar(tv)
+                            QuickAskBar(tv)
                             ReadyBar(tv)
                             UpdatePill(tv)
                         }

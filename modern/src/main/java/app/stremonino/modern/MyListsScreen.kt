@@ -112,9 +112,13 @@ object MyListsModel {
         val on = has(l, id)
         put(if (on) MyLists.withoutTitle(raw, l, id)
             else MyLists.withTitle(raw, l, NextWatch.Entry(id, type, name.replace(Regex("""\s*\(\d{4}[^)]*\)$"""), ""), year)))
+        // Put on a list while it's in Checkout: done with it there?
+        if (!on) QuickAsk.checkout(id, name)
         return !on
     }
     fun remove(l: MyLists.UserList, id: String) = put(MyLists.withoutTitle(AccountLibrary.raw(l.titlesId), l, id))
+    /** Your order: [id] one place earlier (-1) or later (1). */
+    fun move(l: MyLists.UserList, id: String, by: Int) { MyLists.moved(AccountLibrary.raw(l.titlesId), l, id, by)?.let { put(it) } }
     fun empty(l: MyLists.UserList) = put(MyLists.emptied(AccountLibrary.raw(l.titlesId), l))
 
     /** What a check is about: the film, or a show's episode you're up to (the first, if not started). */
@@ -276,7 +280,7 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
     val sort = MyListsModel.sorts[id] ?: ListSort.YOURS
     val kind = MyListsModel.kinds[id]
     val shown = items.filter { i -> when (kind) { "movie" -> i.type == "movie"; "series" -> i.type != "movie"; else -> true } }
-    val groups = byKind(listOf("" to sort.apply(shown)))
+    val groups = byKind(listOf("" to MyQueue.frontFirst(sort.apply(shown))))
     LazyColumn(
         state = MyListsModel.list(id),
         modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -315,7 +319,14 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
                         onMenu = if (tv) ({ acting = i }) else null, onMore = if (!tv) ({ acting = i }) else null) {
                         onOpen(Meta(i.titleId, i.type, i.name, i.year, "", "", emptyList(), "", poster = Library.poster(i.titleId)))
                     }
-                    if (editing) Button("Take ${i.name} off ${l.name}") { MyListsModel.remove(l, i.id); QueueNav.note = "${i.name}: off ${l.name}" }
+                    if (editing) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Your order, arranged by hand (shown in Your order with both kinds).
+                        if (sort == ListSort.YOURS && kind == null) {
+                            Button("▲ Earlier") { MyListsModel.move(l, i.id, -1) }
+                            Button("▼ Later") { MyListsModel.move(l, i.id, 1) }
+                        }
+                        Button("Take off") { MyListsModel.remove(l, i.id); QueueNav.note = "${i.name}: off ${l.name}" }
+                    }
                 }
             }
         }
@@ -336,7 +347,10 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
             Action("Open", main = true) { onOpen(metaOfItem(i)) },
             Action(if (pinned) "Unpin" else "Pin to the top") { MyQueue.togglePin(i.titleId, i.type, i.name, i.year) },
             Action("Take off ${l.name}") { MyListsModel.remove(l, i.id); QueueNav.note = "${i.name}: off ${l.name}" },
-        )) { acting = null }
+        ) + (if (sort == ListSort.YOURS && kind == null) listOf(
+            Action("Move earlier") { MyListsModel.move(l, i.id, -1); QueueNav.note = "${i.name}: moved earlier" },
+            Action("Move later") { MyListsModel.move(l, i.id, 1); QueueNav.note = "${i.name}: moved later" },
+        ) else emptyList())) { acting = null }
     }
 }
 

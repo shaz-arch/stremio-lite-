@@ -690,6 +690,8 @@ object Playback {
                 videoIds = w.videoIds, alsoDone = emptySet(), nextVideoId = w.nextVideoId,
             )
         }
+        // Played something still in Checkout: done with it? (Asked once nothing else is showing.)
+        if (o.position != null && (o.position ?: 0) > 60_000) QuickAsk.checkout(w.id, w.name)
         // Binge: the next episode leans towards the same release.
         picked?.let { if (w.type == "series") StreamMemory.remember(w.id, it) }
         // Up next was taken in Stremonino's player (its own countdown ran): the next episode straight away.

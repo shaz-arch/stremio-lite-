@@ -77,5 +77,14 @@ object MyLists {
     fun titles(raw: String?) = NextWatch.parse(raw)
     fun withTitle(raw: String?, list: UserList, e: NextWatch.Entry) = NextWatch.record(raw, NextWatch.added(titles(raw), e), list.titlesId)
     fun withoutTitle(raw: String?, list: UserList, id: String) = NextWatch.record(raw, NextWatch.removed(titles(raw), id), list.titlesId)
+    /** [id] moved [by] places in your order (-1 earlier, 1 later), kept within the list. */
+    fun moved(raw: String?, list: UserList, id: String, by: Int): org.json.JSONObject? {
+        val all = titles(raw).toMutableList()
+        val i = all.indexOfFirst { it.id == id }
+        val to = i + by
+        if (i < 0 || to !in all.indices) return null
+        all.add(to, all.removeAt(i))
+        return NextWatch.record(raw, all, list.titlesId)
+    }
     fun emptied(raw: String?, list: UserList) = NextWatch.record(raw, emptyList(), list.titlesId)
 }

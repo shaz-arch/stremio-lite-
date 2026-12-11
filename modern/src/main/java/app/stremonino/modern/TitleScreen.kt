@@ -1212,7 +1212,10 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
         if (nothingPlays) note = "Nothing plays yet, so there's nothing to beat: follow a stream instead"
         else {
             note = "Checking what's there now…"; (ctx as? android.app.Activity)?.let { WaitingCheck.ask(it) }
-            MyQueue.waitForBetter(id, type, name, year) { note = if (it.startsWith("Waiting")) "Following: it moves to Ready when a better stream turns up" else it }
+            MyQueue.waitForBetter(id, type, name, year) {
+                note = if (it.startsWith("Waiting")) "Following: it moves to Ready when a better stream turns up" else it
+                if (it.startsWith("Waiting")) QuickAsk.continuing(id, name)
+            }
         }
     }
     // A show's following (new episodes, or only new seasons).
@@ -1312,6 +1315,7 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
                     fun follow(how: String, said: String) {
                         if (streamWait) MyQueue.removeWaiting(id)
                         AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, id, name, how)); note = said
+                        QuickAsk.checkout(id, name)
                     }
                     add(Action(if (mode == app.stremiolite.Following.EPISODES) "Following: new episodes ✓" else "Follow: new episodes", main = mode.isEmpty()) {
                         if (mode != app.stremiolite.Following.EPISODES) follow(app.stremiolite.Following.EPISODES, "Following: you'll hear about new episodes and seasons")

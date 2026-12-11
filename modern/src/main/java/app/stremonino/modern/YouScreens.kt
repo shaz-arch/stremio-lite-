@@ -48,7 +48,7 @@ import app.stremiolite.SetupFlow
 import app.stremiolite.WhatsNew
 
 /** A small heading inside a section (Streams' "Play best on this TV"). */
-private fun LazyListScope.sub(text: String) = item(key = "s:$text") {
+internal fun LazyListScope.sub(text: String) = item(key = "s:$text") {
     Text(text.uppercase(), fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp,
         modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 2.dp))
 }
@@ -59,12 +59,12 @@ private fun LazyListScope.head(text: String) = item(key = "h:$text") {
         modifier = Modifier.padding(start = 6.dp, top = 22.dp, bottom = 4.dp))
 }
 
-private fun LazyListScope.note(text: String) = item {
+internal fun LazyListScope.note(text: String) = item {
     Text(text, fontFamily = Body, fontSize = T.meta, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp).padding(horizontal = 6.dp))
 }
 
 /** A line that opens something: its name, what it is now (dim), and a chevron. */
-private fun LazyListScope.line(label: String, value: String, tv: Boolean, key: String = "l:$label", click: () -> Unit) = item(key = key) {
+internal fun LazyListScope.line(label: String, value: String, tv: Boolean, key: String = "l:$label", click: () -> Unit) = item(key = key) {
     val v = value.removeSuffix("›").trimEnd()
     SettingLine(label, tv, click) {
         if (v.isNotEmpty()) Text(v, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1,
@@ -82,10 +82,10 @@ private fun LazyListScope.urgent(label: String, value: String, tv: Boolean, key:
 }
 
 /** A setting that's on or off: a switch on the right. */
-private fun LazyListScope.toggle(label: String, on: Boolean, tv: Boolean, click: () -> Unit) = item(key = "l:$label") { SettingLine(label, tv, click) { Switch(on) } }
+internal fun LazyListScope.toggle(label: String, on: Boolean, tv: Boolean, click: () -> Unit) = item(key = "l:$label") { SettingLine(label, tv, click) { Switch(on) } }
 
 /** A setting with a few values that OK steps through: the value on the right in amber. */
-private fun LazyListScope.choice(label: String, value: String, tv: Boolean, click: () -> Unit) = item(key = "l:$label") {
+internal fun LazyListScope.choice(label: String, value: String, tv: Boolean, click: () -> Unit) = item(key = "l:$label") {
     SettingLine(label, tv, click) {
         androidx.compose.animation.AnimatedContent(value, label = "choice", transitionSpec = {
             (androidx.compose.animation.fadeIn(Motion.fade(200)) + androidx.compose.animation.slideInHorizontally(Motion.glide(260)) { it / 4 }) togetherWith

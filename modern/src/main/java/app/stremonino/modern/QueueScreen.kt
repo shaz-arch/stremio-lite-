@@ -136,6 +136,23 @@ object MyQueue {
 
     fun isPinned(id: String) = id in app.stremiolite.Pinned.ids(AccountLibrary.raw(app.stremiolite.Pinned.ID))
 
+    /** Titles kept first in their rows and folders ([app.stremiolite.AtFront]). */
+    fun atFront(): Set<String> = app.stremiolite.AtFront.ids(AccountLibrary.raw(app.stremiolite.AtFront.ID))
+    fun toggleFront(id: String, type: String, name: String, year: String): Boolean {
+        val raw = AccountLibrary.raw(app.stremiolite.AtFront.ID)
+        val on = id !in app.stremiolite.AtFront.ids(raw)
+        put(if (on) app.stremiolite.AtFront.with(raw, NextWatch.Entry(id, type, name, year)) else app.stremiolite.AtFront.without(raw, id))
+        return on
+    }
+    /** [items] with the ones kept at the front first (in the order they were put there), the rest as they were. */
+    fun frontFirst(items: List<Queue.Item>): List<Queue.Item> {
+        val front = atFront().toList()
+        if (front.isEmpty()) return items
+        fun key(i: Queue.Item) = i.titleId.ifEmpty { i.id }
+        val first = items.filter { key(it) in front }.sortedBy { front.indexOf(key(it)) }
+        return first + items.filter { key(it) !in front }
+    }
+
     fun togglePin(id: String, type: String, name: String, year: String): Boolean {
         val raw = AccountLibrary.raw(app.stremiolite.Pinned.ID)
         val on = !isPinned(id)
@@ -823,7 +840,7 @@ private fun FolderList(
             }
         }
         else -> listOf("" to items)
-    }.map { (h, l) -> h to sort.apply(l) }.let { g -> if (f == WFolder.ALERTS || f == WFolder.CALENDAR || f == WFolder.WAITING) g else byKind(g) }
+    }.map { (h, l) -> h to MyQueue.frontFirst(sort.apply(l)) }.let { g -> if (f == WFolder.ALERTS || f == WFolder.CALENDAR || f == WFolder.WAITING) g else byKind(g) }
     LazyColumn(
         state = QueueNav.list(f),
         modifier = Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -1016,6 +1033,10 @@ internal fun rowActions(f: WFolder, i: Queue.Item, onOpen: (Meta) -> Unit): List
             val now = MyQueue.togglePin(id, i.type, i.name, i.year)
             QueueNav.note = if (now) "${i.name}: pinned" else "${i.name}: unpinned"
         },
+        Action(if (id in MyQueue.atFront()) "Stop keeping at the front" else "Keep at the front of its row") {
+            val now = MyQueue.toggleFront(id, i.type, i.name, i.year)
+            QueueNav.note = if (now) "${i.name}: kept first in its row" else "${i.name}: back in its place"
+        },
         remove?.let { r ->
             val word = if (f == WFolder.WAITING) (if (i.type == "movie") "Stop waiting" else "Stop following") else "Remove from ${f.title}"
             Action(word) { r(); QueueNav.note = "${i.name}: " + word.lowercase().replace("remove from", "removed from") }
@@ -1183,10 +1204,12 @@ object WaitingModel {
 }
 
 /** Sort for any list: your order, name, newest or oldest. */
-enum class ListSort(val label: String) { YOURS("Your order"), NAME("Name A–Z"), NEWEST("Newest first"), OLDEST("Oldest first");
+enum class ListSort(val label: String) { YOURS("Your order"), DUE("Due soonest"), NAME("Name A–Z"), NEWEST("Newest first"), OLDEST("Oldest first");
     fun next() = values()[(ordinal + 1) % values().size]
     fun apply(items: List<Queue.Item>): List<Queue.Item> = when (this) {
         YOURS -> items
+        // By the date in each line ("S02E01 Fri 25 Dec", "out 17 Dec 2026"): nearest first, undated last.
+        DUE -> items.sortedBy { dateKey(it.line) }
         NAME -> items.sortedBy { it.name.lowercase().removePrefix("the ") }
         // By release date (the year when that's all there is); titles with no date at all go last.
         NEWEST -> items.sortedByDescending { ReleaseInfo.date(it) }
@@ -1777,7 +1800,7 @@ private fun ShelfRow(
         PinOnTv(tv, pad) {
             androidx.compose.foundation.lazy.LazyRow(Modifier.then(if (tv) Modifier.spotGroup(spot) else Modifier), state = QueueNav.row(title),
                 contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 10.dp)) {
-                itemsIndexed(items.take(20), key = { _, it -> it.id }) { k, i ->
+                itemsIndexed(MyQueue.frontFirst(items).take(20), key = { _, it -> it.id }) { k, i ->
                     BasketPoster(i, badge(i), { tap(i) }, { hold(i) },
                         if (tv) Modifier.spotItem(spot, i.id, first = k == 0, screen = "basket", key = "basket:" + title) else Modifier)
                 }

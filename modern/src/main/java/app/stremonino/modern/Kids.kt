@@ -290,54 +290,49 @@ class KidsPage(val profileId: String, val profileName: String) : Page() {
 @Composable
 fun KidsScreen(p: KidsPage, tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val v = Kids.version
-    val saved = Kids.state()
-    val s = p.draft ?: saved
+    val s = Kids.state()
     val pad = Space.side(tv)
-    fun line(t: String) = @Composable { Text(t, fontFamily = Body, fontSize = T.body, color = Ink.dim, modifier = Modifier.widthIn(max = 560.dp)) }
+    // Laid out as You › Watching. With a PIN set, the settings show but are locked: the parent PIN opens
+    // them for this visit, and each change then counts straight away (no separate Save).
+    var open by remember(p.profileId) { mutableStateOf(false) }
+    fun change(n: () -> KidsLock.State) {
+        if (open || !s.hasPin) { Kids.save(n()); return }
+        Pin.ask("Parent PIN to change settings") { open = true; Kids.save(n()) }
+    }
+    val locked = s.isLocked(p.profileId)
+    val noTmdb = Shared.text("tmdbKey").isBlank()
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         state = p.list,
         contentPadding = PaddingValues(horizontal = pad, vertical = Space.top(tv)),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ScreenTop("Kids lock: " + p.profileName, tv, back = { if (p.draft != null) Playback.note("Kids lock changes not saved"); Pages.back() })
-                if (!saved.hasPin) {
-                    line("A locked profile can't leave itself, change settings or switch profile without the parent PIN, and can have an age limit, bedtime and a daily limit. The same lock and PIN apply in Classic and on your other devices.")()
-                    Button("Choose a PIN and lock ${p.profileName}", Modifier.fillMaxWidth(), primary = true) {
-                        Pin.askNew { pin -> Kids.save(saved.withPin(pin).lock(p.profileId)); Playback.note("${p.profileName} is locked") }
-                    }
-                    return@Column
-                }
-                if (p.draft != null) {
-                    Button("Save changes (parent PIN)", Modifier.fillMaxWidth(), primary = true) {
-                        Pin.ask("Parent PIN to save") { Kids.save(p.draft!!); p.draft = null }
-                    }
-                    Button("Discard changes", Modifier.fillMaxWidth()) { p.draft = null }
-                }
-                fun edit(n: KidsLock.State) { p.draft = n }
-                if (s.isLocked(p.profileId)) Button("${p.profileName}: locked  ·  unlock", Modifier.fillMaxWidth()) { edit(s.unlock(p.profileId)) }
-                else Button("${p.profileName}: not locked  ·  lock", Modifier.fillMaxWidth()) {
-                    // Locking only makes things stricter: straight away.
-                    if (p.draft == null) Kids.save(saved.lock(p.profileId)) else edit(s.lock(p.profileId))
-                }
-                Button("Hide Search in locked profiles: " + if (s.hideExtras) "on" else "off", Modifier.fillMaxWidth()) { edit(s.withHide(!s.hideExtras)) }
-                Button("Age limit: " + KidsLock.ageLabel(s.maxAge), Modifier.fillMaxWidth()) {
-                    if (Shared.text("tmdbKey").isBlank()) Playback.note("The age limit needs a TMDB key (You › Checks › Other keys) for the ratings")
-                    else edit(s.withAge(KidsLock.AGES[(KidsLock.AGES.indexOf(s.maxAge).coerceAtLeast(0) + 1) % KidsLock.AGES.size]))
-                }
-                if (Shared.text("tmdbKey").isBlank()) line("The age limit needs a TMDB key (You › Checks › Other keys) to know each title's rating.")()
-                Button("Bedtime: " + KidsTime.bedtimeLabel(s), Modifier.fillMaxWidth()) { edit(s.withBedtime(KidsTime.next(KidsTime.BEDTIMES, s.bedtime))) }
-                if (s.bedtime >= 0) Button("Allowed again from " + KidsTime.clock(s.wake), Modifier.fillMaxWidth()) { edit(s.withWake(KidsTime.next(KidsTime.WAKES, s.wake))) }
-                Button("Daily watch limit: " + KidsTime.dailyLabel(s.dailyMins), Modifier.fillMaxWidth()) { edit(s.withDaily(KidsTime.next(KidsTime.DAILY, s.dailyMins))) }
-                Button("Change the parent PIN", Modifier.fillMaxWidth()) {
-                    Pin.ask("Current PIN") { Pin.askNew { pin -> Kids.save((p.draft ?: Kids.state()).withPin(pin)); p.draft = null } }
-                }
-                val others = Profiles.all().filter { s.isLocked(it.id) && it.id != p.profileId }.map { it.name }
-                if (others.isNotEmpty()) line("Also locked: " + others.joinToString(", "))()
-                line("Age limit, bedtime and the daily limit apply to every locked profile. Leaving a locked profile, its settings and switching profile ask for the PIN.")()
+        item(key = "top") { ScreenTop("Kids lock: " + p.profileName, tv, back = { Pages.back() }) }
+        if (!s.hasPin) {
+            note("A locked profile can't leave itself, change settings or switch profile without the parent PIN, and can have an age limit, bedtime and a daily limit. The same lock and PIN apply in Classic and on your other devices.")
+            line("Choose a PIN and lock ${p.profileName}", "›", tv) {
+                Pin.askNew { pin -> Kids.save(s.withPin(pin).lock(p.profileId)); Playback.note("${p.profileName} is locked") }
             }
+            return@LazyColumn
         }
+        if (!open) line("Settings are locked", "parent PIN ›", tv) { Pin.ask("Parent PIN") { open = true } }
+        sub(p.profileName)
+        // Locking only makes things stricter: no PIN for that.
+        toggle("Locked", locked, tv) { if (locked) change { s.unlock(p.profileId) } else Kids.save(s.lock(p.profileId)) }
+        sub("Every locked profile")
+        choice("Age limit", KidsLock.ageLabel(s.maxAge), tv) {
+            if (noTmdb) Playback.note("The age limit needs a TMDB key (You › Checks › Other keys) for the ratings")
+            else change { s.withAge(KidsLock.AGES[(KidsLock.AGES.indexOf(s.maxAge).coerceAtLeast(0) + 1) % KidsLock.AGES.size]) }
+        }
+        choice("Bedtime", KidsTime.bedtimeLabel(s), tv) { change { s.withBedtime(KidsTime.next(KidsTime.BEDTIMES, s.bedtime)) } }
+        if (s.bedtime >= 0) choice("Allowed again from", KidsTime.clock(s.wake), tv) { change { s.withWake(KidsTime.next(KidsTime.WAKES, s.wake)) } }
+        choice("Daily watch limit", KidsTime.dailyLabel(s.dailyMins), tv) { change { s.withDaily(KidsTime.next(KidsTime.DAILY, s.dailyMins)) } }
+        toggle("Hide Search", s.hideExtras, tv) { change { s.withHide(!s.hideExtras) } }
+        sub("Parent PIN")
+        line("Change the parent PIN", "›", tv) { Pin.ask("Current PIN") { Pin.askNew { pin -> Kids.save(Kids.state().withPin(pin)); open = true } } }
+        val others = Profiles.all().filter { s.isLocked(it.id) && it.id != p.profileId }.map { it.name }
+        if (others.isNotEmpty()) note("Also locked: " + others.joinToString(", "))
+        if (noTmdb) note("The age limit needs a TMDB key (You › Checks › Other keys) to know each title's rating.")
+        note("Leaving a locked profile, its settings and switching profile ask for the PIN.")
     }
 }
