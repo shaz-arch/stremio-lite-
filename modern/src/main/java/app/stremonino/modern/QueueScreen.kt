@@ -1532,7 +1532,7 @@ internal fun BasketHome(
     LazyColumn(
         Modifier.fillMaxSize().then(if (LocalTv.current) Modifier else Modifier.statusBarsPadding()),
         state = QueueNav.overview,
-        contentPadding = PaddingValues(top = Space.top(false), bottom = 28.dp),
+        contentPadding = PaddingValues(top = Space.top(LocalTv.current), bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item(key = "head") {

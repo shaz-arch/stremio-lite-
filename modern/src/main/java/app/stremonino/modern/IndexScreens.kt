@@ -55,6 +55,8 @@ import app.stremiolite.Addon
 import app.stremiolite.CataloguePages
 import app.stremiolite.Http
 import app.stremiolite.Layout
+import app.stremiolite.Folders
+import androidx.compose.foundation.combinedClickable
 import app.stremiolite.Meta
 import app.stremiolite.MetaParse
 
@@ -186,7 +188,7 @@ fun IndexScreen(tv: Boolean) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ScreenTop("Index", tv, line = line); state() }
             }
             itemsIndexed(tree?.folders.orEmpty(), key = { _, n -> n.path }) { i, n ->
-                IndexTile(n.name, "${n.count} rows", Icons.Outlined.Folder, Modifier.wave(i / 4 + i % 4, born).opens("f:" + n.path, tv)) { PageMotion.open("", "f:" + n.path, Page.Folder(n)) }
+                IndexTile(n.name, "${n.count} rows", Icons.Outlined.Folder, Modifier.wave(i / 4 + i % 4, born).opens("f:" + n.path, tv), folder = n) { PageMotion.open("", "f:" + n.path, Page.Folder(n)) }
             }
         }
         return
@@ -210,12 +212,15 @@ fun IndexScreen(tv: Boolean) {
  * tile taller than the rest.
  */
 @Composable
-private fun IndexTile(name: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, click: () -> Unit) {
+private fun IndexTile(name: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, folder: Layout.Node? = null, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(14.dp)
+    var asking by remember { mutableStateOf(false) }
+    if (asking && folder != null) FolderActions(folder) { asking = false }
     Column(
         modifier.fillMaxWidth().heightIn(min = 112.dp).focusLook(ring, shape, rest = Ink.line, grow = true).clip(shape)
-            .background(if (ring.on) Ink.raised else Ink.groundAt(0.6f)).clickable(onClick = click).padding(16.dp),
+            .background(if (ring.on) Ink.raised else Ink.groundAt(0.6f))
+            .then(if (folder != null) Modifier.onMenuKey({ asking = true }, click) else Modifier).clickable(onClick = click).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Glyph(icon, Ink.amber, IconSize.big)
@@ -225,13 +230,17 @@ private fun IndexTile(name: String, detail: String, icon: androidx.compose.ui.gr
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun FolderLine(n: Layout.Node, tv: Boolean, modifier: Modifier = Modifier, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(12.dp)
+    var asking by remember { mutableStateOf(false) }
+    if (asking) FolderActions(n) { asking = false }
     Row(
         modifier.fillMaxWidth().heightIn(min = if (tv) 60.dp else 56.dp).focusLook(ring, shape).clip(shape)
             .background(if (ring.on) Ink.tileLit else Ink.tile)
-            .clickable(onClick = click)
+            .then(if (tv) Modifier.onMenuKey({ asking = true }, click) else Modifier)
+            .combinedClickable(onClick = click, onLongClick = { asking = true })
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -241,6 +250,24 @@ private fun FolderLine(n: Layout.Node, tv: Boolean, modifier: Modifier = Modifie
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text("${n.count} ›", fontFamily = Mono, fontSize = T.label, color = Ink.dim)
     }
+}
+
+/** A folder's menu (Menu on the remote, a long press on a phone): make its rows into one row on Browse. */
+@Composable
+private fun FolderActions(n: Layout.Node, done: () -> Unit) {
+    val id = "folder:" + n.path
+    val made = Shared.layout().combos.any { it.id == id }
+    fun keys(x: Layout.Node): List<String> = x.rows.map { Folders.rowKey(it.addon, it.catalog) } + x.folders.flatMap { keys(it) }
+    ActionPanel(n.name, "${n.count} rows", listOf(
+        if (!made) Action("Make it a row on Browse", main = true) {
+            val parts = keys(n).distinct().take(20).toMutableList()
+            ArrangeModel.layoutChange("${n.name}: a row on Browse") { d, _ -> Layout.putCombo(d, Layout.Combo(id, n.name, parts, true, false)) }
+            Playback.note("${n.name}: a row on Browse (its ${parts.size} rows mixed)")
+        } else Action("Take its row off Browse", main = true) {
+            ArrangeModel.layoutChange("${n.name}: off Browse") { d, _ -> Layout.removeCombo(d, id) }
+            Playback.note("${n.name}: its row is off Browse")
+        },
+    )) { done() }
 }
 
 /** Each folder page's sort: your order, or rows by name. */
@@ -283,7 +310,7 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
                 ScreenTop(title, tv, back = { Pages.back() }, line = line, toolbar = toolbar)
             }
             itemsIndexed(folders, key = { _, f -> "f:" + f.path }) { i, f ->
-                IndexTile(f.name, "${f.count} rows", Icons.Outlined.Folder, Modifier.wave(i / 4 + i % 4, born).opens("f:" + f.path, tv)) { PageMotion.open(n.path, "f:" + f.path, Page.Folder(f)) }
+                IndexTile(f.name, "${f.count} rows", Icons.Outlined.Folder, Modifier.wave(i / 4 + i % 4, born).opens("f:" + f.path, tv), folder = f) { PageMotion.open(n.path, "f:" + f.path, Page.Folder(f)) }
             }
             itemsIndexed(rows, key = { _, row -> "r:" + row.key }) { i, row ->
                 val k = folders.size + i

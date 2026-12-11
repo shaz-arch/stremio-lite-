@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
@@ -518,17 +519,39 @@ private fun WhoItem(who: String, labels: Float, lit: Boolean, modifier: Modifier
     val inset = 16.dp + ((icon - letter) / 2).coerceAtLeast(0.dp)
     val ink by androidx.compose.animation.animateColorAsState(if (lit) Ink.onAmber else Ink.text, Motion.fade(200), label = "whoInk")
     val mark by androidx.compose.animation.animateColorAsState(if (lit) Ink.onAmber else Ink.amber, Motion.fade(200), label = "whoMark")
+    // Level with the pages' titles: the letter's middle on the middle of a page's title line (every TV page's
+    // title starts Space.top down, in the screen-title size).
+    val titleH = with(density) { measurer.measure("Browse", androidx.compose.ui.text.TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen)).size.height.toFloat() }
+    val want = with(density) { Space.top(true).toPx() } + titleH / 2f
+    var shift by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     Column(
-        Modifier.padding(bottom = 14.dp).then(modifier).wrapContentWidth(Alignment.Start, unbounded = true).width(RAIL_INNER).heightIn(min = 56.dp)
+        Modifier.offset { androidx.compose.ui.unit.IntOffset(0, shift.toInt()) }.padding(bottom = 14.dp).then(modifier).wrapContentWidth(Alignment.Start, unbounded = true).width(RAIL_INNER).heightIn(min = 56.dp)
             .clip(RoundedCornerShape(12.dp)).clickable { click() }.padding(start = inset, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Row {
             // Where the opening's logo lands (it becomes this letter).
+            // A ring draws round the letter as the menu opens (and goes back as it shuts).
+            val ringW = with(density) { 1.5.dp.toPx() }
+            val ringGap = with(density) { 7.dp.toPx() }
             Text(first, style = style, color = mark, maxLines = 1,
-                modifier = Modifier.onGloballyPositioned { Opening.initial = it.boundsInRoot() })
+                modifier = Modifier.onGloballyPositioned { c ->
+                    val b = c.boundsInRoot()
+                    Opening.initial = b
+                    val base = b.center.y - shift
+                    val next = want - base
+                    if (kotlin.math.abs(next - shift) > 0.5f) shift = next
+                }.drawBehind {
+                    if (labels > 0.01f) {
+                        val r = maxOf(size.width, size.height) / 2f + ringGap - size.height * 0.08f
+                        drawArc(mark, -90f, 360f * labels, useCenter = false,
+                            topLeft = androidx.compose.ui.geometry.Offset(center.x - r, center.y - r),
+                            size = androidx.compose.ui.geometry.Size(r * 2, r * 2),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = ringW, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                    }
+                })
             Text(who.drop(1), style = style, color = ink, maxLines = 1, softWrap = false,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = labels })
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = labels; translationX = ringGap * 1.4f * labels })
         }
         Text("Switch profile", fontFamily = Body, fontSize = T.small, color = if (lit) Ink.onAmber else Ink.dim, maxLines = 1,
             modifier = Modifier.graphicsLayer { alpha = labels })
