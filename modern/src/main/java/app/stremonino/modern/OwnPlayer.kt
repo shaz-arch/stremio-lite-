@@ -833,6 +833,7 @@ class PlayerActivity : ComponentActivity() {
         return parts.joinToString("  ·  ")
     }
 
+    private var lastKeys: List<String>? = null
     private fun rows(): List<PRow> {
         val p = player ?: return emptyList()
         val out = mutableListOf<PRow>()
@@ -904,6 +905,12 @@ class PlayerActivity : ComponentActivity() {
                 out += PRow.Pick(PlayClock.of(at) + "  ·  " + ago, false) { jumpTo(at) }
             }
         }
+        // The list can change under you (subtitles reloaded after a timing change drop the track rows for a
+        // moment): the row you're on stays the one you're on, found again by its section and name.
+        var head = ""
+        val keys = out.map { r -> when (r) { is PRow.Head -> { head = r.text; "#" + r.text }; is PRow.Pick -> head + "/" + r.text; is PRow.Step -> head + "/" + r.text } }
+        lastKeys?.let { was -> if (was != keys) { val want = was.getOrNull(ui.at); val j = if (want == null) -1 else keys.indexOf(want); if (j >= 0 && j != ui.at) ui.at = j } }
+        lastKeys = keys
         return out
     }
 
@@ -1483,13 +1490,13 @@ class PlayerActivity : ComponentActivity() {
     /** How much of the film is left, 0 to 1. */
     private fun leftFrac(at: Long) = if (ui.dur > 0) ((ui.dur - at).coerceAtLeast(0).toFloat() / ui.dur).coerceIn(0f, 1f) else 0f
 
-    /** The ◐ ● circles' look, filling from the top as it plays, left side first, so half way looks like ◐ ([frac]: how much is watched). */
+    /** The ◐ ● circles' look, filling clockwise from the top as it plays, so half way looks like ◑ ([frac]: how much is watched). */
     @Composable
     private fun Pie(c: Color, frac: Float) {
         androidx.compose.foundation.Canvas(Modifier.size(12.dp)) {
             val st = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
             drawCircle(c.copy(alpha = 0.8f), radius = size.minDimension / 2 - st.width / 2, style = st)
-            if (frac > 0f) drawArc(c.copy(alpha = 0.8f), -90f + 360f * (1f - frac), 360f * frac, useCenter = true)
+            if (frac > 0f) drawArc(c.copy(alpha = 0.8f), -90f, 360f * frac, useCenter = true)
         }
     }
 
@@ -1506,7 +1513,7 @@ class PlayerActivity : ComponentActivity() {
         androidx.compose.foundation.Canvas(Modifier.size(12.dp)) {
             val st = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
             drawCircle(c.copy(alpha = 0.8f), radius = size.minDimension / 2 - st.width / 2, style = st)
-            if (half) drawArc(c.copy(alpha = 0.8f), 90f, 180f, useCenter = true)
+            if (half) drawArc(c.copy(alpha = 0.8f), -90f, 180f, useCenter = true)
             else drawCircle(c.copy(alpha = 0.8f))
         }
     }

@@ -420,8 +420,24 @@ object ContinueSeen {
     }
 }
 
+/**
+ * Opening a folder or list from the Basket and coming back (a TV): the remote returns to what opened it
+ * (a row's See all), as Back from a page does, rather than landing on whatever is nearest the top.
+ */
+object BasketReturn {
+    private var from: androidx.compose.ui.geometry.Offset? = null
+    fun opening() { from = FocusSpots.last; FocusSpots.landNew() }
+    fun closing() { from?.let { FocusSpots.returnTo = it; FocusSpots.returns++ }; from = null }
+}
+
 object QueueNav {
-    var folder by mutableStateOf<WFolder?>(null)
+    private var shownFolder by mutableStateOf<WFolder?>(null)
+    var folder: WFolder?
+        get() = shownFolder
+        set(v) { if (v != null && shownFolder == null) BasketReturn.opening(); if (v == null && shownFolder != null) BasketReturn.closing(); shownFolder = v }
+    /** Each Basket row's own sideways place, kept while a folder or list is open. */
+    private val rows = HashMap<String, LazyListState>()
+    fun row(key: String) = rows.getOrPut(key) { LazyListState() }
     /** Where the Basket tab and each folder were scrolled to, and each folder's Sort: kept while a title is open. */
     val overview = LazyListState()
     private val lists = HashMap<WFolder, LazyListState>()
@@ -1614,10 +1630,17 @@ private fun CalendarWidget(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
     var picked by remember { mutableStateOf<String?>(null) }
     val shape = RoundedCornerShape(14.dp)
     Column(Modifier.padding(horizontal = pad).fillMaxWidth().clip(shape).background(Ink.raised).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth().clickable { QueueNav.folder = WFolder.CALENDAR }, verticalAlignment = Alignment.CenterVertically) {
+        // See all is its own stop for the remote (the whole line is the button on a phone).
+        val ctv = LocalTv.current
+        Row(Modifier.fillMaxWidth().then(if (ctv) Modifier else Modifier.clickable { QueueNav.folder = WFolder.CALENDAR }), verticalAlignment = Alignment.CenterVertically) {
             Glyph(WFolder.CALENDAR.icon, Ink.amber, IconSize.inline)
             Text("  Calendar", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, modifier = Modifier.weight(1f))
-            Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber)
+            val allRing = rememberFocus()
+            val chip = RoundedCornerShape(8.dp)
+            Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber,
+                modifier = if (!ctv) Modifier else Modifier.focusLook(allRing, chip).clip(chip)
+                    .background(if (allRing.on) Ink.amberTint else Color.Transparent)
+                    .clickable { QueueNav.folder = WFolder.CALENDAR }.padding(horizontal = 8.dp, vertical = 4.dp))
         }
         Row(Modifier.fillMaxWidth()) {
             listOf("M", "T", "W", "T", "F", "S", "S").forEach { d ->
@@ -1752,7 +1775,7 @@ private fun ShelfRow(
         val tv = LocalTv.current
         val spot = Spots.of("basket:" + title)
         PinOnTv(tv, pad) {
-            androidx.compose.foundation.lazy.LazyRow(Modifier.then(if (tv) Modifier.spotGroup(spot) else Modifier),
+            androidx.compose.foundation.lazy.LazyRow(Modifier.then(if (tv) Modifier.spotGroup(spot) else Modifier), state = QueueNav.row(title),
                 contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 10.dp)) {
                 itemsIndexed(items.take(20), key = { _, it -> it.id }) { k, i ->
                     BasketPoster(i, badge(i), { tap(i) }, { hold(i) },

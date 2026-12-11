@@ -5,6 +5,12 @@ import android.content.Intent
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -195,42 +201,63 @@ object Pin {
     fun cancel() { asking = null; forgetting = false }
 }
 
+/**
+ * The PIN prompt: its own number pad (no system keyboard to cover the page or come up as letters),
+ * the same with the remote and a finger. A new PIN is typed twice, one after the other.
+ */
 @Composable
 fun PinDialog() {
     val a = Pin.asking
     if (Pin.forgetting) { ForgotDialog(); return }
     if (a == null) return
     var pin by remember(a) { mutableStateOf("") }
-    var again by remember(a) { mutableStateOf("") }
+    var first by remember(a) { mutableStateOf<String?>(null) }
     var note by remember(a) { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = { Pin.cancel() },
-        title = { Text(a.title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(8) }, label = { Text(if (a.newPin) "New PIN" else "PIN") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                if (a.newPin) OutlinedTextField(again, { again = it.filter(Char::isDigit).take(8) }, label = { Text("Same PIN again") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                if (note.isNotEmpty()) Text(note, color = Ink.amber, fontSize = T.label)
-            }
-        },
-        confirmButton = {
-            TextButton({
-                when {
-                    a.newPin && !KidsLock.validPin(pin) -> note = "A PIN is 4 to 8 digits"
-                    a.newPin && pin != again -> note = "The two PINs didn't match"
-                    else -> a.ok(pin)
+    val title = if (a.newPin && first != null) "The same PIN again" else a.title
+    fun ok() {
+        when {
+            a.newPin && first == null -> if (!KidsLock.validPin(pin)) note = "A PIN is 4 to 8 digits" else { first = pin; pin = ""; note = "" }
+            a.newPin -> if (pin != first) { note = "They didn't match: choose again"; first = null; pin = "" } else a.ok(pin)
+            pin.isEmpty() -> note = "Type the PIN first"
+            else -> a.ok(pin)
+        }
+    }
+    val one = androidx.compose.runtime.remember(a) { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = { Pin.cancel() }) {
+        Column(
+            Modifier.widthIn(max = 340.dp).fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                .background(Ink.raised).padding(20.dp),
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(title, fontFamily = Display, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = T.title, color = Ink.text,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                repeat(maxOf(4, pin.length)) { i ->
+                    Box(Modifier.size(12.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (i < pin.length) Ink.amber else Ink.line))
                 }
-            }) { Text("OK") }
-        },
-        dismissButton = {
-            Column {
-                if (!a.newPin && !a.plain) TextButton({ Pin.forgetting = true }) { Text("Forgot PIN") }
-                TextButton({ Pin.cancel() }) { Text("Cancel") }
             }
-        },
-    )
+            Text(note.ifEmpty { " " }, fontFamily = Body, fontSize = T.label, color = Ink.amber)
+            listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "OK")).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { k ->
+                        Button(k, Modifier.weight(1f).then(if (k == "1") Modifier.focusRequester(one) else Modifier), primary = k == "OK") {
+                            when (k) {
+                                "⌫" -> pin = pin.dropLast(1)
+                                "OK" -> ok()
+                                else -> if (pin.length < 8) { pin += k; note = "" }
+                            }
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!a.newPin && !a.plain) Button("Forgot PIN", kind = Kind.Quiet) { Pin.forgetting = true }
+                Button("Cancel", kind = Kind.Quiet) { Pin.cancel() }
+            }
+        }
+        androidx.compose.runtime.LaunchedEffect(a) { androidx.compose.runtime.withFrameNanos { }; runCatching { one.requestFocus() } }
+    }
 }
 
 @Composable

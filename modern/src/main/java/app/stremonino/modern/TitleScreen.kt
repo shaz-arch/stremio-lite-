@@ -597,8 +597,9 @@ private fun Heads(
         // Down in the episodes (TV): the lit episode's story, two lines (its name and date are by the poster).
         // With spoilers hidden, an episode not watched yet keeps its story to itself.
         val hide = Spoilers.hides(lit, WatchState.watched(f, item), item)
-        Text(if (hide) "story hidden" else lit.overview.ifBlank { " " }, fontFamily = if (hide) Mono else Body, fontSize = if (hide) T.meta else T.body,
-            lineHeight = 24.sp, color = if (hide) Ink.dim else Ink.text, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
+        val none = !hide && lit.overview.isBlank()
+        Text(if (hide) "story hidden" else lit.overview.ifBlank { "No description yet" }, fontFamily = if (hide || none) Mono else Body, fontSize = if (hide || none) T.meta else T.body,
+            lineHeight = 24.sp, color = if (hide || none) Ink.dim else Ink.text, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
     } else {
         // What the row already knew, until the details come: the facts and the story keep their places
         // (no line arriving later and pushing Play best down).
@@ -1593,6 +1594,7 @@ private fun EpisodeDetails(f: Full, v: Video, episodes: List<Video>, tv: Boolean
         if (v.released.length >= 10) InfoLine("Released", MetaParse.niceDate(v.released))
         score?.let { InfoLine("Rating", Ratings.episodeLine(it, cfg)) }
         if (v.overview.isNotBlank()) Text(v.overview, fontFamily = Body, fontSize = T.body, color = Ink.text)
+        else Text("No description yet", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (next != null) Button("Next: " + WatchState.label(next) + "  " + next.title.ifBlank { "Episode ${next.episode}" }, Modifier.weight(1f)) { pickNext(next) }
             Button("Back to the show") { pickNext(null) }

@@ -412,7 +412,20 @@ private fun HiddenRows(tv: Boolean) {
                 ArrangeModel.change("Shown again") { Shared.setHidden(ArrangeModel.keyOf(e), false) }
             }
         }
-        if (all.isEmpty()) item { Notice("None yet.") }
+        // Hidden (often on Classic) under a name no row has now (an add-on renamed or removed): still listed,
+        // so nothing hidden is out of sight.
+        val known = all.map { ArrangeModel.keyOf(it) }.toSet()
+        val lost = hidden.filter { it !in known }.sorted()
+        if (lost.isNotEmpty()) item(key = "lost-head") {
+            Text("Not among your rows now (${lost.size})", fontFamily = Display, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 12.dp))
+        }
+        items(lost, key = { "lost:" + it }) { k ->
+            val p = k.split('|')
+            ListLine(p.getOrNull(2) ?: k, (p.getOrNull(0) ?: "") + " · " + (p.getOrNull(1) ?: "") + " · forget", tv) {
+                ArrangeModel.change("Forgotten") { Shared.setHidden(k, false) }
+            }
+        }
+        if (all.isEmpty() && lost.isEmpty()) item { Notice("None yet.") }
     }
 }
 
@@ -435,6 +448,7 @@ private fun ArrangeTop(tv: Boolean) {
         val every = Shared.hiddenRows()
         item { ListLine("Hide Browse rows", "${dd.hideBrowse.size + every.size} hidden ›", tv) { Pages.open(ArrangePage.HideIn(true)) } }
         item { ListLine("Hide Index rows", "${dd.hideIndex.size + every.size} hidden ›", tv) { Pages.open(ArrangePage.HideIn(false)) } }
+        if (every.isNotEmpty()) item { ListLine("Hidden everywhere", "${every.size} rows, Classic's too ›", tv) { Pages.open(ArrangePage.Hidden) } }
         item { Text("Hidden rows also show at the bottom of Browse or of their folder, to show again.", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
     }
 }

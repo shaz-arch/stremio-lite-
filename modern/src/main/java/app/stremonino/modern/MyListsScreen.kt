@@ -51,7 +51,10 @@ import app.stremiolite.Queue
 /** Your own lists (Basket folders you make and fill): which is open, and checking their titles' streams. */
 object MyListsModel {
     /** The list open in the Basket (its id), or null. */
-    var open by mutableStateOf<String?>(null)
+    private var shown by mutableStateOf<String?>(null)
+    var open: String?
+        get() = shown
+        set(v) { if (v != null && shown == null) BasketReturn.opening(); if (v == null && shown != null) BasketReturn.closing(); shown = v }
     /** The hour now, kept current while the Basket is showing, so timed lists move at the hour. */
     var hour by mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
     private val lists = HashMap<String, LazyListState>()

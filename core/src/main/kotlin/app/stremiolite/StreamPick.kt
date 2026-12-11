@@ -49,7 +49,7 @@ object StreamParse {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
-    fun shortName(name: String) = name.substringBefore('|').trim().ifEmpty { name }.take(22)
+    fun shortName(name: String) = AddonNames.shown(name.substringBefore('|').trim().ifEmpty { name }).take(22)
 
     private val sizeRegex = Regex("""(\d+(?:[.,]\d+)?)\s*(GB|MB|GiB|MiB)""", RegexOption.IGNORE_CASE)
 

@@ -192,7 +192,7 @@ fun AddonsScreen(p: AddonsPage, tv: Boolean) {
         list.forEach { a ->
             item(key = "a:" + a.transportUrl) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ListLine(a.name, "v${a.version}  " + (p.checks[a.transportUrl] ?: "checking…") + " ›", tv) {
+                    ListLine(app.stremiolite.AddonNames.shown(a.name), "v${a.version}  " + (p.checks[a.transportUrl] ?: "checking…") + " ›", tv) {
                         Pages.open(AddonPage(a, p))
                     }
                 }
@@ -243,7 +243,7 @@ fun AddonScreen(p: AddonPage, tv: Boolean) {
         cm?.setPrimaryClip(android.content.ClipData.newPlainText(what, text)); p.note = "$what copied"
     }
     val configure = a.transportUrl.removeSuffix("/manifest.json").trimEnd('/') + "/configure"
-    PageList(tv, p, a.name) {
+    PageList(tv, p, app.stremiolite.AddonNames.shown(a.name)) {
         val searchOnly = a.catalogs.count { it.required.isNotEmpty() }
         listOf(
             "Version" to a.version, "Server" to a.host,
@@ -266,7 +266,7 @@ fun AddonScreen(p: AddonPage, tv: Boolean) {
                     val key = Account.authKey ?: return@ListLine
                     p.note = "Removing…"
                     ModernPlatform.async({ app.stremiolite.Stremio.removeAddon(key, a.transportUrl) }) { r ->
-                        r.onSuccess { p.note = "Removed ${a.name}"; HomeModel.reload(); Pages.back() }
+                        r.onSuccess { p.note = "Removed ${app.stremiolite.AddonNames.shown(a.name)}"; HomeModel.reload(); Pages.back() }
                             .onFailure { p.note = "Couldn't remove: " + Http.describe(it) }
                     }
                 }

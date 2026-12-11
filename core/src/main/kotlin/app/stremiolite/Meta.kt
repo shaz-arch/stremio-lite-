@@ -74,12 +74,12 @@ object MetaParse {
             Meta(
                 id = m.optString("id"),
                 type = m.optString("type"),
-                name = m.optString("name").ifEmpty { m.optString("id") },
-                year = m.optString("releaseInfo").ifEmpty { m.optString("year") }.takeIf { !it.startsWith("1970") } ?: "",
+                name = m.str("name").ifEmpty { m.optString("id") },
+                year = m.str("releaseInfo").ifEmpty { m.optString("year") }.takeIf { !it.startsWith("1970") } ?: "",
                 rating = cleanRating(m.optString("imdbRating")),
-                runtime = m.optString("runtime"),
+                runtime = m.str("runtime"),
                 genres = genres?.let { g -> (0 until g.length()).map { g.optString(it) } } ?: emptyList(),
-                description = m.optString("description"),
+                description = m.str("description"),
                 poster = picture(m, "poster"),
                 background = picture(m, "background"),
                 released = day(m.optString("released")),
@@ -150,7 +150,7 @@ object MetaParse {
         val arr = o.optJSONArray("links") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val l = arr.optJSONObject(i) ?: return@mapNotNull null
-            l.optString("name").takeIf { n -> n.isNotBlank() && categories.any { it.equals(l.optString("category"), true) } }
+            l.str("name").takeIf { n -> n.isNotBlank() && categories.any { it.equals(l.optString("category"), true) } }
         }.distinct()
     }
 
@@ -198,7 +198,7 @@ object MetaParse {
             val arr = o.optJSONArray(k) ?: continue
             return (0 until arr.length()).mapNotNull { i ->
                 // Some add-ons send ["Name"], others [{"name":"Name"}]
-                arr.optJSONObject(i)?.optString("name") ?: arr.optString(i).takeIf { it.isNotBlank() }
+                arr.optJSONObject(i)?.str("name") ?: arr.optString(i).takeIf { it.isNotBlank() }
             }
         }
         return emptyList()
@@ -221,25 +221,25 @@ object MetaParse {
             val v = vids.optJSONObject(i) ?: return@mapNotNull null
             Video(
                 id = v.optString("id"),
-                title = v.optString("title").ifEmpty { v.optString("name") },
+                title = v.str("title").ifEmpty { v.str("name") },
                 season = v.optInt("season", 0),
                 episode = v.optInt("episode", v.optInt("number", 0)),
                 released = v.optString("released").take(10),
-                overview = v.optString("overview").ifEmpty { v.optString("description") },
+                overview = v.str("overview").ifEmpty { v.str("description") },
                 thumbnail = v.optString("thumbnail"),
             )
         }
         return Full(
             id = m.optString("id"),
             type = m.optString("type"),
-            name = m.optString("name"),
-            year = m.optString("releaseInfo").ifEmpty { m.optString("year") }.takeIf { !it.startsWith("1970") } ?: "",
+            name = m.str("name"),
+            year = m.str("releaseInfo").ifEmpty { m.optString("year") }.takeIf { !it.startsWith("1970") } ?: "",
             rating = cleanRating(m.optString("imdbRating")),
-            runtime = m.optString("runtime"),
+            runtime = m.str("runtime"),
             genres = strings(m, "genres", "genre"),
             director = strings(m, "director", "directors").ifEmpty { linkNames(m, "Directors") },
             cast = strings(m, "cast").ifEmpty { linkNames(m, "Cast") },
-            description = m.optString("description"),
+            description = m.str("description"),
             videos = videos,
             source = source,
             status = m.optString("status"),
@@ -292,3 +292,7 @@ object MetaParse {
     /** Every video in Stremio's order (season, episode, release date), as its watched marks expect. */
     fun stremioOrder(f: Full) = f.videos.sortedWith(compareBy({ it.season }, { it.episode }, { it.released })).map { it.id }
 }
+
+
+/** A field's text, empty when absent or JSON null (optString would give the word "null"). */
+internal fun org.json.JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key).let { if (it == "null") "" else it }

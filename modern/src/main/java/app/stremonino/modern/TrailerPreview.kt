@@ -90,18 +90,16 @@ object TrailerPreviews {
     /** Each title's trailer, found once (IMDb's links are signed: kept 3 hours). */
     private val known = java.util.concurrent.ConcurrentHashMap<String, Known>()
 
-    /** [id]'s trailer: IMDb's own, else the add-on's YouTube link, else TMDB's (with your key). */
+    /** [id]'s trailer: IMDb's own file, or none. */
     fun find(id: String, type: String, done: (Found?) -> Unit) {
         known[id]?.takeIf { System.currentTimeMillis() - it.at < 3 * 3600_000L }?.let { done(it.found); return }
         ModernPlatform.async<Pair<Found?, String>>({
             val imdb = runCatching { Trailer.fromImdb(id.substringBefore(':')) }
             val note = imdb.exceptionOrNull()?.let { "IMDb didn't answer (${app.stremiolite.Http.describe(it)})" }
             imdb.getOrNull()?.let { v -> return@async Pair(Found(v.url, null), "IMDb's \"${v.name}\" (${v.seconds} s)") }
-            val all = HomeModel.addonsNow()
-            val full = runCatching { TitleDetails.load(all, HomeModel.metaSource(all, type, id), type, id) }.getOrNull()
-            val url = full?.trailerUrl?.takeIf { it.isNotBlank() } ?: Trailer.fromTmdb(Shared.text("tmdbKey"), type, id)
-            val y = url?.let { Trailer.youtubeId(it) }
-            Pair(y?.let { Found(null, it) }, (note ?: "none on IMDb") + " · " + (y?.let { "YouTube $it" } ?: "none on YouTube"))
+            // Only IMDb's own file plays behind a title: YouTube's window wouldn't play here and didn't suit
+            // the page. (The title's Trailer button still opens one in the browser.)
+            Pair(null, note ?: "none on IMDb")
         }) { r ->
             val f = r.getOrNull()
             known[id] = Known(f?.first, System.currentTimeMillis())

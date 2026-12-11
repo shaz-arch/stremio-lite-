@@ -15,7 +15,7 @@ object StreamSetup {
     fun preset(): JSONObject =
         JSONObject(StreamSetup::class.java.getResourceAsStream("/stremonino-streams.json")!!.use { it.readBytes().toString(Charsets.UTF_8) })
 
-    fun isAioStreams(a: Addon) = !a.isLocal && ("aiostreams" in a.id.lowercase() || "aiostreams" in a.name.lowercase().replace(" ", ""))
+    fun isAioStreams(a: Addon) = !a.isLocal && ("aiostreams" in a.id.lowercase() || "aiostreams" in a.name.lowercase().replace(" ", "") || a.name.equals("Stremonino streams", ignoreCase = true))
 
     /** A debrid service AIOStreams can use with just an API key. */
     class Service(val id: String, val name: String, val keyPage: String, val hint: String)
