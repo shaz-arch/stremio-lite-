@@ -309,30 +309,30 @@ fun KidsScreen(p: KidsPage, tv: Boolean) {
     ) {
         item(key = "top") { ScreenTop("Kids lock: " + p.profileName, tv, back = { Pages.back() }) }
         if (!s.hasPin) {
-            note("A locked profile can't leave itself, change settings or switch profile without the parent PIN, and can have an age limit, bedtime and a daily limit. The same lock and PIN apply in Classic and on your other devices.")
-            line("Choose a PIN and lock ${p.profileName}", "›", tv) {
+            youNote("A locked profile can't leave itself, change settings or switch profile without the parent PIN, and can have an age limit, bedtime and a daily limit. The same lock and PIN apply in Classic and on your other devices.")
+            youLine("Choose a PIN and lock ${p.profileName}", "›", tv) {
                 Pin.askNew { pin -> Kids.save(s.withPin(pin).lock(p.profileId)); Playback.note("${p.profileName} is locked") }
             }
             return@LazyColumn
         }
-        if (!open) line("Settings are locked", "parent PIN ›", tv) { Pin.ask("Parent PIN") { open = true } }
-        sub(p.profileName)
+        if (!open) youLine("Settings are locked", "parent PIN ›", tv) { Pin.ask("Parent PIN") { open = true } }
+        youSub(p.profileName)
         // Locking only makes things stricter: no PIN for that.
-        toggle("Locked", locked, tv) { if (locked) change { s.unlock(p.profileId) } else Kids.save(s.lock(p.profileId)) }
-        sub("Every locked profile")
-        choice("Age limit", KidsLock.ageLabel(s.maxAge), tv) {
+        youToggle("Locked", locked, tv) { if (locked) change { s.unlock(p.profileId) } else Kids.save(s.lock(p.profileId)) }
+        youSub("Every locked profile")
+        youChoice("Age limit", KidsLock.ageLabel(s.maxAge), tv) {
             if (noTmdb) Playback.note("The age limit needs a TMDB key (You › Checks › Other keys) for the ratings")
             else change { s.withAge(KidsLock.AGES[(KidsLock.AGES.indexOf(s.maxAge).coerceAtLeast(0) + 1) % KidsLock.AGES.size]) }
         }
-        choice("Bedtime", KidsTime.bedtimeLabel(s), tv) { change { s.withBedtime(KidsTime.next(KidsTime.BEDTIMES, s.bedtime)) } }
-        if (s.bedtime >= 0) choice("Allowed again from", KidsTime.clock(s.wake), tv) { change { s.withWake(KidsTime.next(KidsTime.WAKES, s.wake)) } }
-        choice("Daily watch limit", KidsTime.dailyLabel(s.dailyMins), tv) { change { s.withDaily(KidsTime.next(KidsTime.DAILY, s.dailyMins)) } }
-        toggle("Hide Search", s.hideExtras, tv) { change { s.withHide(!s.hideExtras) } }
-        sub("Parent PIN")
-        line("Change the parent PIN", "›", tv) { Pin.ask("Current PIN") { Pin.askNew { pin -> Kids.save(Kids.state().withPin(pin)); open = true } } }
+        youChoice("Bedtime", KidsTime.bedtimeLabel(s), tv) { change { s.withBedtime(KidsTime.next(KidsTime.BEDTIMES, s.bedtime)) } }
+        if (s.bedtime >= 0) youChoice("Allowed again from", KidsTime.clock(s.wake), tv) { change { s.withWake(KidsTime.next(KidsTime.WAKES, s.wake)) } }
+        youChoice("Daily watch limit", KidsTime.dailyLabel(s.dailyMins), tv) { change { s.withDaily(KidsTime.next(KidsTime.DAILY, s.dailyMins)) } }
+        youToggle("Hide Search", s.hideExtras, tv) { change { s.withHide(!s.hideExtras) } }
+        youSub("Parent PIN")
+        youLine("Change the parent PIN", "›", tv) { Pin.ask("Current PIN") { Pin.askNew { pin -> Kids.save(Kids.state().withPin(pin)); open = true } } }
         val others = Profiles.all().filter { s.isLocked(it.id) && it.id != p.profileId }.map { it.name }
-        if (others.isNotEmpty()) note("Also locked: " + others.joinToString(", "))
-        if (noTmdb) note("The age limit needs a TMDB key (You › Checks › Other keys) to know each title's rating.")
-        note("Leaving a locked profile, its settings and switching profile ask for the PIN.")
+        if (others.isNotEmpty()) youNote("Also locked: " + others.joinToString(", "))
+        if (noTmdb) youNote("The age limit needs a TMDB key (You › Checks › Other keys) to know each title's rating.")
+        youNote("Leaving a locked profile, its settings and switching profile ask for the PIN.")
     }
 }
