@@ -371,6 +371,7 @@ class PlayerActivity : ComponentActivity() {
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 ui.loading = state == Player.STATE_BUFFERING || (state == Player.STATE_IDLE && !started)
+                aheadWaits()
                 if (state == Player.STATE_READY && !started) {
                     started = true
                     DebugLog.add("Player: ${r.title}: picture after ${System.currentTimeMillis() - opened} ms")
@@ -991,8 +992,15 @@ class PlayerActivity : ComponentActivity() {
         return cm.isActiveNetworkMetered
     }
 
+    /** Previews made ahead (the next episode's) wait while this one loads or makes its own. */
+    private fun aheadWaits() {
+        val ownGoing = stripOn && !stripDone && !(ui.of > 0 && ui.made >= ui.of)
+        PreviewPrefetch.playerBusy = ui.loading || ownGoing
+    }
+
     private fun counted() {
         ui.made = strip.count { it != null }; ui.of = strip.size
+        aheadWaits()
         // All tried and not one picture: none for this film.
         if (ui.of > 0 && ui.made == ui.of && ui.pvNote.isEmpty() && strip.none { it != null && it.isNotEmpty() }) ui.pvNote = "no previews for this one"
     }
@@ -1011,6 +1019,7 @@ class PlayerActivity : ComponentActivity() {
         if (PlayerPrefs.previews && !previewsAllowed()) ui.pvNote = "no previews for 4K here"
         if (stripOn || stripDone || !previewsAllowed()) return
         stripOn = true
+        aheadWaits()
         if (!keyFailed) startKeys(dur) else startGrab(dur)
     }
 
@@ -1148,6 +1157,7 @@ class PlayerActivity : ComponentActivity() {
     private fun endGrab() {
         stripOn = false
         stripDone = true
+        aheadWaits()
         DebugLog.add("Player: previews: $grabMade pictures in ${(System.currentTimeMillis() - grabStarted) / 1000} s (the player's way)")
         grab?.release(); grab = null
     }
@@ -1236,6 +1246,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        PreviewPrefetch.playerBusy = false
         main.removeCallbacksAndMessages(null)
         player?.release()
         player = null

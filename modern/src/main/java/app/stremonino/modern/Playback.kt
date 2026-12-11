@@ -375,6 +375,10 @@ object Playback {
     }
 
     /** "S02E06" when [s]'s name names only other episodes than [w]'s (null: fine, or it doesn't say). */
+    /** Whether [s] could be [videoId] (an episode's stream naming only other episodes can't). */
+    fun rightEpisode(type: String, videoId: String, s: Stream): Boolean =
+        wrongEpisode(Watch("", type, "", videoId, "", "", null, emptyList()), s) == null
+
     private fun wrongEpisode(w: Watch, s: Stream): String? {
         if (w.type != "series") return null
         val p = w.videoId.split(':')
@@ -538,6 +542,8 @@ object Playback {
      */
     private fun launchOwn(s: Stream, w: Watch, startAt: Long, playing: String) {
         status = playing
+        // The next episode's previews, made while this one plays.
+        PreviewPrefetch.nextEpisode(w)
         prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
             .putLong("launched", System.currentTimeMillis()).apply()
         val choice = SubChoice.of(titleId)

@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
         // VLC reports back here when it closes: where it got to, so the play is filed.
         Playback.launcher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> Playback.returned(r.data) }
         val tv = isTv()
+        PreviewPrefetch.init(this, tv)
         setContent {
             // Every part sizes itself for a phone or a TV from this (Design.kt).
             androidx.compose.runtime.CompositionLocalProvider(LocalTv provides tv) { StremoninoTheme {

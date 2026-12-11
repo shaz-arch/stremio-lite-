@@ -33,10 +33,18 @@ object PreviewData {
  * Anything it can't do (not MKV, no index, another codec, a decoder that won't) is said through
  * [failed] before [ready], or [broken] after, and the player makes the pictures its other way.
  */
+/** A file-safe name for an episode's (or film's) previews folder. */
+internal fun dirName(key: String) = key.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+/** Whether [videoId]'s previews were all made already, on this device (any spacing). */
+internal fun previewsReady(root: File, videoId: String): Boolean =
+    root.listFiles()?.any { it.isDirectory && it.name.startsWith(dirName(videoId) + "_") && File(it, "complete").exists() } == true
+
 internal class KeyPreviews(
     private val url: String,
     private val ua: String,
-    private val durMs: Long,
+    /** The film's length; 0 (made ahead, no player yet): read from the file. */
+    private var durMs: Long,
     private val tv: Boolean,
     private val key: String,
     private val cacheRoot: File,
@@ -49,6 +57,10 @@ internal class KeyPreviews(
     private val failed: (String) -> Unit,
     private val broken: (String) -> Unit,
     private val log: (String) -> Unit,
+    /** Made ahead: a file taller than this (4K on the stick) isn't done (0: any). */
+    private val maxHeight: Int = 0,
+    /** Every picture made (or tried): called once, at the end. */
+    private val finished: () -> Unit = {},
 ) {
     /** Where you're moving to (-1: not moving) and which way (-1, 0, 1). */
     @Volatile var focus = -1L
@@ -150,7 +162,13 @@ internal class KeyPreviews(
         }
     }
 
-    private fun parseInfo(e: Ebml, end: Int) { e.each(end) { id, at, sz -> if (id == 0x2AD7B1L) scale = Ebml(e.b, at).uint(sz) } }
+    private var fileDur = 0.0
+    private fun parseInfo(e: Ebml, end: Int) {
+        e.each(end) { id, at, sz ->
+            if (id == 0x2AD7B1L) scale = Ebml(e.b, at).uint(sz)
+            if (id == 0x4489L) { val v = Ebml(e.b, at).uint(sz); fileDur = if (sz == 4) java.lang.Float.intBitsToFloat(v.toInt()).toDouble() else if (sz == 8) java.lang.Double.longBitsToDouble(v) else 0.0 }
+        }
+    }
 
     /** An element at [abs] (absolute), whole: its data. */
     private fun element(abs: Long, max: Int): ByteArray {
@@ -192,6 +210,7 @@ internal class KeyPreviews(
         if (!gotInfo && infoAt >= 0) { val d = element(segStart + infoAt, 64 * 1024); parseInfo(Ebml(d, 0), d.size) }
         if (!gotTracks && tracksAt >= 0) { val d = element(segStart + tracksAt, 1 shl 20); parseTracks(Ebml(d, 0), d.size) }
         require(track >= 0) { "no H.264 or HEVC track" }
+        require(maxHeight <= 0 || vh <= maxHeight) { "${vh}p: too big to make ahead here" }
         require(cuesAt >= 0) { "no key-frame index" }
         val cues = element(segStart + cuesAt, 16 shl 20)
         val ms = ArrayList<Long>(); val cl = ArrayList<Long>(); val rl = ArrayList<Long>()
@@ -209,6 +228,8 @@ internal class KeyPreviews(
         }
         require(ms.size >= 4) { "key-frame index too small" }
         keyMs = ms.toLongArray(); keyCluster = cl.toLongArray(); keyRel = rl.toLongArray()
+        if (durMs <= 0) durMs = (fileDur * scale / 1_000_000).toLong()
+        require(durMs > 0) { "no length" }
     }
 
     // ── One key frame ────────────────────────────────────────────────────
@@ -444,8 +465,13 @@ internal class KeyPreviews(
         spread = IntArray(96) { ((durMs * (it + 0.5) / 96) / step).toInt().coerceIn(0, n - 1) }.distinct().toIntArray()
         main.post { ready(step, n) }
         log("previews: from the file's key frames (${keyMs.size} of them, a picture every ${step / 1000} s, ${"%.0f".format(mbps)} Mb/s)")
-        // Kept from another time.
-        val dir = File(cacheRoot, key.replace(Regex("[^A-Za-z0-9._-]"), "_") + "_" + total + "_" + step)
+        // Kept from another time (or made ahead): the episode's pictures, from any file of it as long as
+        // its length matches (another release with another cut would show the wrong moments).
+        val dir = File(cacheRoot, dirName(key) + "_" + step)
+        runCatching {
+            val was = File(dir, "length").takeIf { it.exists() }?.readText()?.trim()?.toLongOrNull()
+            if (was != null && kotlin.math.abs(was - durMs) > 3_000) { log("previews: kept ones were for a file ${was / 1000} s long, this is ${durMs / 1000} s: made again"); dir.deleteRecursively() }
+        }
         runCatching {
             dir.listFiles()?.forEach { f -> f.name.removeSuffix(".jpg").toIntOrNull()?.takeIf { it in 0 until n }?.let { i -> done[i] = true; val b = f.readBytes(); main.post { put(i, b) } } }
             dir.setLastModified(System.currentTimeMillis())
@@ -453,6 +479,7 @@ internal class KeyPreviews(
         val kept = done.count { it }
         if (kept > 0) log("previews: $kept kept from before")
         dir.mkdirs()
+        runCatching { File(dir, "length").writeText(durMs.toString()) }
         trim()
         val t0 = System.currentTimeMillis()
         var pictures = 0; var misses = 0; var noted = false
@@ -483,13 +510,16 @@ internal class KeyPreviews(
             }
         }
         runCatching { dec?.stop(); dec?.release() }
+        if (running && done.all { it }) { runCatching { File(dir, "complete").writeText("1") }; main.post { finished() } }
         if (pictures > 0) log("previews: $pictures pictures in ${(System.currentTimeMillis() - t0) / 1000} s, ${(fetched - startBytes) / (1 shl 20)} MB")
     }
 
-    /** Kept pictures past 150 MB: the oldest films' go. */
+    /** Kept pictures past 300 MB, or untouched for a week: the oldest films' go. */
     private fun trim() = runCatching {
+        val week = System.currentTimeMillis() - 7L * 86_400_000L
+        cacheRoot.listFiles()?.filter { it.isDirectory && it.lastModified() < week }?.forEach { it.deleteRecursively() }
         val dirs = cacheRoot.listFiles()?.filter { it.isDirectory }?.sortedBy { it.lastModified() } ?: return@runCatching
         var size = dirs.sumOf { d -> d.listFiles()?.sumOf { it.length() } ?: 0L }
-        for (d in dirs) { if (size < 150L shl 20) break; val s = d.listFiles()?.sumOf { it.length() } ?: 0L; d.deleteRecursively(); size -= s }
+        for (d in dirs) { if (size < 300L shl 20) break; val s = d.listFiles()?.sumOf { it.length() } ?: 0L; d.deleteRecursively(); size -= s }
     }
 }

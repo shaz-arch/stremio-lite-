@@ -165,11 +165,11 @@ object MyQueue {
             .mapNotNull { i -> continueKey(i)?.let { k -> i to k } }
         if (explain) all.forEach { (i, k) -> app.stremiolite.DebugLog.add("  " + i.name + ": " + NextStatus.ageLine(k)) }
         val todo = all.filter { NextStatus.due(it.second) }.take(12)
-        if (todo.isEmpty()) return
+        if (todo.isEmpty()) { PreviewPrefetch.basket(); return }
         app.stremiolite.DebugLog.add("Continue watching: checking " + todo.size + " due (" + todo.joinToString(", ") { it.first.name } + ")")
         continueChecking = true
         fun step(n: Int) {
-            if (n >= todo.size) { continueChecking = false; saveChecks(); StreamWatch.check(); return }
+            if (n >= todo.size) { continueChecking = false; saveChecks(); StreamWatch.check(); PreviewPrefetch.basket(); return }
             val (i, k) = todo[n]
             // Checked on another device meanwhile: nothing to do.
             takeChecks()
