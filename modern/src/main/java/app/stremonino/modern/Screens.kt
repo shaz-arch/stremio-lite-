@@ -146,6 +146,40 @@ fun PinOnTv(tv: Boolean, lead: Dp, content: @Composable () -> Unit) {
  * one, else what the title's details say. [ask] looks one up in the background (with your TMDB key);
  * [version] goes up when one arrives, so what shows it redraws.
  */
+/** Ratings for posters whose row sent none: from details already loaded, MDBList's, or a quiet lookup (two at a time). */
+object PosterFacts {
+    var version by mutableStateOf(0)
+        private set
+    private val asked = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val waiting = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, String>>()
+    @Volatile private var running = 0
+
+    fun rating(id: String, type: String): String? {
+        val t = if (type == "movie") "movie" else "series"
+        val tt = id.substringBefore(':')
+        val fromDetails = app.stremiolite.TitleDetails.known(t, tt)?.rating?.trim()?.takeIf { it.isNotEmpty() && it != "0" && it != "0.0" }
+        return fromDetails ?: app.stremiolite.Ratings.known(tt)?.scores?.get("imdb")?.value?.takeIf { it > 0 }?.let { String.format(java.util.Locale.UK, "%.1f", it) }
+    }
+
+    fun ask(id: String, type: String) {
+        val tt = id.substringBefore(':')
+        if (!tt.startsWith("tt") || (type != "movie" && type != "series") || !asked.add(tt)) return
+        waiting += tt to type
+        pump()
+    }
+
+    @Synchronized private fun pump() {
+        while (running < 2) {
+            val (id, type) = waiting.poll() ?: return
+            running++
+            ModernPlatform.async({
+                val all = HomeModel.addonsNow()
+                app.stremiolite.TitleDetails.load(all, HomeModel.metaSource(all, type, id), type, id)
+            }) { synchronized(this) { running-- }; version++; pump() }
+        }
+    }
+}
+
 object AgeNow {
     var version by mutableStateOf(0)
         private set
@@ -647,7 +681,10 @@ fun PosterStrip(id: String, type: String, year: String, rating: String, modifier
     val y = Regex("""\d{4}""").find(year)?.value?.toIntOrNull()
     val recent = y == null || y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1
     val rel = if (type == "movie") filmTag(id, type, wait = 1_500, look = recent) else ""
-    val r = rating.trim().takeIf { it.isNotEmpty() && it != "0" && it != "0.0" }
+    // A row that sent no rating: the title's details (looked up quietly, a few at a time) or MDBList's.
+    @Suppress("UNUSED_VARIABLE") val fv = PosterFacts.version
+    val r = rating.trim().takeIf { it.isNotEmpty() && it != "0" && it != "0.0" } ?: PosterFacts.rating(id, type)
+    if (r == null) androidx.compose.runtime.LaunchedEffect(id) { kotlinx.coroutines.delay(1_200); PosterFacts.ask(id, type) }
     if (kind.isEmpty() && rel.isEmpty() && r == null) return
     val fs = PosterTag.size
     androidx.compose.foundation.layout.Row(

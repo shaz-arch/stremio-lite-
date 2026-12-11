@@ -37,13 +37,19 @@ object ListSuggest {
         val key = Shared.text("tmdbKey")
         if (key.isBlank()) return emptyList()
         val count = LinkedHashMap<String, Pair<ForYou.Pick, MutableList<String>>>()
+        // Where each pick first came in its seed's list (0 = that seed's best), so ties take turns between seeds.
+        val place = HashMap<String, Int>()
         seeds.filter { it.id.startsWith("tt") }.take(8).forEach { s ->
             val got = runCatching { ForYou.findSimilar(key, s.type, s.id, s.name) }.getOrDefault(emptyList())
-            got.forEach { p -> count.getOrPut(p.id) { p to mutableListOf() }.second += s.name }
+            got.forEachIndexed { i, p ->
+                count.getOrPut(p.id) { p to mutableListOf() }.second += s.name
+                place[p.id] = minOf(place[p.id] ?: Int.MAX_VALUE, i)
+            }
         }
         val no = LikesModel.all().filter { it.verdict == app.stremiolite.Likes.DOWN }.mapTo(HashSet()) { it.id }
         return count.values.filter { (p, _) -> p.id !in exclude && p.id !in no && !(p.type == "movie" && Library.info(p.id)?.filmWatched == true) }
-            .sortedByDescending { it.second.size }
+            // Most of yours first; among equals, each seed's best, then each seed's second… (a mix, not one seed's list).
+            .sortedWith(compareByDescending<Pair<ForYou.Pick, MutableList<String>>> { it.second.size }.thenBy { place[it.first.id] ?: 0 })
             .take(max)
             .map { (p, by) -> Pick(p.id, p.type, p.name, p.year, by.size, if (by.size >= 2) "like ${by.size} of yours" else "like ${by.first()}") }
     }
