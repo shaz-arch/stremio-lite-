@@ -2,6 +2,7 @@ package app.stremonino.modern
 
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.PushPin
@@ -1165,7 +1166,7 @@ private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (St
         f?.year.orEmpty(), f?.rating.orEmpty(), thisYear)
     val first = remember { androidx.compose.ui.focus.FocusRequester() }
     fun save(t: String?, w: Set<String>) { TiersModel.set(id, type, name, t, w) }
-    PanelShell("Where it fits · $name", if (tier == null) "Suggested: ${app.stremiolite.Tiers.name(sug)} (${why})" else app.stremiolite.Tiers.line(tier!!), close, focus = first) {
+    PanelShell("Survey · $name", if (tier == null) "Suggested: ${app.stremiolite.Tiers.name(sug)} (${why})" else app.stremiolite.Tiers.line(tier!!), close, focus = first) {
         app.stremiolite.Tiers.ALL.forEach { t ->
             val chosen = tier == t
             val label = app.stremiolite.Tiers.name(t) + when { chosen -> "  ✓"; tier == null && t == sug -> "  · suggested"; else -> "" }
@@ -1186,14 +1187,17 @@ private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (St
             }
             Button("Take it out of your tiers", Modifier.fillMaxWidth(), kind = Kind.Quiet) { tier = null; whens = emptySet(); save(null, emptySet()); say("Out of your tiers") }
         }
-        // Like and Not for me, as before (For you still reads them).
-        val v = LikesModel.of(id)
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(if (v == app.stremiolite.Likes.UP) "Liked ✓" else "Like", kind = Kind.Quiet) {
-                LikesModel.set(id, type, name, if (v == app.stremiolite.Likes.UP) null else app.stremiolite.Likes.UP)
+        // Like and Not for me, as before (For you still reads them); shown chosen at once.
+        var v by remember(id) { mutableStateOf(LikesModel.of(id)) }
+        Text("DID IT WORK FOR YOU?", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(if (v == app.stremiolite.Likes.UP) "Liked ✓" else "Liked it", kind = if (v == app.stremiolite.Likes.UP) Kind.Main else Kind.Second) {
+                v = if (v == app.stremiolite.Likes.UP) null else app.stremiolite.Likes.UP
+                LikesModel.set(id, type, name, v); say(if (v == null) "Verdict taken off" else "Liked: For you will find more like it")
             }
-            Button(if (v == app.stremiolite.Likes.DOWN) "Not for me ✓" else "Not for me", kind = Kind.Quiet) {
-                LikesModel.set(id, type, name, if (v == app.stremiolite.Likes.DOWN) null else app.stremiolite.Likes.DOWN)
+            Button(if (v == app.stremiolite.Likes.DOWN) "Not for me ✓" else "Not for me", kind = if (v == app.stremiolite.Likes.DOWN) Kind.Main else Kind.Second) {
+                v = if (v == app.stremiolite.Likes.DOWN) null else app.stremiolite.Likes.DOWN
+                LikesModel.set(id, type, name, v); say(if (v == null) "Verdict taken off" else "Not for me: For you won't suggest it")
             }
         }
     }
@@ -1362,11 +1366,11 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
         RoundAction(Icons.Outlined.BookmarkBorder, if (lists > 0) "On $lists list${if (lists == 1) "" else "s"}" else "Lists", lists > 0, tv, at(2), circle = circle, count = lists, short = "Lists") { open = "lists" }
         RoundAction(if (following) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone, if (following) "Following" else "Follow",
             following, tv, at(3), nudge = nudge, circle = circle, short = "Follow") { open = "follow" }
-        // Where it fits (Staple, Speciality, Main, Taster): the Rotation's tiers. (Like and Not for me are in there too.)
+        // The survey: where it fits (Staple, Speciality, Main, Taster), when, and Like or Not for me.
         val tierNow = TiersModel.of(id)
-        RoundAction(androidx.compose.material.icons.Icons.Outlined.Category,
-            tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Where it fits", tierNow != null, tv, at(4), circle = circle,
-            short = tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Fits") { open = "like" }
+        RoundAction(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.HelpOutline,
+            tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Survey", tierNow != null, tv, at(4), circle = circle,
+            short = tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Survey") { open = "like" }
         RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(5), circle = circle, side = Alignment.End) { open = "more" }
     }
     }
@@ -1498,6 +1502,17 @@ private fun ListsPanel(id: String, type: String, name: String, year: String, say
         val shared = if (Kids.locked()) emptyList() else SharedModel.mine()
         var placed = false
         fun Modifier.firstOne(): Modifier = if (placed) this else { placed = true; this.focusRequester(first) }
+        // Ready-made: the four tiers (one at a time; choosing another moves it there).
+        Text("Ready-made", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+        var tierHere by remember(id) { mutableStateOf(TiersModel.of(id)) }
+        app.stremiolite.Tiers.ALL.forEach { t ->
+            val there = tierHere?.tier == t
+            Button(if (there) "✓  ${app.stremiolite.Tiers.plural(t)}" else app.stremiolite.Tiers.plural(t), Modifier.fillMaxWidth().firstOne(), kind = if (there) Kind.Main else Kind.Second) {
+                TiersModel.set(id, type, name, if (there) null else t, tierHere?.whens ?: emptySet())
+                tierHere = TiersModel.of(id)
+                say(if (there) "Off ${app.stremiolite.Tiers.plural(t)}" else "On ${app.stremiolite.Tiers.plural(t)}: in your Rotation")
+            }
+        }
         if (mine.isEmpty() && shared.isEmpty()) Text("Make a list, with this on it.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
         if (mine.isNotEmpty()) Text("Your lists", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
         mine.forEach { l ->

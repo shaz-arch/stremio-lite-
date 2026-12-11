@@ -261,6 +261,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is DownloadPage -> DownloadScreen(page, tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { openTitle(it) }
                 is LikesPage -> LikesScreen(page, tv) { openTitle(it) }
+                is TierPage -> TierScreen(page, tv) { openTitle(it) }
                 else -> {}
             }
     } }

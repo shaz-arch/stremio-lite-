@@ -55,6 +55,21 @@ object TiersModel {
         val n = now()
         val occ = occasion
         val lead = Tiers.order(n.part, occ).first()
-        return lead to Tiers.rotation(all(), n.part, n.weekend, occ, 3, n.seed)
+        return lead to Tiers.rotation(all().filter { playable(it) }, n.part, n.weekend, occ, 3, n.seed)
+    }
+
+    /**
+     * Whether [e] can be put on now, as far as is known: not a film still only in cinemas (or not out at
+     * all), and not a show you're caught up on that's waiting for new episodes. Unknown counts as yes.
+     */
+    fun playable(e: Tiers.Entry): Boolean {
+        val today = System.currentTimeMillis()
+        val region = Shared.text("watchRegion").ifEmpty { "GB" }
+        if (e.type == "movie") {
+            if (app.stremiolite.WhereToWatch.known("movie", e.id, region)?.notOutYet(today) == true) return false
+            return app.stremiolite.NextStatus.of(e.id)?.let { it.group == app.stremiolite.NextStatus.Group.READY } ?: true
+        }
+        val key = Library.info(e.id)?.videoId?.takeIf { ':' in it } ?: return true
+        return app.stremiolite.NextStatus.of(key)?.let { it.group == app.stremiolite.NextStatus.Group.READY } ?: true
     }
 }

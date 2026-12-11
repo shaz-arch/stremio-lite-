@@ -302,7 +302,7 @@ private fun InfoBand(marks: Map<String, String>) {
  * remote has rested on it [wait] ms (Browse: not for every poster passed), then kept for a day.
  */
 @Composable
-fun filmTag(id: String, type: String, imdbUrl: String = "", wait: Long = 0): String {
+fun filmTag(id: String, type: String, imdbUrl: String = "", wait: Long = 0, look: Boolean = true): String {
     val filmId = id.substringBefore(':')
     val region = Shared.text("watchRegion").ifEmpty { "GB" }
     val key = Shared.text("tmdbKey")
@@ -310,7 +310,7 @@ fun filmTag(id: String, type: String, imdbUrl: String = "", wait: Long = 0): Str
         androidx.compose.runtime.mutableStateOf(app.stremiolite.WhereToWatch.known("movie", filmId, region)?.tag(System.currentTimeMillis()).orEmpty())
     }
     androidx.compose.runtime.LaunchedEffect(filmId, type) {
-        if (type != "movie" || key.isBlank() || tag.isNotEmpty() || app.stremiolite.WhereToWatch.known("movie", filmId, region) != null) return@LaunchedEffect
+        if (!look || type != "movie" || key.isBlank() || tag.isNotEmpty() || app.stremiolite.WhereToWatch.known("movie", filmId, region) != null) return@LaunchedEffect
         if (wait > 0) kotlinx.coroutines.delay(wait)
         ModernPlatform.async({ app.stremiolite.WhereToWatch.load(key, "movie", filmId, imdbUrl, region) }) { r -> r.getOrNull()?.let { tag = it.tag(System.currentTimeMillis()) } }
     }
@@ -615,7 +615,7 @@ fun Poster(
             }
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
             KindTag(m.type, Modifier.align(Alignment.BottomEnd))
-            LikeTag(m.id, Modifier.align(Alignment.BottomStart))
+            ReleaseTag(m.id, m.type, m.year, Modifier.align(Alignment.BottomStart))
             // Where it is in your queue (watched, ready, waiting…), as a plain mark.
             if (mark.isNotEmpty()) Row(
                 Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
@@ -623,7 +623,7 @@ fun Poster(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Glyphs.forMark(mark)?.let { Glyph(it, Ink.onScrim, IconSize.tiny) }
-                Text(Glyphs.word(mark), fontFamily = Mono, fontSize = T.small, color = Ink.onScrim)
+                Text(Glyphs.word(mark), fontFamily = Mono, fontSize = PosterTag.size, color = Ink.onScrim)
             }
         }
         if (showName) Text(m.name, fontFamily = Body, fontSize = T.meta, color = if (ring.on) Ink.text else Ink.dim,
@@ -632,25 +632,36 @@ fun Poster(
     }
 }
 
-/** Your verdict on it, in a poster's bottom-left corner: an amber thumb up (liked), a pale thumb down (not for you). */
+/** The words on posters: a size smaller than small, and the release word smaller again. */
+object PosterTag {
+    val size: androidx.compose.ui.unit.TextUnit @Composable get() = (T.small.value - 1.5f).sp
+    val release: androidx.compose.ui.unit.TextUnit @Composable get() = (T.small.value - 3f).sp
+}
+
+/**
+ * IN CINEMAS (amber) or STREAMING (green) in a poster's bottom-left corner, outlined, for a recent film
+ * (as on its page). Recent films are looked up quietly after a moment; any other only shows what's known.
+ */
 @Composable
-fun LikeTag(id: String, modifier: Modifier = Modifier) {
-    @Suppress("UNUSED_VARIABLE") val v = Library.version
-    val verdict = LikesModel.of(id) ?: return
-    val up = verdict == app.stremiolite.Likes.UP
-    Box(modifier.padding(6.dp).padding(bottom = 2.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim).padding(horizontal = 5.dp, vertical = 3.dp)) {
-        Glyph(if (up) androidx.compose.material.icons.Icons.Outlined.ThumbUp else androidx.compose.material.icons.Icons.Outlined.ThumbDown,
-            if (up) Ink.amber else Ink.onScrim.copy(alpha = 0.7f), IconSize.tiny)
-    }
+fun ReleaseTag(id: String, type: String, year: String, modifier: Modifier = Modifier) {
+    if (type != "movie") return
+    val y = Regex("""\d{4}""").find(year)?.value?.toIntOrNull()
+    val recent = y == null || y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1
+    val tag = filmTag(id, type, wait = 1_500, look = recent)
+    if (tag.isEmpty()) return
+    val c = if (tag == "STREAMING") Ink.green else Ink.amber
+    Text(tag, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = PosterTag.release, color = c, maxLines = 1, letterSpacing = 0.5.sp,
+        modifier = modifier.padding(5.dp).padding(bottom = 2.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
+            .border(1.dp, c.copy(alpha = 0.8f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
 }
 
 /** Film or Show, in amber, in a poster's bottom-right corner (nothing for anything else). */
 @Composable
 fun KindTag(type: String, modifier: Modifier = Modifier) {
     val word = when (type) { "movie" -> "FILM"; "series" -> "SHOW"; else -> return }
-    Text(word, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.amber, maxLines = 1,
-        modifier = modifier.padding(6.dp).padding(bottom = 2.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
-            .padding(horizontal = 5.dp, vertical = 2.dp))
+    Text(word, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = PosterTag.size, color = Ink.amber, maxLines = 1,
+        modifier = modifier.padding(5.dp).padding(bottom = 2.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
+            .padding(horizontal = 4.dp, vertical = 1.dp))
 }
 
 // ── Settings (stage 1: the account) ───────────────────────────────────

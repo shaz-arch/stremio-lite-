@@ -330,6 +330,11 @@ fun MyListScreen(id: String, tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOp
                 }
             }
         }
+        // Suggestions like what's on it (TMDB, with your key), worked out once the page is in.
+        if (items.isNotEmpty()) item(key = "suggest") {
+            SuggestRow("Suggested for ${l.name}", items.map { ListSuggest.Seed(it.titleId.ifEmpty { it.id }, it.type, it.name) },
+                items.mapTo(HashSet()) { it.titleId.ifEmpty { it.id } }, tv, onOpen)
+        }
         if (items.isNotEmpty()) item(key = "empty") {
             Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(if (confirmEmpty) "Yes, all ${items.size}" else "Empty ${l.name}", Modifier.fillMaxWidth(), primary = confirmEmpty) {

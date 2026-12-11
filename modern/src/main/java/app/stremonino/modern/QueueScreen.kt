@@ -28,6 +28,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -1582,6 +1583,15 @@ internal fun BasketHome(
         val rest = myLists.filter { e -> nowLists.none { it.key == e.key } }
         if (rest.isNotEmpty()) item(key = "s-lists") { SectionLabel("Lists", pad) }
         rest.forEach { e -> listShelf(e, pad, onOpen) }
+        // The ready-made lists: your tiers, each a shelf (See all: the tier, with suggestions like it).
+        app.stremiolite.Tiers.ALL.forEach { t ->
+            val es = TiersModel.all().filter { it.tier == t }.reversed()
+            if (es.isNotEmpty()) item(key = "tier-$t") {
+                ShelfRow(app.stremiolite.Tiers.plural(t), androidx.compose.material.icons.Icons.Outlined.Category,
+                    es.map { Queue.Item(it.id, it.type, it.name, "", "", it.id) }, pad, { "" },
+                    { Pages.open(TierPage(t)) }, { onOpen(metaOfItem(it)) }, {})
+            }
+        }
         item(key = "newlist") { Box(Modifier.padding(horizontal = pad)) { NewListLine(false) } }
 
         // The rest, as icons: All, Watched, Favourites, Downloads.
@@ -1894,7 +1904,7 @@ private fun BasketPoster(i: Queue.Item, badge: String, click: () -> Unit, hold: 
         .then(if (tv) Modifier.onMenuKey(hold, click).onPlayKey { MyQueue.toggleBasket(i.titleId.ifEmpty { i.id }, i.type, i.name, i.year); Say.it("${i.name}: Checkout") } else Modifier)
         .combinedClickable(onClick = click, onLongClick = hold)) {
         PosterImage(i.titleId, i.type, Library.poster(i.titleId), Modifier.fillMaxSize())
-        if (badge.isNotEmpty()) Text(badge, fontFamily = Mono, fontSize = T.small, color = if (loud) Ink.onAmber else Ink.onScrim, maxLines = 1,
+        if (badge.isNotEmpty()) Text(badge, fontFamily = Mono, fontSize = PosterTag.size, color = if (loud) Ink.onAmber else Ink.onScrim, maxLines = 1,
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(if (loud) Ink.amber else Ink.scrim)
                 .padding(horizontal = 5.dp, vertical = 2.dp))
         if (MyQueue.isPinned(i.titleId.ifEmpty { i.id })) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(50)).background(Ink.scrim).padding(3.dp)) {
@@ -1904,7 +1914,7 @@ private fun BasketPoster(i: Queue.Item, badge: String, click: () -> Unit, hold: 
             Box(Modifier.fillMaxWidth(prog).height(4.dp).background(Ink.amber))
         }
         KindTag(i.type, Modifier.align(Alignment.BottomEnd))
-        LikeTag(i.id, Modifier.align(Alignment.BottomStart))
+        ReleaseTag(i.titleId.ifEmpty { i.id }, i.type, i.year, Modifier.align(Alignment.BottomStart))
     }
 }
 
