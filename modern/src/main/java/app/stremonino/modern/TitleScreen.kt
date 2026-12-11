@@ -262,7 +262,17 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
         // One backdrop for the whole visit: the wide picture known from the start (no poster first, then a swap).
         var bg by remember(m.id) { mutableStateOf(Posters.wide(m.background.ifEmpty { if (m.id.startsWith("tt")) "https://images.metahub.space/background/medium/${m.id.substringBefore(':')}/img" else "" })) }
         LaunchedEffect(f) { if (bg.isEmpty() && f != null) bg = Posters.wide(f.background).ifEmpty { f.poster } }
-        Backdrop(bg, tv, pageColor, trailerId)
+        // Lights down: the trailer playing and nothing pressed for 8 s, the words fade slowly so it
+        // comes forward; any press or tap brings them back (that press does nothing else).
+        val trailerVis = trailerId != null && TrailerPlayer.titleId == trailerId && TrailerPlayer.place == "title" && TrailerPlayer.visible
+        LaunchedEffect(trailerVis, LightsDown.lastInput, panel, TitleTv.storyOpen) {
+            LightsDown.down = false
+            if (trailerVis && !panel && !TitleTv.storyOpen) { kotlinx.coroutines.delay(8_000); LightsDown.down = true }
+        }
+        DisposableEffect(Unit) { onDispose { LightsDown.down = false } }
+        val dim by androidx.compose.animation.core.animateFloatAsState(if (LightsDown.down) 0.1f else 1f,
+            androidx.compose.animation.core.tween(if (LightsDown.down) 2_600 else 450, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "lights")
+        Backdrop(bg, tv, pageColor, trailerId, lights = dim)
 
         val head: @Composable () -> Unit = {
             val upTop = if (nav.at == Zone.LIKES) "More like this"
@@ -382,7 +392,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                 androidx.compose.ui.input.key.Key.DirectionLeft, androidx.compose.ui.input.key.Key.DirectionRight)
             // One screen, nothing to scroll (a TV). Down into the seasons, episodes or More like this, the top
             // shrinks to the title (and the lit episode) so they come into view; Up goes back the same way.
-            Box(Modifier.fillMaxSize().clipToBounds()
+            Box(Modifier.fillMaxSize().clipToBounds().graphicsLayer { alpha = dim }
                 .onPreviewKeyEvent { e ->
                     // The arrows are this page's own (a film collection keeps the usual moves).
                     if (collection || e.key !in arrows) return@onPreviewKeyEvent false
@@ -439,7 +449,12 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                                         @Suppress("UNUSED_VARIABLE") val sc = seasonScores
                                         EpisodeCards(these, rowOf(shown), nav, target?.video, today, watched, item,
                                             onLit = { lit = it }, click = pickEpisode, menu = { episodeMenu = it })
-                                    } else if (seasons.size <= 1) ShelfLabel("Episodes")
+                                    } else {
+                                        if (seasons.size <= 1) ShelfLabel("Episodes")
+                                        // A peek of the episodes below (as the next row peeks on Browse): the top of
+                                        // the cards from where you're up to, faded into the bottom edge. Not for the remote.
+                                        if (shown != null && these.isNotEmpty()) EpisodePeek(these.drop(startOf(shown)).take(6), target?.video?.id, today)
+                                    }
                                     // Down there, More like this is one further: said under the episodes, as a film says it.
                                     if (inEpisodes && likes.isNotEmpty()) ShelfLabel("More like this")
                                 } else if (likes.isNotEmpty()) ShelfLabel("More like this")
@@ -453,7 +468,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
             }
         } else {
             LazyColumn(
-                Modifier.fillMaxSize().statusBarsPadding(),
+                Modifier.fillMaxSize().statusBarsPadding().graphicsLayer { alpha = dim },
                 state = listState,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -504,7 +519,9 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
 
 /** The backdrop, fading into the page so text over it stays readable. */
 @Composable
-private fun Backdrop(url: String?, tv: Boolean, page: Color = Ink.ground, trailerId: String? = null) {
+private fun Backdrop(url: String?, tv: Boolean, page: Color = Ink.ground, trailerId: String? = null, lights: Float = 1f) {
+    // Lights down: the shading that keeps the words readable thins with them.
+    val shade = 0.25f + 0.75f * lights
     // The title's trailer, when it's playing here: under the picture, which gives way to it once it moves.
     val ours = trailerId != null && TrailerPlayer.titleId == trailerId && TrailerPlayer.place == "title"
     val vis = ours && TrailerPlayer.visible
@@ -529,12 +546,26 @@ private fun Backdrop(url: String?, tv: Boolean, page: Color = Ink.ground, traile
         // The right of the screen only: the left stays clear for the words.
         Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.62f).fillMaxHeight(0.82f).clipToBounds()) {
             pic()
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Ink.ground, 0.35f to Ink.groundAt(0.35f), 1f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = shade }.background(Brush.horizontalGradient(0f to Ink.ground, 0.35f to Ink.groundAt(0.35f), 1f to Color.Transparent)))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Ink.ground)))
         }
     } else Box(Modifier.fillMaxWidth().height(260.dp).clipToBounds()) {
         pic()
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Ink.groundAt(0.35f), 0.55f to Ink.groundAt(0.25f), 1f to page)))
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shade }.background(Brush.verticalGradient(0f to Ink.groundAt(0.35f), 0.55f to Ink.groundAt(0.25f), 1f to page)))
+    }
+}
+
+/** Lights down behind a title's trailer ([TitleScreen]): whether it's down, and when anything was last pressed. */
+object LightsDown {
+    var down by mutableStateOf(false)
+    var lastInput by androidx.compose.runtime.mutableLongStateOf(0L)
+    /** A press or tap ([starting]: its first moment). True when it only brought the page back (it does nothing else). */
+    fun press(starting: Boolean): Boolean {
+        if (!starting) return false
+        val was = down
+        lastInput = System.currentTimeMillis()
+        if (was) down = false
+        return was
     }
 }
 
@@ -574,9 +605,21 @@ private fun Heads(
                 // returning; then the genres on their own line (never cut off).
                 @Suppress("UNUSED_VARIABLE") val ages = AgeNow.version
                 LaunchedEffect(m.id) { AgeNow.ask(m.id.substringBefore(':'), f?.type ?: m.type) }
+                // A recent film: IN CINEMAS or STREAMING at the end of the facts (TMDB's dates, with your key).
+                val filmId = m.id.substringBefore(':')
+                val region = Shared.text("watchRegion").ifEmpty { "GB" }
+                val tmdbKey = Shared.text("tmdbKey")
+                var whereTag by remember(filmId) {
+                    mutableStateOf(WhereToWatch.known("movie", filmId, region)?.tag(System.currentTimeMillis()).orEmpty())
+                }
+                LaunchedEffect(filmId, f != null) {
+                    if ((f?.type ?: m.type) != "movie" || tmdbKey.isBlank() || f == null || whereTag.isNotEmpty()) return@LaunchedEffect
+                    ModernPlatform.async({ WhereToWatch.load(tmdbKey, "movie", filmId, f.imdbUrl, region) }) { r -> r.getOrNull()?.let { whereTag = it.tag(System.currentTimeMillis()) } }
+                }
                 FactLines(f?.type ?: m.type, f?.year ?: m.year, f?.runtime ?: m.runtime, f?.rating ?: m.rating,
                     AgeNow.of(m.id.substringBefore(':'), f?.certification.orEmpty()),
-                    if ((f?.type ?: m.type) == "series") f?.statusText.orEmpty() else "", f?.genres ?: m.genres)
+                    if ((f?.type ?: m.type) == "series") f?.statusText.orEmpty() else "", f?.genres ?: m.genres,
+                    tag = if ((f?.type ?: m.type) == "movie") whereTag else "")
                 // Who made it and who's in it (kept in place while the details load).
                 val people = listOfNotNull(
                     f?.director?.take(2)?.takeIf { it.isNotEmpty() }?.let { "Dir. " + it.joinToString(", ") },
@@ -890,6 +933,32 @@ private fun EpisodeCards(
             itemsIndexed(these, key = { _, v -> v.id }) { k, v ->
                 EpisodeCard(v, today, weekAgo, watched, item, v.id == target?.id, onLit = { onLit(v) }, menu = { menu(v) },
                     modifier = Modifier.focusRequester(nav.epReq(v.id)).onFocusChanged { nav.held("ep:" + v.id, it.isFocused); if (it.isFocused) { nav.at = Zone.EPISODES; nav.ep = k } }) { click(v) }
+            }
+        }
+    }
+}
+
+/** The episode row's top, peeking in under the page (TV, before the remote goes down there). */
+@Composable
+private fun EpisodePeek(eps: List<Video>, targetId: String?, today: String) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.padding(start = ROOM.dp, top = 4.dp).focusProperties { canFocus = false }
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen; alpha = 0.8f }
+            .drawWithContent {
+                drawContent()
+                drawRect(Brush.verticalGradient(0f to Color.Black, 0.85f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            },
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        eps.forEach { v ->
+            val aired = WatchState.aired(v, today)
+            Box(Modifier.width(208.dp).aspectRatio(16f / 9f).clip(shape).background(Ink.raised)
+                .then(if (v.id == targetId) Modifier.border(2.dp, Ink.amber, shape) else Modifier)) {
+                // Pictures dimmed (spoilers stay unseen this small and this faint).
+                if (v.thumbnail.isNotBlank()) AsyncImage(model = v.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(), alpha = if (aired) 0.55f else 0.3f)
+                else Text("E${v.episode}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 32.sp, color = Ink.dim, modifier = Modifier.align(Alignment.Center))
             }
         }
     }

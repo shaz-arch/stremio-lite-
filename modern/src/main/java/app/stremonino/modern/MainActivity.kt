@@ -19,11 +19,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 
 class MainActivity : ComponentActivity() {
+    private var swallowing = false
+    private var swallowKey = -1
     /**
      * The remote's Back is always Back: Compose would otherwise use it to move the focus out of the
      * group it's in (a row, the title page) and only go back once nothing is focused.
      */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Lights down behind a trailer: the first press only brings the page back.
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 && LightsDown.press(true)) { swallowKey = event.keyCode; return true }
+        if (event.keyCode == swallowKey) { if (event.action == android.view.KeyEvent.ACTION_UP) swallowKey = -1; return true }
         UiSounds.key(event)
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
             if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
@@ -34,6 +39,9 @@ class MainActivity : ComponentActivity() {
 
     /** Where the last press landed: the poster a title is opened from flies into the title page ([Fly]). */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        // Lights down: a tap (the whole of it) only brings the page back.
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) swallowing = LightsDown.press(true)
+        if (swallowing) { if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) swallowing = false; return true }
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) { Fly.touch = androidx.compose.ui.geometry.Offset(ev.x, ev.y); Fly.lit = null }
         return super.dispatchTouchEvent(ev)
     }

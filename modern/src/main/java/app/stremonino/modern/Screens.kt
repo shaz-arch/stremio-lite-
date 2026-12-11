@@ -302,7 +302,7 @@ private fun InfoBand(marks: Map<String, String>) {
  * their own, so they're never cut off. [flash] takes the genres' place for a moment (what ▶‖ did).
  */
 @Composable
-fun FactLines(type: String, year: String, runtime: String, rating: String, cert: String, status: String, genres: List<String>, flash: String = "") {
+fun FactLines(type: String, year: String, runtime: String, rating: String, cert: String, status: String, genres: List<String>, flash: String = "", tag: String = "") {
     val kind = when (type) { "movie" -> "Film"; "series" -> "Show"; else -> "" }
     val rest = listOf(
         year, runtime.takeIf { it.isNotBlank() }?.let { hoursMinutes(it) }.orEmpty(),
@@ -312,11 +312,20 @@ fun FactLines(type: String, year: String, runtime: String, rating: String, cert:
     val tv = LocalTv.current
     // A phone's column is narrow: tighter dots, and the facts may run onto a second line (breaking
     // only between them, never inside one) rather than being cut off.
+    // A recent film's word at the end, outlined: IN CINEMAS (amber) or STREAMING (green).
+    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     Text(androidx.compose.ui.text.buildAnnotatedString {
         if (kind.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = amber, fontWeight = FontWeight.Bold)) { append(kind) }
         rest.forEach { r -> if (length > 0) append(if (tv) "\u00A0 ·  " else "\u00A0· "); append(r.replace(' ', '\u00A0')) }
         if (length == 0) append(" ")
-    }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
+    }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f, fill = false))
+    androidx.compose.animation.AnimatedVisibility(tag.isNotEmpty(), enter = androidx.compose.animation.fadeIn(Motion.fade(300)), exit = androidx.compose.animation.fadeOut(Motion.fade(200))) {
+        val c = if (tag == "STREAMING") Ink.green else Ink.amber
+        Text(tag, fontFamily = Mono, fontSize = T.small, color = c, letterSpacing = 1.sp, maxLines = 1,
+            modifier = Modifier.border(1.dp, c, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp))
+    }
+    }
     if (flash.isNotEmpty()) Text(flash, fontFamily = Mono, fontSize = T.meta, color = Ink.amber, maxLines = 1)
     else Text(genres.take(4).joinToString(", ").ifEmpty { " " }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim,
         maxLines = 1, overflow = TextOverflow.Ellipsis)

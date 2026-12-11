@@ -48,6 +48,17 @@ object WhereToWatch {
             return listOf(if (inCinemas) "in cinemas" else "", then).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "not out to stream yet" }
         }
 
+        /**
+         * A film's word beside its facts, only while it matters: "IN CINEMAS" (showing, not out to stream
+         * yet) or "STREAMING" (out to stream in the last 60 days); otherwise none.
+         */
+        fun tag(today: Long): String {
+            if (notOutYet(today)) return if (cinemaFrom in 1..today) "IN CINEMAS" else ""
+            val days = 86_400_000L
+            val streamedFrom = if (digitalFrom in 1..today) digitalFrom else 0L
+            return if (streamedFrom > 0 && today - streamedFrom < 60 * days) "STREAMING" else ""
+        }
+
         val nothing get() = released.isEmpty() && included.isEmpty() && free.isEmpty() && rent.isEmpty() && buy.isEmpty()
     }
 
