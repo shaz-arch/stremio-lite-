@@ -138,6 +138,7 @@ object Playback {
         begin(w)
         status = "Finding streams…"
         val mine = fetch
+        if (mine?.done == true) { tried.clear(); next(w, startAt); return }
         mine?.listen {
             if (fetch !== mine) return@listen
             if (!mine.done) status = "Finding streams… ${mine.found.size} so far"
@@ -204,6 +205,26 @@ object Playback {
     var lookedAt = 0L
         private set
 
+    /** The next episode's streams, looked for while Up next shows in the player (its id, the search). */
+    private var ahead: Pair<String, StreamFetch>? = null
+    private var aheadFrom: String? = null
+
+    /** Called from the player at the credits: the episode after the one playing, its streams found now. */
+    fun lookAhead() {
+        val raw = prefs.getString("pending", null) ?: return
+        if (raw == aheadFrom) return
+        aheadFrom = raw
+        val w = runCatching { Watch.from(JSONObject(raw)) }.getOrNull() ?: return
+        if (w.type != "series") return
+        val n = Autoplay.nextOf(w) ?: return
+        if (ahead?.first == n.videoId) return
+        val t0 = System.currentTimeMillis()
+        val f = StreamFetch(n.type, n.videoId, HomeModel.addons)
+        var said = false
+        f.listen { if (f.done && !said) { said = true; app.stremiolite.DebugLog.add("Up next: ${n.title}: ${f.found.size} streams found ahead in ${app.stremiolite.DebugLog.ms(t0)}") } }
+        ahead = n.videoId to f
+    }
+
     private fun begin(w: Watch) {
         lookedAt = System.currentTimeMillis()
         videoId = w.videoId
@@ -219,7 +240,11 @@ object Playback {
         // Subtitles in your language (Settings › Subtitles, from Classic), found while the streams are.
         // (Always, so the title's Subtitles choice can list them even when set to Off or the file's own.)
         subs = SubtitleFetch.get(w.type, w.videoId, HomeModel.addons).also { s -> s.listen { answers++ } }
-        val f = StreamFetch(w.type, w.videoId, HomeModel.addons)
+        // Found ahead during the credits: that search, not a new one.
+        val early = ahead?.takeIf { it.first == w.videoId }?.second
+        ahead = null
+        val f = early ?: StreamFetch(w.type, w.videoId, HomeModel.addons)
+        if (early != null) app.stremiolite.DebugLog.add("Play best: ${w.title}: using the streams found during the credits (${early.found.size}${if (early.done) "" else ", still looking"})")
         val searchStart = System.currentTimeMillis()
         verified = 0
         fetch = f.listen {

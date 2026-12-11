@@ -217,6 +217,8 @@ class PlayerActivity : ComponentActivity() {
         var skipAt by mutableLongStateOf(0L)
         /** Up next: seconds left (0: not showing). */
         var next by mutableIntStateOf(0)
+        /** Up next without a timer (paused at the end, or the controls up after it was put aside). */
+        var nextStill by mutableStateOf(false)
         var thumb by mutableStateOf<ImageBitmap?>(null)
         /** The film's own chapters, your moments in it, and where you've jumped from lately (newest first, with when). */
         var chapters by mutableStateOf<List<Chapters.Chapter>>(emptyList())
@@ -483,11 +485,19 @@ class PlayerActivity : ComponentActivity() {
 
     /** At the credits (or the last 25 s): Up next, counting down from 10. */
     private fun nextCheck(now: Long) {
-        if (req.nextLabel == null || ui.dur < 5 * 60_000 || nextShut) return
+        if (req.nextLabel == null || ui.dur < 5 * 60_000) return
         val credits = Skips.creditsAt(segs) ?: (ui.dur - 25_000)
         val inEnd = ui.pos >= credits
-        if (inEnd && nextAt == 0L && ui.playing) nextAt = now + 10_000
+        // Paused while it counts: the count stops (Up next stays, without a timer).
+        val paused = player?.playWhenReady == false   // (not a moment's loading)
+        if (nextAt != 0L && paused) { nextShut = true; nextAt = 0L; ui.next = 0 }
+        if (inEnd && nextAt == 0L && ui.playing && !nextShut) nextAt = now + 10_000
         if (!inEnd && nextAt != 0L) { nextAt = 0L; ui.next = 0 }
+        // At the end, once the count is over or put aside: Up next again, still, whenever the controls are up
+        // or it's paused (Back puts it away until the next press).
+        ui.nextStill = inEnd && nextAt == 0L && !stillAway && (ui.visible || paused)
+        // From the credits on, the next episode's streams are found already, so it starts at once.
+        if (inEnd) Playback.lookAhead()
         if (nextAt != 0L) {
             val left = ((nextAt - now + 999) / 1000).toInt()
             ui.next = left.coerceAtLeast(0)
@@ -501,7 +511,9 @@ class PlayerActivity : ComponentActivity() {
         finish()
     }
 
-    fun closeNext() { nextShut = true; nextAt = 0L; ui.next = 0 }
+    fun closeNext() { nextShut = true; nextAt = 0L; ui.next = 0; stillAway = true; ui.nextStill = false }
+    /** Up next put away (Back, or Watch the credits) until the next press. */
+    private var stillAway = false
 
     // "Liked it?": once, as the credits start (a film: their time if known, else the last few minutes;
     // an episode: as Up next), for 20 seconds. A TV answers with Up (like) or Down (not for me).
@@ -588,7 +600,7 @@ class PlayerActivity : ComponentActivity() {
     // stops the film long after, that's where you'll carry on from, as you'd likely nodded off by then.
     private var lastTouchAt = 0L
     private var lastTouchPos = 0L
-    private fun touched() { lastTouchAt = System.currentTimeMillis(); player?.let { lastTouchPos = it.currentPosition } }
+    private fun touched() { stillAway = false; lastTouchAt = System.currentTimeMillis(); player?.let { lastTouchPos = it.currentPosition } }
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) touched()
         return super.dispatchTouchEvent(ev)
@@ -735,7 +747,7 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
                 // OK held: a moment saved. A press (let go before that) pauses or plays, as before.
-                if (ok && ui.next <= 0 && ui.skip == null) {
+                if (ok && ui.next <= 0 && !ui.nextStill && ui.skip == null) {
                     if (down) {
                         if (e.repeatCount == 0) { okDown = true; okHeld = false }
                         else if (!okHeld && okDown) { okHeld = true; addMoment() }
@@ -744,7 +756,7 @@ class PlayerActivity : ComponentActivity() {
                 }
                 if (down && e.repeatCount == 0) when {
                     // OK does what's on screen: Up next, then Skip, else pause.
-                    ok && ui.next > 0 -> goNext()
+                    ok && (ui.next > 0 || ui.nextStill) -> goNext()
                     ok && ui.skip != null -> skipNow()
                     else -> togglePause()
                 }
@@ -778,7 +790,7 @@ class PlayerActivity : ComponentActivity() {
                     // Just jumped a long way: Back takes you back to where you were.
                     ui.undo != null -> goBack()
                     ui.like -> closeLike()
-                    ui.next > 0 -> closeNext()
+                    ui.next > 0 || ui.nextStill -> closeNext()
                     ui.skip != null && ui.skipAt > 0 -> { ui.skip?.let { skipShut += it.start }; ui.skip = null; ui.skipAt = 0 }
                     else -> backToClose()
                 }
@@ -867,9 +879,11 @@ class PlayerActivity : ComponentActivity() {
             { PlayerPrefs.subRaise = (PlayerPrefs.subRaise - 1).coerceAtLeast(0); styleSubs(); ui.ver++ },
             { PlayerPrefs.subRaise = (PlayerPrefs.subRaise + 1).coerceAtMost(6); styleSubs(); ui.ver++ })
         if (req.subs.isNotEmpty()) {
+            // Asked as what you see: are they early or late? ▶ "late" brings them in sooner, ◀ "early" later.
             val d = ui.delay
-            val shown = if (d == 0L) "in time" else String.format(java.util.Locale.UK, "%.2f s ", kotlin.math.abs(d) / 1000f) + if (d > 0) "later" else "sooner"
-            out += PRow.Step("timing", shown, { setDelay(ui.delay - 250) }, { setDelay(ui.delay + 250) })
+            val by = String.format(java.util.Locale.UK, "%.2f s", kotlin.math.abs(d) / 1000f)
+            val shown = when { d == 0L -> "‹ early · late ›"; d < 0 -> "were late: $by sooner"; else -> "were early: $by later" }
+            out += PRow.Step("subtitles out of time?", shown, { setDelay(ui.delay + 250) }, { setDelay(ui.delay - 250) })
         }
         out += PRow.Head("Picture")
         out += PRow.Step("size", PlayerPrefs.FITS.getOrElse(PlayerPrefs.fit) { PlayerPrefs.FITS[0] }.second,
@@ -1417,7 +1431,7 @@ class PlayerActivity : ComponentActivity() {
                         .padding(horizontal = 18.dp, vertical = 12.dp))
             }
             // "Liked it?", bottom right (above Up next when both are there), then a moment's word once answered.
-            val likeBottom = (if (ui.visible) 150.dp else if (ui.ring) 72.dp else 48.dp) + if (ui.next > 0) 150.dp else 0.dp
+            val likeBottom = (if (ui.visible) 150.dp else if (ui.ring) 72.dp else 48.dp) + if (ui.next > 0 || ui.nextStill) 150.dp else 0.dp
             AnimatedVisibility(ui.like || ui.likeSaid.isNotEmpty(), Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = likeBottom),
                 enter = fadeIn(Motion.fade(220)), exit = fadeOut(Motion.fade(220))) {
                 Column(Modifier.clip(RoundedCornerShape(14.dp)).background(Ink.scrim).border(1.dp, amber.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(16.dp),
@@ -1440,11 +1454,11 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
             // Up next, bottom right.
-            if (ui.next > 0) Column(Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else if (ui.ring) 72.dp else 48.dp)
+            if (ui.next > 0 || ui.nextStill) Column(Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else if (ui.ring) 72.dp else 48.dp)
                 .clip(RoundedCornerShape(14.dp)).background(Ink.scrim).border(1.dp, amber.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("up next", fontFamily = Mono, fontSize = T.small, color = amber)
-                Text((r.nextLabel ?: "") + "  ·  in ${ui.next}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = white)
+                Text((r.nextLabel ?: "") + if (ui.next > 0) "  ·  in ${ui.next}" else "", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = white)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Play now", fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.label, color = Ink.onAmber,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(amber).clickable { goNext() }.padding(horizontal = 14.dp, vertical = 8.dp))

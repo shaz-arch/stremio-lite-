@@ -18,6 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import app.stremiolite.AccountLibrary
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,9 +71,22 @@ fun AfterWatchBar(tv: Boolean) {
         LaunchedEffect(w.videoId) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } }
         Text("Watched ✓", fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
         Text(w.name + (if (w.label.isNotBlank()) " · " + w.label else ""), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        // The end of a season (nothing next, or the next is another season's): follow the next one, unless you do.
+        fun season(v: String) = v.split(':').let { it.getOrNull(it.size - 2) }
+        val seasonEnd = w.type == "series" && (n == null || season(n.videoId) != season(w.videoId))
+        val rec = if (seasonEnd) AccountLibrary.raw(app.stremiolite.Following.ID)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() } else null
+        val followed = seasonEnd && app.stremiolite.Following.isFollowed(w.id, AccountLibrary.infos(), rec, Shared.flag("autoFollow")) &&
+            app.stremiolite.Following.mode(rec, w.id).isNotEmpty()
+        var said by remember(w.videoId) { mutableStateOf("") }
+        val offerFollow = seasonEnd && !followed && said.isEmpty()
+        if (said.isNotEmpty()) Text(said, fontFamily = Body, fontSize = T.meta, color = Ink.amber)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (n != null) Button("Play " + n.label, Modifier.focusRequester(focus), primary = true) { AfterWatch.clear(); Playback.playBest(n, 0) }
-            Button(if (w.type == "series") "Back to the show" else "Back to the film", if (n == null) Modifier.focusRequester(focus) else Modifier) {
+            if (offerFollow) Button("Follow the next season", if (n == null) Modifier.focusRequester(focus) else Modifier, primary = n == null) {
+                AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, w.id, w.name, app.stremiolite.Following.SEASONS))
+                said = "Following: you'll hear when the next season starts"
+            }
+            Button(if (w.type == "series") "Back to the show" else "Back to the film", if (n == null && !offerFollow) Modifier.focusRequester(focus) else Modifier) {
                 AfterWatch.clear()
                 TabNav.title = app.stremiolite.Meta(w.id, w.type, w.name, "", "", "", emptyList(), "", poster = Library.poster(w.id))
             }
