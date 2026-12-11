@@ -12,6 +12,9 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1762,98 +1765,94 @@ private fun RowScope.IconTile(icon: ImageVector, label: String, count: Int, lit:
 
 /** Tonight's pick, on a wide picture, with Play best on it (it opens the title and plays). */
 /**
- * The Basket's banner once you have tiers: three picks for now (the part of the day and the day, or the
- * occasion chosen here), led by the tier that suits it ("Friday evening · Mains"). An occasion lasts
- * until the next part of the day. Continue watching stays below as it was.
+ * The Basket's banner once you have tiers (design A): one title at a time on a wide picture, turning every
+ * 6 s with a slow fade: the picks for now (the part of the day and the day, or the occasion), then the
+ * Sample. A small label says what it is ("ROTATION · FRIDAY EVENING · MAINS", "SAMPLE · BECAUSE YOU
+ * LIKE …"); no tags. OK (a tap) opens the title on show; Left and Right turn it by hand and stop the
+ * turning; Menu (a long press) chooses the occasion; See more opens the lead tier's list.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
     @Suppress("UNUSED_VARIABLE") val lv = Library.version
+    @Suppress("UNUSED_VARIABLE") val rv = Routine.version
     val tv = LocalTv.current
     val now = TiersModel.now()
     val occ = TiersModel.occasion
     val (lead, picks) = TiersModel.rotation()
-    val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.padding(horizontal = pad).fillMaxWidth().clip(shape).background(Ink.raised)
-        .border(1.5.dp, Ink.amber.copy(alpha = 0.55f), shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("ROTATION", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.amber, letterSpacing = 1.5.sp)
-            @Suppress("UNUSED_VARIABLE") val rv = Routine.version
-            Text((occ?.let { Routine.name(it) } ?: now.label) + " · " + app.stremiolite.Tiers.plural(lead),
-                fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f))
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(app.stremiolite.Tiers.ME, app.stremiolite.Tiers.TOGETHER, app.stremiolite.Tiers.FAMILY).forEach { o ->
-                ToolChip(Routine.name(o), on = occ == o) { TiersModel.occasion = if (occ == o) null else o }
-            }
-        }
-        // One Sample: a title like the lead tier's, new to you (worked out in the background, kept for this part of the day).
-        val seeds = TiersModel.all().filter { it.tier == lead }
-        val sampleKey = "${now.seed}|$lead|${seeds.size}|${occ.orEmpty()}"
-        var sample by remember(sampleKey) { mutableStateOf(TiersModel.samples[sampleKey]) }
-        LaunchedEffect(sampleKey) {
-            if (sample != null || seeds.isEmpty()) return@LaunchedEffect
-            kotlinx.coroutines.delay(800)
-            val skipFilms = now.part == app.stremiolite.Tiers.MORNING && occ == null && Routine.noMorningFilms
-            val known = TiersModel.all().mapTo(HashSet()) { it.id }
-            ModernPlatform.async({ ListSuggest.find(seeds.map { ListSuggest.Seed(it.id, it.type, it.name) }, known, 6) }) { r ->
-                r.getOrNull()?.firstOrNull { !(skipFilms && it.type == "movie") }?.let { TiersModel.samples[sampleKey] = it; sample = it }
-            }
-        }
-        val shown = if (sample != null) picks.take(2) else picks
-        if (shown.isEmpty() && sample == null) Text("Nothing in your tiers suits now. Give more titles a tier (Survey, on a title page).",
-            fontFamily = Body, fontSize = T.meta, color = Ink.dim)
-        else androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(shown, key = { it.id }) { e -> RotationCard(e, tv, onOpen) }
-            sample?.let { s -> item(key = "sample") { SampleCard(s, tv, onOpen) } }
-        }
-        if (seeds.isNotEmpty()) Text("See more samples ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = Ink.amber,
-            modifier = Modifier.align(Alignment.End).focusLook(rememberFocus(), RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp))
-                .clickable { Pages.open(TierPage(lead)) }.padding(horizontal = 8.dp, vertical = 4.dp))
-    }
-}
-
-/** The Rotation's Sample: a title like the lead tier's, marked SAMPLE, with why. */
-@Composable
-private fun SampleCard(s: ListSuggest.Pick, tv: Boolean, onOpen: (Meta) -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    val ring = rememberFocus()
-    val meta = Meta(s.id, s.type, s.name, s.year, "", "", emptyList(), "", poster = Library.poster(s.id))
-    val wide = if (s.id.startsWith("tt")) "https://images.metahub.space/background/medium/${s.id}/img" else ""
-    Column(Modifier.width(if (tv) 280.dp else 240.dp).focusLook(ring, shape, grow = true).clip(shape).background(Ink.ground).clickable { onOpen(meta) }) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Ink.raised)) {
-            if (wide.isNotEmpty()) coil.compose.AsyncImage(model = wide, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            else PosterImage(s.id, s.type, meta.poster, Modifier.fillMaxSize())
-            Text("SAMPLE", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = PosterTag.size, color = Ink.onAmber,
-                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 5.dp, vertical = 1.dp))
-        }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(s.name, fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("because you " + s.like.replace("like ", "like "), fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // The Sample: a title like the lead tier's, new to you (found in the background, kept for this part of the day).
+    val seeds = TiersModel.all().filter { it.tier == lead }
+    val sampleKey = "${now.seed}|$lead|${seeds.size}|${occ.orEmpty()}"
+    var sample by remember(sampleKey) { mutableStateOf(TiersModel.samples[sampleKey]) }
+    LaunchedEffect(sampleKey) {
+        if (sample != null || seeds.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(800)
+        val skipFilms = now.part == app.stremiolite.Tiers.MORNING && occ == null && Routine.noMorningFilms
+        val known = TiersModel.all().mapTo(HashSet()) { it.id }
+        ModernPlatform.async({ ListSuggest.find(seeds.map { ListSuggest.Seed(it.id, it.type, it.name) }, known, 6) }) { r ->
+            r.getOrNull()?.firstOrNull { !(skipFilms && it.type == "movie") }?.let { TiersModel.samples[sampleKey] = it; sample = it }
         }
     }
-}
-
-@Composable
-private fun RotationCard(e: app.stremiolite.Tiers.Entry, tv: Boolean, onOpen: (Meta) -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    class Slide(val id: String, val type: String, val name: String, val label: String, val line: String)
+    val head = "ROTATION · " + (occ?.let { Routine.name(it) } ?: now.label).uppercase() + " · " + app.stremiolite.Tiers.plural(lead).uppercase()
+    val slides = picks.map { e ->
+        val ep = if (e.type == "movie") "" else Library.info(e.id)?.videoId?.split(':')?.takeIf { it.size >= 3 }
+            ?.let { p -> "S%02dE%02d".format(p[p.size - 2].toIntOrNull() ?: 0, p.last().toIntOrNull() ?: 0) }.orEmpty()
+        Slide(e.id, e.type, e.name, head, app.stremiolite.Tiers.name(e.tier) + if (e.type == "movie") " · film" else if (ep.isNotEmpty()) " · next up $ep" else " · from the start")
+    } + listOfNotNull(sample?.let { s -> Slide(s.id, s.type, s.name, "SAMPLE · BECAUSE YOU " + s.like.uppercase(), "Sample · " + if (s.type == "movie") "film" else "show") })
+    var at by remember(sampleKey, picks.size) { mutableStateOf(0) }
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(slides.size, held) {
+        if (slides.size < 2 || held) return@LaunchedEffect
+        while (true) { kotlinx.coroutines.delay(6_000); at = (at + 1) % slides.size }
+    }
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) ActionPanel("Rotation", "Who's it for? It leads with what suits, until the next part of the day.",
+        listOfNotNull(if (seeds.isNotEmpty()) Action("See more " + app.stremiolite.Tiers.plural(lead).lowercase()) { Pages.open(TierPage(lead)) } else null) + listOf(app.stremiolite.Tiers.ME, app.stremiolite.Tiers.TOGETHER, app.stremiolite.Tiers.FAMILY).map { o ->
+            Action(Routine.name(o) + if (occ == o) "  ✓" else "", main = occ == o) { TiersModel.occasion = if (occ == o) null else o }
+        } + listOfNotNull(if (occ != null) Action("Back to the time of day") { TiersModel.occasion = null } else null)) { choosing = false }
+    val shape = RoundedCornerShape(16.dp)
     val ring = rememberFocus()
-    val meta = Meta(e.id, e.type, e.name, "", "", "", emptyList(), "", poster = Library.poster(e.id))
-    val wide = if (e.id.startsWith("tt")) "https://images.metahub.space/background/medium/${e.id}/img" else ""
-    // A show: the episode it's up to ("S04E13"), or the start.
-    val ep = if (e.type == "movie") "" else Library.info(e.id)?.videoId?.split(':')?.takeIf { it.size >= 3 }
-        ?.let { p -> "S%02dE%02d".format(p[p.size - 2].toIntOrNull() ?: 0, p.last().toIntOrNull() ?: 0) } ?: "from the start"
-    Column(Modifier.width(if (tv) 280.dp else 240.dp).focusLook(ring, shape, grow = true).clip(shape).background(Ink.ground).clickable { onOpen(meta) }) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Ink.raised)) {
-            if (wide.isNotEmpty()) coil.compose.AsyncImage(model = wide, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            else PosterImage(e.id, e.type, meta.poster, Modifier.fillMaxSize())
+    val s = slides.getOrNull(at.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))
+    Box(Modifier.padding(horizontal = pad).fillMaxWidth().height(220.dp).focusLook(ring, shape).clip(shape).background(Ink.raised)
+        .onPreviewKeyEvent { k ->
+            if (k.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || slides.size < 2) return@onPreviewKeyEvent false
+            when (k.key) {
+                androidx.compose.ui.input.key.Key.DirectionLeft -> { held = true; at = (at - 1 + slides.size) % slides.size; true }
+                androidx.compose.ui.input.key.Key.DirectionRight -> { held = true; at = (at + 1) % slides.size; true }
+                else -> false
+            }
         }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(e.name + if (ep.isNotEmpty() && ep != "from the start") " · $ep" else "", fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.body,
-                color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(app.stremiolite.Tiers.name(e.tier) + (if (e.type == "movie") " · film" else if (ep == "from the start") " · from the start" else " · next up"),
-                fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
+        .then(if (tv) Modifier.onMenuKey({ choosing = true }) { s?.let { onOpen(Meta(it.id, it.type, it.name, "", "", "", emptyList(), "", poster = Library.poster(it.id))) } } else Modifier)
+        .combinedClickable(onClick = { s?.let { onOpen(Meta(it.id, it.type, it.name, "", "", "", emptyList(), "", poster = Library.poster(it.id))) } },
+            onLongClick = { choosing = true })) {
+        androidx.compose.animation.Crossfade(s, animationSpec = Motion.fade(900), label = "rotation") { x ->
+            Box(Modifier.fillMaxSize()) {
+                if (x != null) {
+                    val wide = if (x.id.startsWith("tt")) "https://images.metahub.space/background/medium/${x.id}/img" else ""
+                    if (wide.isNotEmpty()) coil.compose.AsyncImage(model = wide, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    else PosterImage(x.id, x.type, Library.poster(x.id), Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.3f to Color.Transparent, 1f to Ink.scrim)))
+                    Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(x.label, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 6.dp, vertical = 2.dp))
+                        Text(x.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(x.line, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim, maxLines = 1)
+                    }
+                } else Text("Nothing in your tiers suits now. Give more titles a tier (Survey, on a title page).", fontFamily = Body, fontSize = T.meta,
+                    color = Ink.dim, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+            }
+        }
+        // Which one of how many, and See more (the lead tier's list).
+        Row(Modifier.align(Alignment.BottomEnd).padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (slides.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                slides.indices.forEach { i ->
+                    val w by androidx.compose.animation.core.animateDpAsState(if (i == at) 18.dp else 6.dp, Motion.glide(300), label = "dot")
+                    Box(Modifier.width(w).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i == at) Ink.amber else Ink.onScrim.copy(alpha = 0.5f)))
+                }
+            }
+            if (seeds.isNotEmpty()) Text("See more ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = Ink.amber,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Pages.open(TierPage(lead)) }.padding(horizontal = 6.dp, vertical = 2.dp))
         }
     }
 }
@@ -1953,8 +1952,9 @@ private fun BasketPoster(i: Queue.Item, badge: String, click: () -> Unit, hold: 
         if (prog != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Ink.scrim)) {
             Box(Modifier.fillMaxWidth(prog).height(4.dp).background(Ink.amber))
         }
-        KindTag(i.type, Modifier.align(Alignment.BottomEnd), app.stremiolite.TitleDetails.known(if (i.type == "movie") "movie" else "series", i.titleId.ifEmpty { i.id })?.rating.orEmpty())
-        ReleaseTag(i.titleId.ifEmpty { i.id }, i.type, i.year, Modifier.align(Alignment.BottomStart))
+        PosterStrip(i.titleId.ifEmpty { i.id }, i.type, i.year,
+            app.stremiolite.TitleDetails.known(if (i.type == "movie") "movie" else "series", i.titleId.ifEmpty { i.id })?.rating.orEmpty(),
+            Modifier.align(Alignment.BottomStart), lift = if (prog != null) 4.dp else 0.dp)
     }
 }
 

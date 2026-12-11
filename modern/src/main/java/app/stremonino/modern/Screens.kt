@@ -614,8 +614,7 @@ fun Poster(
             PosterImage(m.id, m.type, m.poster, Modifier.fillMaxSize(), m.background)
             }
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
-            KindTag(m.type, Modifier.align(Alignment.BottomEnd), m.rating)
-            ReleaseTag(m.id, m.type, m.year, Modifier.align(Alignment.BottomStart))
+            PosterStrip(m.id, m.type, m.year, m.rating, Modifier.align(Alignment.BottomStart), lift = if (progress > 0f) 4.dp else 0.dp)
             // Where it is in your queue (watched, ready, waiting…), as a plain mark.
             if (mark.isNotEmpty()) Row(
                 Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
@@ -634,8 +633,36 @@ fun Poster(
 
 /** The words on posters: a size smaller than small, and the release word smaller again. */
 object PosterTag {
-    val size: androidx.compose.ui.unit.TextUnit @Composable get() = (T.small.value - 3f).sp
-    val release: androidx.compose.ui.unit.TextUnit @Composable get() = (T.small.value - 4.5f).sp
+    val size: androidx.compose.ui.unit.TextUnit @Composable get() = if (LocalTv.current) 7.5.sp else 8.sp
+    val release: androidx.compose.ui.unit.TextUnit @Composable get() = size
+}
+
+/**
+ * A poster's one strip along the bottom (a soft fade): IN CINEMAS or STREAMING on the left, the IMDb
+ * rating and Film or Show on the right, all in the same small type. Nothing when there's nothing to say.
+ */
+@Composable
+fun PosterStrip(id: String, type: String, year: String, rating: String, modifier: Modifier = Modifier, lift: androidx.compose.ui.unit.Dp = 0.dp) {
+    val kind = when (type) { "movie" -> "FILM"; "series" -> "SHOW"; else -> "" }
+    val y = Regex("""\d{4}""").find(year)?.value?.toIntOrNull()
+    val recent = y == null || y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1
+    val rel = if (type == "movie") filmTag(id, type, wait = 1_500, look = recent) else ""
+    val r = rating.trim().takeIf { it.isNotEmpty() && it != "0" && it != "0.0" }
+    if (kind.isEmpty() && rel.isEmpty() && r == null) return
+    val fs = PosterTag.size
+    androidx.compose.foundation.layout.Row(
+        modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 1f to Ink.scrim))
+            .padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 5.dp + lift),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text(rel, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = fs, color = if (rel == "STREAMING") Ink.green else Ink.amber,
+            maxLines = 1, letterSpacing = 0.3.sp, modifier = Modifier.weight(1f))
+        Text(androidx.compose.ui.text.buildAnnotatedString {
+            if (r != null) append("★ $r")
+            if (r != null && kind.isNotEmpty()) append(" · ")
+            if (kind.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = Ink.amber)) { append(kind) }
+        }, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = fs, color = Ink.onScrim, maxLines = 1, letterSpacing = 0.3.sp)
+    }
 }
 
 /**
