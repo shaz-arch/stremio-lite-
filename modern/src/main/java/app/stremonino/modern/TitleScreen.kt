@@ -226,6 +226,8 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     val inEpisodes = tv && (nav.at == Zone.CHIPS || nav.at == Zone.EPISODES || nav.at == Zone.LIKES)
     var episodeMenu by remember(m.id) { mutableStateOf<Video?>(null) }
     var storyCut by remember(m.id) { mutableStateOf(false) }
+    LaunchedEffect(m.id) { TitleTv.storyOpen = false }
+    androidx.activity.compose.BackHandler(enabled = tv && TitleTv.storyOpen) { TitleTv.storyOpen = false }
     // Back up to the full top, the remote on Play best (it's hidden while you're in the episodes).
     val toPlay: () -> Unit = {
         lit = null
@@ -251,7 +253,8 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     }
     DisposableEffect(trailerId) { onDispose { if (TrailerPlayer.titleId == trailerId) TrailerPlayer.stopIf("title") } }
     val scrolledAway by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 320 } }
-    LaunchedEffect(panel, scrolledAway) { TrailerPlayer.hold("title", panel || (!tv && scrolledAway)) }
+    // Paused down in the episodes or More like this (TV) and while scrolled down (phone); on again coming back up.
+    LaunchedEffect(panel, scrolledAway, inEpisodes) { TrailerPlayer.hold("title", panel || (!tv && scrolledAway) || inEpisodes) }
 
     val glass = CAN_BLUR && !tv
     val pageColor = if (glass) Ink.ground.copy(alpha = 0.84f) else Ink.ground
@@ -351,8 +354,10 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
             LaunchedEffect(f != null) { if (nav.at == Zone.PLAY) land(Zone.PLAY, tries = 90) }
             fun step(key: androidx.compose.ui.input.key.Key): Boolean {
                 val here = order.indexOf(nav.at).let { if (it < 0) 0 else it }
+                // The description opened in full: Down (or Back) closes it before anything moves.
+                if (TitleTv.storyOpen && key != androidx.compose.ui.input.key.Key.DirectionUp) { TitleTv.storyOpen = false; return true }
                 when (key) {
-                    androidx.compose.ui.input.key.Key.DirectionUp -> if (here > 0) goTo(order[here - 1])
+                    androidx.compose.ui.input.key.Key.DirectionUp -> if (here > 0) goTo(order[here - 1]) else if (storyCut || TitleTv.storyOpen) TitleTv.storyOpen = true
                     androidx.compose.ui.input.key.Key.DirectionDown -> if (here < order.lastIndex) goTo(order[here + 1])
                     androidx.compose.ui.input.key.Key.DirectionLeft, androidx.compose.ui.input.key.Key.DirectionRight -> {
                         val d = if (key == androidx.compose.ui.input.key.Key.DirectionLeft) -1 else 1
@@ -435,6 +440,8 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
                                         EpisodeCards(these, rowOf(shown), nav, target?.video, today, watched, item,
                                             onLit = { lit = it }, click = pickEpisode, menu = { episodeMenu = it })
                                     } else if (seasons.size <= 1) ShelfLabel("Episodes")
+                                    // Down there, More like this is one further: said under the episodes, as a film says it.
+                                    if (inEpisodes && likes.isNotEmpty()) ShelfLabel("More like this")
                                 } else if (likes.isNotEmpty()) ShelfLabel("More like this")
                                 // (ShelfLabel is padded in by ROOM itself.)
                             } else LikeRow(likes, nav) { p ->
@@ -606,16 +613,18 @@ private fun Heads(
         val long = f?.description?.ifBlank { null } ?: m.description
         val alt = TitleTv.story[m.id]
         // The story, once: the shorter of the two (Cinemeta's is often tidier); on a phone, a tap opens the full one.
-        var whole by remember(m.id) { mutableStateOf(false) }
+        var wholeHere by remember(m.id) { mutableStateOf(false) }
+        // A TV opens it from the page's own Up (TitleTv.storyOpen); a phone with a tap.
+        val whole = if (tv) TitleTv.storyOpen else wholeHere
         val story = if (!whole && !alt.isNullOrBlank() && (long.isBlank() || alt.length < long.length)) alt else long
         var cut by remember(m.id) { mutableStateOf(false) }
         val fade = !tv && cut && !whole
         val lines = if (tv) (if (compact) 2 else 3) else 4
         if (story.isNotBlank() || f == null) Text(story.ifBlank { " " }, fontFamily = Body, fontSize = T.body, lineHeight = if (tv) 24.sp else 22.sp,
-            color = Ink.text, maxLines = if (whole) Int.MAX_VALUE else lines, minLines = if (f == null || compact) lines else 1,
+            color = Ink.text, maxLines = if (whole) (if (tv) 12 else Int.MAX_VALUE) else lines, minLines = if (f == null || compact) lines else 1,
             overflow = if (fade) TextOverflow.Clip else TextOverflow.Ellipsis,
             onTextLayout = { if (!whole) { cut = it.hasVisualOverflow; onStoryCut(it.hasVisualOverflow) } },
-            modifier = Modifier.rise(1).then(if (tv) Modifier else Modifier.clickable { whole = !whole }).then(
+            modifier = Modifier.rise(1).then(if (tv) Modifier else Modifier.clickable { wholeHere = !wholeHere }).animateContentSize(Motion.glide(320)).then(
                 if (fade) Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
@@ -689,6 +698,8 @@ private fun playLabel(f: Full, t: WatchState.Target, item: LibraryItems.Info?): 
 /** The TV title page's shorter story (Cinemeta's), by title id. */
 object TitleTv {
     val story = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** The description opened in full (TV: Up from Play best when it's cut short; Down or Back closes it). */
+    var storyOpen by mutableStateOf(false)
     /** Goes up with each press of the remote's Menu key on a title page (opens More). */
     var menu by mutableStateOf(0)
 }
