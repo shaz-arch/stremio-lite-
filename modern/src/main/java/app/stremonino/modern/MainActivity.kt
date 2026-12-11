@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
                                 signedIn = false
                             }
                             UpNextBar(tv)
+                            SurveyBar(tv)
                             AfterWatchBar(tv)
                             QuickAskBar(tv)
                             ReadyBar(tv)

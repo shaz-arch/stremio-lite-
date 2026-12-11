@@ -614,7 +614,7 @@ fun Poster(
             PosterImage(m.id, m.type, m.poster, Modifier.fillMaxSize(), m.background)
             }
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
-            KindTag(m.type, Modifier.align(Alignment.BottomEnd))
+            KindTag(m.type, Modifier.align(Alignment.BottomEnd), m.rating)
             ReleaseTag(m.id, m.type, m.year, Modifier.align(Alignment.BottomStart))
             // Where it is in your queue (watched, ready, waiting…), as a plain mark.
             if (mark.isNotEmpty()) Row(
@@ -634,8 +634,8 @@ fun Poster(
 
 /** The words on posters: a size smaller than small, and the release word smaller again. */
 object PosterTag {
-    val size: androidx.compose.ui.unit.TextUnit @Composable get() = (T.small.value - 1.5f).sp
-    val release: androidx.compose.ui.unit.TextUnit @Composable get() = (T.small.value - 3f).sp
+    val size: androidx.compose.ui.unit.TextUnit @Composable get() = (T.small.value - 3f).sp
+    val release: androidx.compose.ui.unit.TextUnit @Composable get() = (T.small.value - 4.5f).sp
 }
 
 /**
@@ -657,11 +657,16 @@ fun ReleaseTag(id: String, type: String, year: String, modifier: Modifier = Modi
 
 /** Film or Show, in amber, in a poster's bottom-right corner (nothing for anything else). */
 @Composable
-fun KindTag(type: String, modifier: Modifier = Modifier) {
+fun KindTag(type: String, modifier: Modifier = Modifier, rating: String = "") {
     val word = when (type) { "movie" -> "FILM"; "series" -> "SHOW"; else -> return }
-    Text(word, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = PosterTag.size, color = Ink.amber, maxLines = 1,
-        modifier = modifier.padding(5.dp).padding(bottom = 2.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
-            .padding(horizontal = 4.dp, vertical = 1.dp))
+    // The IMDb rating sits on top of it, when it's known.
+    Column(modifier.padding(5.dp).padding(bottom = 2.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        val r = rating.trim().takeIf { it.isNotEmpty() && it != "0" && it != "0.0" }
+        if (r != null) Text("★ $r", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = PosterTag.size, color = Ink.onScrim, maxLines = 1,
+            modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.scrim).padding(horizontal = 4.dp, vertical = 1.dp))
+        Text(word, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = PosterTag.size, color = Ink.amber, maxLines = 1,
+            modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.scrim).padding(horizontal = 4.dp, vertical = 1.dp))
+    }
 }
 
 // ── Settings (stage 1: the account) ───────────────────────────────────

@@ -25,6 +25,9 @@ object TiersModel {
         AccountLibrary.put(Account.authKey, Tiers.set(AccountLibrary.raw(Tiers.ID), id, type, name, tier, whens))
     }
 
+    /** Each part of the day's Sample, once found (by the banner's key). */
+    val samples = java.util.concurrent.ConcurrentHashMap<String, ListSuggest.Pick>()
+
     /** The occasion chosen on the Rotation banner, kept until the next part of the day. */
     private var occasionFor by mutableStateOf("")
     private var chosen by mutableStateOf<String?>(null)

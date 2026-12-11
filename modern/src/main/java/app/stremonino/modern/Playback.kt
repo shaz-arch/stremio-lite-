@@ -594,8 +594,8 @@ object Playback {
                 },
                 titleId = w.id, type = w.type, name = w.name,
                 // "Liked it?" at the end: a film, or a show's season finale or latest episode; not if already rated.
-                askLike = LikesModel.of(w.id) == null && (w.type != "series" || Autoplay.nextOf(w).let { n ->
-                    n == null || n.videoId.split(':').let { it.getOrNull(it.size - 2) } != w.videoId.split(':').let { it.getOrNull(it.size - 2) } }),
+                // (The after-watch survey has taken the place of "Liked it?" at the end.)
+                askLike = false,
                 // Up next at the credits: only when Autoplay is on and the sleep timer isn't stopping after this one.
                 nextLabel = if (w.type == "series" && PlaySettings.autoplay && !Sleep.stopsNext()) Autoplay.nextOf(w)?.label?.ifEmpty { null } else null,
             )
@@ -708,6 +708,8 @@ object Playback {
             }
         }
         // Watched to the end (and nothing counting down): After watching, with the next episode if there is one.
+        // The survey first (at the natural ends), then After watching.
+        if (ended && !o.slept) Survey.maybe(w, if (w.type == "series") Autoplay.nextOf(w) else null)
         if (ended && !o.slept) AfterWatch.show(w, if (w.type == "series") Autoplay.nextOf(w) else null)
         status = when {
             o.slept -> "Sleep timer: stopped at " + PlayOutcome.clock(o.position ?: 0)

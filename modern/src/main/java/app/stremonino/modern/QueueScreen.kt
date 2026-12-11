@@ -1788,10 +1788,49 @@ private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
                 ToolChip(Routine.name(o), on = occ == o) { TiersModel.occasion = if (occ == o) null else o }
             }
         }
-        if (picks.isEmpty()) Text("Nothing in your tiers suits now. Give more titles a tier (Fits, on a title page).",
+        // One Sample: a title like the lead tier's, new to you (worked out in the background, kept for this part of the day).
+        val seeds = TiersModel.all().filter { it.tier == lead }
+        val sampleKey = "${now.seed}|$lead|${seeds.size}|${occ.orEmpty()}"
+        var sample by remember(sampleKey) { mutableStateOf(TiersModel.samples[sampleKey]) }
+        LaunchedEffect(sampleKey) {
+            if (sample != null || seeds.isEmpty()) return@LaunchedEffect
+            kotlinx.coroutines.delay(800)
+            val skipFilms = now.part == app.stremiolite.Tiers.MORNING && occ == null && Routine.noMorningFilms
+            val known = TiersModel.all().mapTo(HashSet()) { it.id }
+            ModernPlatform.async({ ListSuggest.find(seeds.map { ListSuggest.Seed(it.id, it.type, it.name) }, known, 6) }) { r ->
+                r.getOrNull()?.firstOrNull { !(skipFilms && it.type == "movie") }?.let { TiersModel.samples[sampleKey] = it; sample = it }
+            }
+        }
+        val shown = if (sample != null) picks.take(2) else picks
+        if (shown.isEmpty() && sample == null) Text("Nothing in your tiers suits now. Give more titles a tier (Survey, on a title page).",
             fontFamily = Body, fontSize = T.meta, color = Ink.dim)
         else androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(picks, key = { it.id }) { e -> RotationCard(e, tv, onOpen) }
+            items(shown, key = { it.id }) { e -> RotationCard(e, tv, onOpen) }
+            sample?.let { s -> item(key = "sample") { SampleCard(s, tv, onOpen) } }
+        }
+        if (seeds.isNotEmpty()) Text("See more samples ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = Ink.amber,
+            modifier = Modifier.align(Alignment.End).focusLook(rememberFocus(), RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp))
+                .clickable { Pages.open(TierPage(lead)) }.padding(horizontal = 8.dp, vertical = 4.dp))
+    }
+}
+
+/** The Rotation's Sample: a title like the lead tier's, marked SAMPLE, with why. */
+@Composable
+private fun SampleCard(s: ListSuggest.Pick, tv: Boolean, onOpen: (Meta) -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val ring = rememberFocus()
+    val meta = Meta(s.id, s.type, s.name, s.year, "", "", emptyList(), "", poster = Library.poster(s.id))
+    val wide = if (s.id.startsWith("tt")) "https://images.metahub.space/background/medium/${s.id}/img" else ""
+    Column(Modifier.width(if (tv) 280.dp else 240.dp).focusLook(ring, shape, grow = true).clip(shape).background(Ink.ground).clickable { onOpen(meta) }) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Ink.raised)) {
+            if (wide.isNotEmpty()) coil.compose.AsyncImage(model = wide, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else PosterImage(s.id, s.type, meta.poster, Modifier.fillMaxSize())
+            Text("SAMPLE", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = PosterTag.size, color = Ink.onAmber,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 5.dp, vertical = 1.dp))
+        }
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(s.name, fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("because you " + s.like.replace("like ", "like "), fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -1914,7 +1953,7 @@ private fun BasketPoster(i: Queue.Item, badge: String, click: () -> Unit, hold: 
         if (prog != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Ink.scrim)) {
             Box(Modifier.fillMaxWidth(prog).height(4.dp).background(Ink.amber))
         }
-        KindTag(i.type, Modifier.align(Alignment.BottomEnd))
+        KindTag(i.type, Modifier.align(Alignment.BottomEnd), app.stremiolite.TitleDetails.known(if (i.type == "movie") "movie" else "series", i.titleId.ifEmpty { i.id })?.rating.orEmpty())
         ReleaseTag(i.titleId.ifEmpty { i.id }, i.type, i.year, Modifier.align(Alignment.BottomStart))
     }
 }

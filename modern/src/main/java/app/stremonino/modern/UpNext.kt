@@ -64,7 +64,7 @@ object AfterWatch {
 @Composable
 fun AfterWatchBar(tv: Boolean) {
     val w = AfterWatch.done ?: return
-    if (Autoplay.next != null) return
+    if (Autoplay.next != null || Survey.now != null) return
     val n = AfterWatch.next
     val focus = remember { FocusRequester() }
     PopCard(top = false, takesRemote = true, onDismiss = { AfterWatch.clear() }) {
@@ -121,7 +121,7 @@ object QuickAsk {
 @Composable
 fun QuickAskBar(tv: Boolean) {
     val a = QuickAsk.now ?: return
-    if (Autoplay.next != null || AfterWatch.done != null) return
+    if (Autoplay.next != null || AfterWatch.done != null || Survey.now != null) return
     val focus = remember { FocusRequester() }
     PopCard(top = false, takesRemote = true, onDismiss = { QuickAsk.clear() }) {
         LaunchedEffect(a) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } }
