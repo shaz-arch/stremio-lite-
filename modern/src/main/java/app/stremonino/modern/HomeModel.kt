@@ -18,6 +18,8 @@ import app.stremiolite.Stremio
 class PosterRow(val addon: Addon, val catalog: Addon.Catalog, val title: String, val tag: String) {
     val key = Folders.rowKey(addon, catalog)
     var items by mutableStateOf<List<Meta>?>(null)
+    /** A line under a poster, by title id (Bespoke's "81% · dry wit"); none on add-on rows. */
+    var captions by mutableStateOf<Map<String, String>>(emptyMap())
     var failed by mutableStateOf(false)
     var loading = false
     /** Posters from last time: shown, but fetched again. */

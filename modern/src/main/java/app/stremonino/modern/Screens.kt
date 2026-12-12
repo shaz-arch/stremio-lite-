@@ -588,7 +588,7 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
             ) {
                 items(metas, key = { it.id }) { m ->
                     // No names under the posters (Stremio's): the TV's band says it, and posters carry their own titles.
-                    Poster(m, tv, mark = marks[m.id] ?: "", showName = false,
+                    Poster(m, tv, caption = row.captions[m.id] ?: "", mark = marks[m.id] ?: "", showName = false,
                         modifier = if (tv) Modifier
                             .spotItem(spot, m.id, first = m.id == first, screen = "browse", key = "browse:" + row.key) else Modifier,
                         onFocus = if (tv) ({ BrowseFocus.meta = m }) else null, trailer = tv) { onOpen(m) }

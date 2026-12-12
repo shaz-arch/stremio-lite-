@@ -233,7 +233,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
             when (page) {
                 is Page.Folder -> FolderScreen(page, tv) { openTitle(it) }
                 is Page.Catalogue -> if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv, page.list) { openTitle(it) }
-                    else if (page.addon === NowRows.addon) TierScreen(remember(page) { TierPage(NowRows.tierOf(page.catalog.id)) }, tv) { openTitle(it) }
+                    else if (page.addon === NowRows.addon) BespokeScreen(tv) { openTitle(it) }
                     else if (page.addon === ForYouRows.addon) ForYouScreen(ForYouPage(page.catalog.id), tv, page.list) { openTitle(it) }
                     else CatalogueScreen(page, tv) { openTitle(it) }
                 Page.Search -> SearchScreen(tv) { openTitle(it) }

@@ -31,7 +31,33 @@ import app.stremiolite.Tiers
  * Something new from what's trending and just out. No title is in two lists.
  */
 object BespokeModel {
-    @Volatile var lists: Map<String, List<Bespoke.Item>>? = null
+    var lists by androidx.compose.runtime.mutableStateOf<Map<String, List<Bespoke.Item>>?>(null)
+    @Volatile private var builtAt = 0L
+    @Volatile private var building = false
+
+    /** Works the lists out again in the background when there are none or they're over ten minutes old. */
+    fun ensure() {
+        if (building || (lists != null && System.currentTimeMillis() - builtAt < 600_000)) return
+        building = true
+        ModernPlatform.async({ build() }) { building = false }
+    }
+
+    /** Which list leads now: Something new on Big night evenings, else Your essentials. */
+    fun order(): List<String> {
+        val n = TiersModel.now()
+        val lead = Tiers.order(n.part, TiersModel.occasion, Routine.lead(n.part)).first()
+        return if (lead == Tiers.MAIN) listOf(Bespoke.NEW, Bespoke.ESSENTIALS, Bespoke.FOR_YOU) else listOf(Bespoke.ESSENTIALS, Bespoke.FOR_YOU, Bespoke.NEW)
+    }
+
+    /** Your essentials that suit now (the time of day, who's watching; no films on mornings if you said so), best first. */
+    fun essentialsNow(): List<Bespoke.Item> {
+        val n = TiersModel.now()
+        val occ = TiersModel.occasion
+        val order = Tiers.order(n.part, occ, Routine.lead(n.part))
+        val skipFilms = n.part == Tiers.MORNING && occ == null && Routine.noMorningFilms
+        return lists?.get(Bespoke.ESSENTIALS).orEmpty().filter { !(skipFilms && it.type == "movie") }
+            .sortedBy { e -> TiersModel.of(e.id)?.let { t -> if (Tiers.suits(t, n.part, n.weekend, occ)) order.indexOf(t.tier) else 9 } ?: 5 }
+    }
     /** The chance each title was last offered with, so a survey of it can check the chance. */
     private val offered = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
@@ -90,7 +116,8 @@ object BespokeModel {
         out.values.flatten().forEach { offered[it.id] = it.chance }
         app.stremiolite.DebugLog.add("Bespoke: ${essentials.size} essentials, ${forYou.size} for you, ${new.size} new (bias " +
             String.format(java.util.Locale.UK, "%.2f", bias) + ")")
-        lists = out
+        builtAt = System.currentTimeMillis()
+        android.os.Handler(android.os.Looper.getMainLooper()).post { lists = out }
         return out
     }
 
@@ -110,6 +137,8 @@ object BespokePage : Page()
 fun BespokeScreen(tv: Boolean, onOpen: (app.stremiolite.Meta) -> Unit) {
     var lists by remember { mutableStateOf(BespokeModel.lists) }
     LaunchedEffect(Unit) { ModernPlatform.async({ BespokeModel.build() }) { r -> r.getOrNull()?.let { lists = it } } }
+    val shown = BespokeModel.lists
+    if (shown != null && shown !== lists) lists = shown
     val how = remember { Bespoke.accuracy(AccountLibrary.raw(Bespoke.ID)) }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
