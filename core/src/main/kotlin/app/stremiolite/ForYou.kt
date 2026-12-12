@@ -33,6 +33,9 @@ object ForYou {
         }.filter { it.name.isNotBlank() }
     }
 
+    /** Blocking: a TMDB title ([kind] "tv" or "movie") as the app knows it (its IMDb id when there is one). */
+    fun pickOf(key: String, tmdb: String, kind: String, name: String, year: String): Pick = pick(key, Rec(tmdb, kind, name, year))
+
     /** The title's IMDb id ("tt…"), which the add-ons and your history use; else "tmdb:…". */
     private fun pick(key: String, r: Rec): Pick {
         val ck = r.kind + ":" + r.tmdb

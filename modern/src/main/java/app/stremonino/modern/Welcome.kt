@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.stremiolite.Meta
@@ -99,10 +100,28 @@ object WelcomePage : Page()
 @Composable
 fun WelcomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     remember { Welcome.seed(); 0 }
-    var step by remember { mutableStateOf(0) }   // 0 favourites, 1..5 pairs, 6 done
+    var step by remember { mutableStateOf(-1) }   // -1 start, -2 the Genie, 0 favourites, 1..5 pairs, then my turn, done
     var picked by remember { mutableStateOf(listOf<Welcome.T>()) }
     fun meta(t: Welcome.T) = Meta(t.id, t.type, t.name, "", "", "", emptyList(), "", poster = Library.poster(t.id))
     val side = Space.side(tv)
+    // The start: the Genie (it guesses a title you love), or pick favourites from a list.
+    if (step == -1) {
+        val f = remember { androidx.compose.ui.focus.FocusRequester() }
+        androidx.compose.runtime.LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { f.requestFocus() } }
+        Column(Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()).padding(horizontal = side, vertical = Space.top(tv)),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ScreenTop("Help us get to know you", tv, back = { Pages.back() },
+                line = "Think of a film or show you love, and the Genie will try to guess it. Then it's its turn to learn: a few picks for you, yes or no.")
+            Button("Play the Genie", Modifier.focusRequester(f), primary = true) { step = -2 }
+            Button("Pick favourites from a list instead") { step = 0 }
+            Button("Not now", kind = Kind.Quiet) { Shared.putFlag("welcome.done", true); Pages.back() }
+        }
+        return
+    }
+    if (step == -2) {
+        GenieScreen(tv, onOpen) { Shared.putFlag("welcome.done", true); Pages.back() }
+        return
+    }
     if (step == 0) {
         LazyVerticalGrid(GridCells.Adaptive(if (tv) 130.dp else 104.dp),
             Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),

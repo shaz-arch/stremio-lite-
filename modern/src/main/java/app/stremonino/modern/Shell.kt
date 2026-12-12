@@ -267,6 +267,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is TastesPage -> TastesScreen(tv)
                 is BespokePage -> BespokeScreen(tv) { openTitle(it) }
                 is WelcomePage -> WelcomeScreen(tv) { openTitle(it) }
+                is GeniePage -> GenieScreen(tv, { openTitle(it) })
                 else -> {}
             }
     } }
