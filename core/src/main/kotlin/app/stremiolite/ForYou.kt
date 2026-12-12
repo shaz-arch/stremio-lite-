@@ -33,6 +33,22 @@ object ForYou {
         }.filter { it.name.isNotBlank() }
     }
 
+    /** Blocking: films and shows matching [query] (TMDB's search, best first, up to [max]). */
+    fun search(key: String, query: String, max: Int = 10): List<Pick> {
+        if (query.isBlank()) return emptyList()
+        val o = runCatching { WhereToWatch.get(key, "/search/multi?query=" + java.net.URLEncoder.encode(query.trim(), "UTF-8")) }.getOrNull() ?: return emptyList()
+        val a = o.optJSONArray("results") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { !it.optBoolean("adult") && (it.optString("media_type") == "tv" || it.optString("media_type") == "movie") }
+            .take(max).mapNotNull { x ->
+                val tv = x.optString("media_type") == "tv"
+                val name = x.optString(if (tv) "name" else "title").ifBlank { return@mapNotNull null }
+                runCatching { pick(key, Rec(x.optLong("id").toString(), if (tv) "tv" else "movie", name, x.optString(if (tv) "first_air_date" else "release_date").take(4))) }.getOrNull()
+            }
+    }
+
+    /** Blocking: up to [max] of TMDB's recommendations for [s], as the app knows them. */
+    fun like(key: String, s: Seed, max: Int = 8): List<Pick> = recs(key, s).take(max).mapNotNull { runCatching { pick(key, it) }.getOrNull() }
+
     /** Blocking: a TMDB title ([kind] "tv" or "movie") as the app knows it (its IMDb id when there is one). */
     fun pickOf(key: String, tmdb: String, kind: String, name: String, year: String): Pick = pick(key, Rec(tmdb, kind, name, year))
 

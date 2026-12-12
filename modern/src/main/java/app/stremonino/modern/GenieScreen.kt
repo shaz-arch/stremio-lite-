@@ -145,7 +145,7 @@ fun GenieScreen(tv: Boolean, onOpen: (Meta) -> Unit, then: () -> Unit = { Pages.
 
 /** "My turn to learn": six picks for you, one at a time. */
 @Composable
-private fun FlipCards(tv: Boolean, focus: FocusRequester, done: () -> Unit) {
+internal fun FlipCards(tv: Boolean, focus: FocusRequester, done: () -> Unit) {
     LaunchedEffect(Unit) { BespokeModel.ensure() }
     val l = BespokeModel.lists
     val picks = remember(l != null) {

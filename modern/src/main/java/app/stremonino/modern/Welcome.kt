@@ -97,78 +97,155 @@ object Welcome {
 
 object WelcomePage : Page()
 
+/**
+ * The welcome, as questions about you rather than a list to choose from:
+ *  1. What are you watching at the moment? (from your Continue watching, or search)
+ *  2. This or that: titles like those, two at a time
+ *  3. Anything you want to watch? (Your Top 10, or search): into your Basket
+ *  4. What's the last thing you watched and loved? (your history, or search): a favourite
+ * then "my turn to learn" (the Genie's six picks). Or play the Genie instead. Every step can be skipped.
+ */
 @Composable
 fun WelcomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
-    remember { Welcome.seed(); 0 }
-    var step by remember { mutableStateOf(-1) }   // -1 start, -2 the Genie, 0 favourites, 1..5 pairs, then my turn, done
-    var picked by remember { mutableStateOf(listOf<Welcome.T>()) }
-    fun meta(t: Welcome.T) = Meta(t.id, t.type, t.name, "", "", "", emptyList(), "", poster = Library.poster(t.id))
+    val key = remember { Shared.text("tmdbKey") }
+    var step by remember { mutableStateOf("start") }   // start, genie, watching, pairs, want, loved, flip, done
+    val watching = remember { androidx.compose.runtime.mutableStateListOf<app.stremiolite.ForYou.Pick>() }
+    val focus = remember(step) { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(step) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } }
     val side = Space.side(tv)
-    // The start: the Genie (it guesses a title you love), or pick favourites from a list.
-    if (step == -1) {
-        val f = remember { androidx.compose.ui.focus.FocusRequester() }
-        androidx.compose.runtime.LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { f.requestFocus() } }
-        Column(Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()).padding(horizontal = side, vertical = Space.top(tv)),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            ScreenTop("Help us get to know you", tv, back = { Pages.back() },
-                line = "Think of a film or show you love, and the Genie will try to guess it. Then it's its turn to learn: a few picks for you, yes or no.")
-            Button("Play the Genie", Modifier.focusRequester(f), primary = true) { step = -2 }
-            Button("Pick favourites from a list instead") { step = 0 }
-            Button("Not now", kind = Kind.Quiet) { Shared.putFlag("welcome.done", true); Pages.back() }
-        }
-        return
+    fun finish() { Shared.putFlag("welcome.done", true); BespokeModel.ensureNow(); Pages.back() }
+    fun favourite(p: app.stremiolite.ForYou.Pick, why: String) {
+        Account.authKey?.let { k -> app.stremiolite.AccountLibrary.put(k, app.stremiolite.Taste.with(app.stremiolite.AccountLibrary.raw(app.stremiolite.Taste.ID), p.id, p.type, p.name, app.stremiolite.Taste.UP, listOf(why))) }
+        FlavourModel.want(listOf(app.stremiolite.Flavour.Title(p.id, p.name, p.year, p.type)))
     }
-    if (step == -2) {
-        GenieScreen(tv, onOpen) { Shared.putFlag("welcome.done", true); Pages.back() }
-        return
-    }
-    if (step == 0) {
-        LazyVerticalGrid(GridCells.Adaptive(if (tv) 130.dp else 104.dp),
-            Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
-            contentPadding = PaddingValues(horizontal = side, vertical = Space.top(tv)),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ScreenTop("Help us get to know you", tv, back = { Pages.back() },
-                        line = "Pick three you love (about a minute). Then a few quick this-or-thats, and your lists start making themselves.")
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(if (picked.size < 3) "Pick ${3 - picked.size} more" else "Next", primary = picked.size >= 3) { if (picked.isNotEmpty()) step = 1 }
-                        Button("Not now", kind = Kind.Quiet) { Shared.putFlag("welcome.done", true); Pages.back() }
-                    }
-                }
-            }
-            items(Welcome.TITLES, key = { it.id }) { t ->
-                val on = t in picked
-                Poster(meta(t), tv, caption = if (on) "✓ picked" else "", mark = if (on) "✓" else "") {
-                    picked = if (on) picked - t else if (picked.size < 3) picked + t else picked
-                    if (picked.size >= 3 && !on) step = 1
-                }
-            }
-        }
-        return
-    }
+    if (step == "genie") { GenieScreen(tv, onOpen) { finish() }; return }
     Column(Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()).padding(horizontal = side, vertical = Space.top(tv)),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (step <= Welcome.PAIRS.size) {
-            val (a, b) = Welcome.PAIRS[step - 1]
-            ScreenTop("This or that?", tv, back = { step-- }, line = "$step of ${Welcome.PAIRS.size} · whichever you'd rather put on")
-            Row(horizontalArrangement = Arrangement.spacedBy(if (tv) 28.dp else 16.dp)) {
-                listOf(a to b, b to a).forEach { (pick, other) ->
-                    Poster(meta(pick), tv, caption = pick.tags.take(2).joinToString(" · ")) {
-                        runCatching { app.stremiolite.Signals.chose(Triple(pick.id, pick.type, pick.name), Triple(other.id, other.type, other.name)) }
-                        step++
-                    }
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        when (step) {
+            "start" -> {
+                ScreenTop("Help us get to know you", tv, back = { Pages.back() },
+                    line = "A few quick questions about what you watch (skip any). Or play the Genie: think of something you love and it tries to guess it.")
+                Button("Let's start", Modifier.focusRequester(focus), primary = true) { step = if (key.isBlank()) "flip" else "watching" }
+                Button("Play the Genie instead") { step = "genie" }
+                Button("Not now", kind = Kind.Quiet) { Shared.putFlag("welcome.done", true); Pages.back() }
+            }
+            "watching" -> PickStep(tv, focus, key, "What are you watching at the moment?", "Pick up to three, from Continue watching or a search.",
+                remember { Library.continuing().take(12).map { app.stremiolite.ForYou.Pick(it.id, it.type, it.name, "") } }) { picks ->
+                picks.forEach { favourite(it, "now:watching") }
+                watching.clear(); watching.addAll(picks)
+                step = if (picks.isEmpty()) "want" else "pairs"
+            }
+            "pairs" -> PairsStep(tv, focus, key, watching) { step = "want" }
+            "want" -> {
+                var top by remember { mutableStateOf<List<app.stremiolite.ForYou.Pick>?>(null) }
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    ModernPlatform.async({ app.stremiolite.ForYou.fresh(key, java.util.Locale.getDefault().country.ifBlank { "GB" }).map { it.pick }.filter { it.id.startsWith("tt") }.take(14) }) { r -> top = r.getOrNull().orEmpty() }
+                }
+                PickStep(tv, focus, key, "Anything you want to watch?", "New, coming soon, or anything you've been meaning to. It goes in your Basket.", top ?: emptyList()) { picks ->
+                    picks.forEach { p -> if (!MyQueue.inBasket(p.id)) MyQueue.toggleBasket(p.id, p.type, p.name, p.year) }
+                    step = "loved"
                 }
             }
-            Button("Not sure, skip", kind = Kind.Quiet) { step++ }
-        } else {
-            remember { Welcome.finish(picked); 0 }
-            ScreenTop("That's a start", tv, back = { Pages.back() },
-                line = "Your Top 10, Something for you and Your essentials are being made now. They get sharper as you watch: keep what you love in a playlist, and answer the odd question when it suits you.")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button("See Stremonino Bespoke", primary = true) { Pages.back(); Pages.open(BespokePage) }
-                Button("Done", kind = Kind.Quiet) { Pages.back() }
+            "loved" -> PickStep(tv, focus, key, "What's the last thing you watched and loved?", "From what you've watched lately, or a search.",
+                remember {
+                    app.stremiolite.AccountLibrary.infos().filter { (it.type == "movie" || it.type == "series") && it.lastWatched > 0 }
+                        .sortedByDescending { it.lastWatched }.take(14).map { app.stremiolite.ForYou.Pick(it.id, it.type, it.name, "") }
+                }) { picks ->
+                picks.forEach { favourite(it, "fav:loved") }
+                app.stremiolite.DebugLog.add("Welcome: watching " + watching.joinToString(", ") { it.name } + "; loved " + picks.joinToString(", ") { it.name })
+                BespokeModel.ensureNow()
+                step = "flip"
+            }
+            "flip" -> FlipCards(tv, focus) { step = "done" }
+            else -> {
+                ScreenTop("That's a start", tv, back = { finish() },
+                    line = "Your Top 10 and Something for you are being made now. They get sharper as you watch: keep what you love, and answer the odd question when it suits you.")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button("See Stremonino Bespoke", Modifier.focusRequester(focus), primary = true) { finish(); Pages.open(BespokePage) }
+                    Button("Play the Genie") { step = "genie" }
+                    Button("Done", kind = Kind.Quiet) { finish() }
+                }
             }
         }
     }
+}
+
+/** One question: suggestions to pick from (up to three) and a search for anything else. */
+@Composable
+private fun PickStep(tv: Boolean, focus: androidx.compose.ui.focus.FocusRequester, key: String, title: String, line: String,
+                     suggested: List<app.stremiolite.ForYou.Pick>, next: (List<app.stremiolite.ForYou.Pick>) -> Unit) {
+    var query by remember(title) { mutableStateOf("") }
+    var found by remember(title) { mutableStateOf<List<app.stremiolite.ForYou.Pick>?>(null) }
+    val picked = remember(title) { androidx.compose.runtime.mutableStateListOf<app.stremiolite.ForYou.Pick>() }
+    fun search() { if (query.isNotBlank() && key.isNotBlank()) ModernPlatform.async({ app.stremiolite.ForYou.search(key, query) }) { r -> found = r.getOrNull().orEmpty() } }
+    ScreenTop(title, tv, line = line)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(if (picked.isEmpty()) "Skip" else "Next (${picked.size})", Modifier.focusRequester(focus), primary = picked.isNotEmpty()) { next(picked.toList()) }
+        if (picked.isNotEmpty()) Text(picked.joinToString(", ") { it.name }, fontFamily = Body, fontSize = T.meta, color = Ink.amber,
+            modifier = Modifier.padding(top = 12.dp), maxLines = 1)
+    }
+    androidx.compose.material3.OutlinedTextField(
+        value = query, onValueChange = { query = it }, singleLine = true, label = { Text("Search for a title") },
+        modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { search() }),
+        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Ink.text, unfocusedTextColor = Ink.text, focusedBorderColor = Ink.amber,
+            unfocusedBorderColor = Ink.line, focusedLabelColor = Ink.amber, unfocusedLabelColor = Ink.dim, cursorColor = Ink.amber),
+    )
+    val list = found ?: suggested
+    if (found != null) Text(if (list.isEmpty()) "Nothing found for \"$query\"" else "Found for \"$query\"", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
+    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 10.dp)) {
+        items(list.size, key = { list[it].id }) { i ->
+            val p = list[i]
+            val on = picked.any { it.id == p.id }
+            Poster(Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id)), tv,
+                caption = if (on) "✓ picked" else p.name, mark = if (on) "✓" else "") {
+                if (on) picked.removeAll { it.id == p.id } else if (picked.size < 3) picked += p
+            }
+        }
+    }
+}
+
+/** This or that, from titles like what you're watching: two at a time, four pairs at most. */
+@Composable
+private fun PairsStep(tv: Boolean, focus: androidx.compose.ui.focus.FocusRequester, key: String, watching: List<app.stremiolite.ForYou.Pick>, next: () -> Unit) {
+    var pairs by remember { mutableStateOf<List<Pair<app.stremiolite.ForYou.Pick, app.stremiolite.ForYou.Pick>>?>(null) }
+    var i by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val seeds = watching.map { app.stremiolite.ForYou.Seed(it.id, it.type, it.name) }
+        ModernPlatform.async({
+            val lists = seeds.map { s -> app.stremiolite.ForYou.like(key, s, 8).filter { p -> watching.none { it.id == p.id } } }
+            // One from each title's likes when there are two or more (they differ most), else neighbours from one list.
+            val out = ArrayList<Pair<app.stremiolite.ForYou.Pick, app.stremiolite.ForYou.Pick>>()
+            val used = HashSet<String>()
+            for (k in 0 until 8) {
+                if (out.size >= 4) break
+                val a = lists.getOrNull(k % lists.size.coerceAtLeast(1))?.firstOrNull { it.id !in used } ?: continue
+                used += a.id
+                val b = (if (lists.size > 1) lists.getOrNull((k + 1) % lists.size) else lists.firstOrNull())?.firstOrNull { it.id !in used } ?: continue
+                used += b.id
+                out += a to b
+            }
+            out
+        }) { r -> pairs = r.getOrNull().orEmpty() }
+    }
+    val p = pairs
+    if (p == null) { ScreenTop("This or that?", tv, line = "Finding titles like the ones you're watching…"); return }
+    val pair = p.getOrNull(i)
+    if (pair == null) { androidx.compose.runtime.LaunchedEffect(Unit) { next() }; return }
+    androidx.compose.runtime.LaunchedEffect(i) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } }
+    ScreenTop("This or that?", tv, line = "${i + 1} of ${p.size} · which would you rather watch?")
+    Row(horizontalArrangement = Arrangement.spacedBy(if (tv) 28.dp else 16.dp)) {
+        listOf(pair.first to pair.second, pair.second to pair.first).forEachIndexed { j, (pick, other) ->
+            Poster(Meta(pick.id, pick.type, pick.name, pick.year, "", "", emptyList(), "", poster = Library.poster(pick.id)), tv,
+                caption = pick.name + if (pick.year.isNotEmpty()) " (${pick.year})" else "",
+                modifier = if (j == 0) Modifier.focusRequester(focus) else Modifier) {
+                runCatching { app.stremiolite.Signals.chose(Triple(pick.id, pick.type, pick.name), Triple(other.id, other.type, other.name)) }
+                FlavourModel.want(listOf(pick, other).map { app.stremiolite.Flavour.Title(it.id, it.name, it.year, it.type) })
+                i++
+            }
+        }
+    }
+    Button("Neither, skip", kind = Kind.Quiet) { i++ }
 }
