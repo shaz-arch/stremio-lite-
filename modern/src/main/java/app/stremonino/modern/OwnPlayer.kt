@@ -19,6 +19,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.foundation.clickable
@@ -229,6 +230,9 @@ class PlayerActivity : ComponentActivity() {
         /** Where this sitting began (a resumed show or film: the spot it picked up from; -1 from the start), and how long it's been playing since. */
         var from by mutableStateOf(-1L)
         var watched by mutableStateOf(0L)
+        /** "Remind me after": minutes of watching this sitting (0: off), and the soft reminder while it shows. */
+        var remindAfter by mutableIntStateOf(0)
+        var reminding by mutableStateOf("")
         /** A phone's swipe: "volume" or "brightness" while one is being moved, and its level (0 to 1). */
         var swipe by mutableStateOf("")
         var swipeLevel by mutableStateOf(0f)
@@ -448,6 +452,8 @@ class PlayerActivity : ComponentActivity() {
     private val tickRun = Runnable { tick() }
     private var lastKept = 0L
     private var lastTick = 0L
+    private var reminded = false
+    private val REMIND = listOf(0, 10, 15, 20, 30, 45, 60, 90)
     private var nextAt = 0L
     private var nextShut = false
     private val skipShut = HashSet<Long>()
@@ -462,6 +468,13 @@ class PlayerActivity : ComponentActivity() {
         // This sitting: time actually playing (not paused or loading).
         if (lastTick > 0 && p.isPlaying) ui.watched += (now - lastTick).coerceAtMost(2_000)
         lastTick = now
+        // The reminder: once, when this sitting's watching reaches it; it fades by itself (nothing stops).
+        if (ui.remindAfter > 0 && !reminded && ui.watched >= ui.remindAfter * 60_000L) {
+            reminded = true
+            ui.reminding = "${ui.remindAfter} minutes watched"
+            DebugLog.add("Player: reminder at ${ui.remindAfter} minutes")
+            main.postDelayed({ ui.reminding = "" }, 9_000)
+        }
         keys?.let { k -> k.pos = ui.pos; k.hold = ui.loading; if (ui.target == null) { k.focus = -1; lastFocus = -1 } }
         if (ui.choosing && now - ui.lastKey > 12_000) endChoosing(play = false)
         if (ui.visible && ui.playing && ui.target == null && !ui.panel && now - ui.shownAt > 4_000) ui.visible = false
@@ -860,6 +873,13 @@ class PlayerActivity : ComponentActivity() {
         val out = mutableListOf<PRow>()
         val groups = p.currentTracks.groups
         val params = p.trackSelectionParameters
+        // This sitting: where it was resumed, how long it's played since, and a reminder after a while.
+        out += PRow.Head(if (ui.from >= 0) "Resumed from " + PlayClock.of(ui.from) + "  ·  " + PlayClock.of(ui.watched) + " watched" else "This sitting  ·  " + PlayClock.of(ui.watched) + " watched")
+        fun moveRemind(by: Int) {
+            val i = (REMIND.indexOf(ui.remindAfter).coerceAtLeast(0) + by).coerceIn(0, REMIND.lastIndex)
+            ui.remindAfter = REMIND[i]; reminded = ui.remindAfter > 0 && ui.watched >= ui.remindAfter * 60_000L; ui.ver++
+        }
+        out += PRow.Step("remind me after", if (ui.remindAfter == 0) "off" else "${ui.remindAfter} min", { moveRemind(-1) }, { moveRemind(1) })
         out += PRow.Head("Sound")
         groups.filter { it.type == C.TRACK_TYPE_AUDIO }.forEach { g ->
             for (i in 0 until g.length) if (g.isTrackSupported(i)) out += PRow.Pick(trackName(g.getTrackFormat(i), C.TRACK_TYPE_AUDIO), g.isTrackSelected(i)) {
@@ -1374,9 +1394,6 @@ class PlayerActivity : ComponentActivity() {
                     if (shownA > 0f) Column(Modifier.alpha(shownA), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (ui.note.isNotEmpty()) Text(ui.note, fontFamily = Mono, fontSize = T.meta, color = amber)
                         if (tv && !ui.choosing && !ui.playing && ui.target == null) Text("paused", fontFamily = Mono, fontSize = T.meta, color = amber)
-                        // A resumed sitting: where it picked up from, and how long you've watched since.
-                        if (ui.from >= 0 && ui.watched > 30_000) Text("from " + PlayClock.of(ui.from) + "  ·  " + (ui.watched / 60_000) + "m watched",
-                            fontFamily = Mono, fontSize = T.small, color = Color.White.copy(alpha = 0.6f))
                         SeekBar(at, ui.dur, ui.buffered, moving = ui.target != null, amber = amber)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1384,6 +1401,13 @@ class PlayerActivity : ComponentActivity() {
                         Text(PlayClock.of(at), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = amber)
                         if (ui.dur > 0) Text("  ·  " + PlayClock.of(ui.dur), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                         Spacer(Modifier.weight(1f))
+                        // Middle: a resumed sitting's own count, from zero (as the others look), and where it picked up.
+                        if (ui.from >= 0) Row(Modifier.alpha(leftA), verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(androidx.compose.material.icons.Icons.Outlined.History, white.copy(alpha = 0.75f), IconSize.tiny)
+                            Text(" " + PlayClock.of(ui.watched), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                            Text("  from " + PlayClock.of(ui.from), fontFamily = Mono, fontSize = T.small, color = white.copy(alpha = 0.5f))
+                        }
+                        if (ui.from >= 0) Spacer(Modifier.weight(1f))
                         // Right: time left with its filling circle (a tap on a phone keeps it on). Dimmed, its
                         // seconds fade out with the bar where they stand (nothing moves): "-2:27" stays, ":44" goes.
                         if (ui.dur > 0) Row(Modifier.then(if (tv) Modifier else Modifier.clickable { flipRing() }), verticalAlignment = Alignment.CenterVertically) {
@@ -1407,6 +1431,12 @@ class PlayerActivity : ComponentActivity() {
                 Modifier.align(Alignment.TopEnd).padding(top = top, end = side)
                     .alpha((1f - shownA) * 0.67f).then(if (tv) Modifier else Modifier.clickable { flipRing() })) {
                 Ends(white, amber, showNow = ui.corner == 3, showHalf = ui.corner == 3)
+            }
+            // The reminder: a soft note at the top, fading in and out by itself.
+            AnimatedVisibility(ui.reminding.isNotEmpty(), Modifier.align(Alignment.TopCenter).padding(top = top),
+                enter = fadeIn(Motion.fade(600)), exit = fadeOut(Motion.fade(1200))) {
+                Text(ui.reminding, fontFamily = Mono, fontSize = T.meta, color = amber,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
             // Just jumped a long way: a way back, bottom left (tap on a phone, Back on a TV).
             AnimatedVisibility(ui.undo != null && !ui.panel, Modifier.align(Alignment.BottomStart)
