@@ -17,6 +17,8 @@ object Tiers {
     const val MAIN = "main"
     const val TASTER = "taster"
     val ALL = listOf(STAPLE, SPECIALITY, MAIN, TASTER)
+    /** The three playlists you place titles in (Stremonino Bespoke); Tasters from before show as To try. */
+    val PICK = listOf(STAPLE, SPECIALITY, MAIN)
 
     /** Times of day, days, and occasions a title can be for. */
     const val MORNING = "morning"
@@ -27,6 +29,8 @@ object Tiers {
     const val TOGETHER = "together"
     const val FAMILY = "family"
     val WHENS = listOf(MORNING, DAYTIME, EVENING, WEEKEND, ME, TOGETHER, FAMILY)
+    /** Who it's for: the only tags offered now (the time of day is worked out for you). */
+    val OCCASIONS = listOf(ME, TOGETHER, FAMILY)
 
     class Entry(val id: String, val type: String, val name: String, val tier: String, val whens: Set<String>)
 
@@ -39,18 +43,18 @@ object Tiers {
         NextWatch.record(raw, NextWatch.removed(NextWatch.parse(raw), id) +
             (if (tier == null) emptyList() else listOf(NextWatch.Entry(id, type, name, tier, whens.filter { it in WHENS }.joinToString(",")))), ID)
 
-    fun name(tier: String) = when (tier) { STAPLE -> "Staple"; SPECIALITY -> "Speciality"; MAIN -> "Main"; TASTER -> "Taster"; else -> "" }
-    fun plural(tier: String) = when (tier) { STAPLE -> "Staples"; SPECIALITY -> "Speciality"; MAIN -> "Mains"; TASTER -> "Tasters"; else -> "" }
+    fun name(tier: String) = when (tier) { STAPLE -> "On repeat"; SPECIALITY -> "My thing"; MAIN -> "Big night"; TASTER -> "To try"; else -> "" }
+    fun plural(tier: String) = name(tier)
     fun line(tier: String) = when (tier) {
-        STAPLE -> "Dependable, rewatchable, on in the background"
-        SPECIALITY -> "Your niche, watched properly, usually alone"
-        MAIN -> "The big ones you look forward to, often together"
+        STAPLE -> "Easy comfort you put on without thinking"
+        SPECIALITY -> "The subjects you're properly into"
+        MAIN -> "The new and the special, given your full attention"
         TASTER -> "Heard about it, worth a go"
         else -> ""
     }
     fun whenName(w: String) = when (w) {
         MORNING -> "Mornings"; DAYTIME -> "Daytime"; EVENING -> "Evenings"; WEEKEND -> "Weekends"
-        ME -> "Me time"; TOGETHER -> "Together"; FAMILY -> "Family"; else -> w
+        ME -> "Just me"; TOGETHER -> "Together"; FAMILY -> "Family"; else -> w
     }
 
     private val UNSCRIPTED = listOf("documentary", "reality", "talk", "news", "stand-up", "stand up", "sport", "nature", "game show", "game-show")
@@ -70,8 +74,9 @@ object Tiers {
             type == "series" && has("comedy", "animation") && (minutes ?: 30.0) <= 35 -> STAPLE to "short comedy episodes, easy to dip into"
             recent && (type == "movie" || has("action", "adventure", "science fiction", "sci-fi", "fantasy", "drama", "thriller")) -> MAIN to "new and widely talked about"
             type == "movie" && has("action", "adventure", "science fiction", "sci-fi", "fantasy") && y != null && y >= thisYear - 3 -> MAIN to "a big, recent film"
-            score >= 7.5 -> TASTER to "well rated, worth a go"
-            else -> TASTER to "worth a go"
+            type == "movie" -> MAIN to "a film for a proper sit-down"
+            has("drama", "thriller", "crime", "mystery", "science fiction", "sci-fi", "fantasy") -> MAIN to "a story to follow"
+            else -> STAPLE to "easy to put on"
         }
     }
 

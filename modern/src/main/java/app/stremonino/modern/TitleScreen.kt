@@ -617,6 +617,21 @@ private fun Heads(
                     f?.cast?.take(3)?.takeIf { it.isNotEmpty() }?.joinToString(", "),
                 ).joinToString("  ·  ")
                 Text(people.ifEmpty { " " }, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
+                // Stremonino Bespoke: its chance for you, and where it sits or sounds like it'd go.
+                @Suppress("UNUSED_VARIABLE") val lv = Library.version
+                val chance = remember(m.id, f != null, lv) { TitleChance.line(m.id, f?.genres ?: m.genres) }
+                val placed = TiersModel.of(m.id)?.takeIf { it.tier in app.stremiolite.Tiers.PICK }
+                val where = if (placed != null) "In " + app.stremiolite.Tiers.name(placed.tier) +
+                        (if (placed.whens.isNotEmpty()) " · " + placed.whens.filter { it in app.stremiolite.Tiers.OCCASIONS }.joinToString(", ") { app.stremiolite.Tiers.whenName(it).lowercase() } else "")
+                    else if (f != null) remember(m.id) { PlaylistGuess.guess(m.id, f.type, f) }.let { (t, w) -> "Sounds like " + app.stremiolite.Tiers.name(t) + (if (w.isNotEmpty()) " · $w" else "") } else ""
+                val bits = listOfNotNull(chance, where.ifEmpty { null })
+                if (bits.isNotEmpty()) Text(androidx.compose.ui.text.buildAnnotatedString {
+                    bits.forEachIndexed { i, b ->
+                        if (i > 0) append("   ·   ")
+                        val pct = Regex("^\\d+%").find(b)?.value
+                        if (pct != null) { withStyle(androidx.compose.ui.text.SpanStyle(color = Ink.amber, fontWeight = FontWeight.Bold)) { append(pct) }; append(b.removePrefix(pct)) } else append(b)
+                    }
+                }, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1161,31 +1176,29 @@ private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (St
     val e = TiersModel.of(id)
     var tier by remember(id) { mutableStateOf(e?.tier) }
     var whens by remember(id) { mutableStateOf(e?.whens ?: emptySet()) }
-    val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-    val (sug, why) = app.stremiolite.Tiers.suggest(f?.type ?: type, f?.genres.orEmpty(), f?.runtime?.let { app.stremiolite.Best.minutes(it) },
-        f?.year.orEmpty(), f?.rating.orEmpty(), thisYear)
+    val (sug, why) = remember(id) { PlaylistGuess.guess(id, type, f) }
     val first = remember { androidx.compose.ui.focus.FocusRequester() }
     fun save(t: String?, w: Set<String>) { TiersModel.set(id, type, name, t, w) }
-    PanelShell("Survey · $name", if (tier == null) "Suggested: ${app.stremiolite.Tiers.name(sug)} (${why})" else app.stremiolite.Tiers.line(tier!!), close, focus = first) {
-        app.stremiolite.Tiers.ALL.forEach { t ->
+    PanelShell("Playlist · $name", if (tier == null || tier !in app.stremiolite.Tiers.PICK) "Sounds like ${app.stremiolite.Tiers.name(sug)} for you" + (if (why.isNotEmpty()) " · $why" else "") else app.stremiolite.Tiers.line(tier!!), close, focus = first) {
+        app.stremiolite.Tiers.PICK.forEach { t ->
             val chosen = tier == t
             val label = app.stremiolite.Tiers.name(t) + when { chosen -> "  ✓"; tier == null && t == sug -> "  · suggested"; else -> "" }
             Button(label, Modifier.fillMaxWidth().then(if ((tier ?: sug) == t) Modifier.focusRequester(first) else Modifier),
                 kind = if (chosen || (tier == null && t == sug)) Kind.Main else Kind.Second) {
-                tier = t; save(t, whens); say("${app.stremiolite.Tiers.name(t)}: it joins your Rotation")
+                tier = t; save(t, whens); say("In ${app.stremiolite.Tiers.name(t)}")
             }
             Text(app.stremiolite.Tiers.line(t), fontFamily = Body, fontSize = T.meta, color = Ink.dim, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
         }
         if (tier != null) {
-            Text("WHEN · OPTIONAL", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("WHO FOR · OPTIONAL", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                app.stremiolite.Tiers.WHENS.forEach { w ->
+                app.stremiolite.Tiers.OCCASIONS.forEach { w ->
                     ToolChip(Routine.name(w), on = w in whens) {
                         whens = if (w in whens) whens - w else whens + w; save(tier, whens)
                     }
                 }
             }
-            Button("Take it out of your tiers", Modifier.fillMaxWidth(), kind = Kind.Quiet) { tier = null; whens = emptySet(); save(null, emptySet()); say("Out of your tiers") }
+            Button("Take it out of ${app.stremiolite.Tiers.name(tier!!)}", Modifier.fillMaxWidth(), kind = Kind.Quiet) { tier = null; whens = emptySet(); save(null, emptySet()); say("Out of your playlists") }
         }
         // Like and Not for me, as before (For you still reads them); shown chosen at once.
         var v by remember(id) { mutableStateOf(LikesModel.of(id)) }
@@ -1369,8 +1382,8 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
         // The survey: where it fits (Staple, Speciality, Main, Taster), when, and Like or Not for me.
         val tierNow = TiersModel.of(id)
         RoundAction(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.HelpOutline,
-            tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Survey", tierNow != null, tv, at(4), circle = circle,
-            short = tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Survey") { open = "like" }
+            tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Playlist", tierNow != null, tv, at(4), circle = circle,
+            short = tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Playlist") { open = "like" }
         RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(5), circle = circle, side = Alignment.End) { open = "more" }
     }
     }
@@ -1505,7 +1518,7 @@ private fun ListsPanel(id: String, type: String, name: String, year: String, say
         // Ready-made: the four tiers (one at a time; choosing another moves it there).
         Text("Ready-made", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
         var tierHere by remember(id) { mutableStateOf(TiersModel.of(id)) }
-        app.stremiolite.Tiers.ALL.forEach { t ->
+        app.stremiolite.Tiers.PICK.forEach { t ->
             val there = tierHere?.tier == t
             Button(if (there) "✓  ${app.stremiolite.Tiers.plural(t)}" else app.stremiolite.Tiers.plural(t), Modifier.fillMaxWidth().firstOne(), kind = if (there) Kind.Main else Kind.Second) {
                 TiersModel.set(id, type, name, if (there) null else t, tierHere?.whens ?: emptySet())

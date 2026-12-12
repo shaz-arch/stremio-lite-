@@ -57,9 +57,9 @@ object Taste {
     /** The one-minute tastes survey (You › Watching › Your tastes): a question per tier, kept as one entry. */
     const val YOU = "you"
     val TASTES = listOf(
-        "Staples: what do you put on without thinking?" to listOf("Sitcoms", "Panel shows", "Cartoons", "Quiz shows", "Cooking", "Soaps"),
-        "Speciality: your subjects" to listOf("Sports docs", "Nature", "Stand-up", "True crime", "History", "Cars", "Music", "Science"),
-        "Mains: what gets you excited?" to listOf("Superheroes", "Big-name actors", "Sci-fi epics", "Thrillers", "Animation", "Fantasy"),
+        "On repeat: what do you put on without thinking?" to listOf("Sitcoms", "Panel shows", "Cartoons", "Quiz shows", "Cooking", "Soaps"),
+        "My thing: the subjects you're into" to listOf("Sports docs", "Nature", "Stand-up", "True crime", "History", "Cars", "Music", "Science"),
+        "Big night: what gets you excited?" to listOf("Superheroes", "Big-name actors", "Sci-fi epics", "Thrillers", "Animation", "Fantasy"),
     )
     val ADVENTURE = listOf("Close to home", "A bit different", "Surprise me")
 

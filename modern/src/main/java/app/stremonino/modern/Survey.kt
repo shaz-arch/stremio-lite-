@@ -47,9 +47,11 @@ object Survey {
 
     fun clear() { now = null }
 
-    fun save(a: Ask, stood: List<String>, deeper: List<String>, scale: String?, notWorked: List<String>) {
-        val verdict = Taste.verdict(stood, scale, a.kind, notWorked)
-        val answers = stood.map { "stood:$it" } + deeper.map { "kind:$it" } + listOfNotNull(scale?.let { "scale:${a.kind.scale.first}=$it" }) + notWorked.map { "not:$it" }
+    fun save(a: Ask, stood: List<String>, deeper: List<String>, scale: String?, notWorked: List<String>, kept: String? = null) {
+        // Kept in a playlist: you'd watch it again, so it counts as liked.
+        val verdict = if (kept != null) Taste.UP else Taste.verdict(stood, scale, a.kind, notWorked)
+        val answers = stood.map { "stood:$it" } + deeper.map { "kind:$it" } + listOfNotNull(scale?.let { "scale:${a.kind.scale.first}=$it" }) + notWorked.map { "not:$it" } +
+            listOfNotNull(kept?.let { "kept:$it" })
         if (Account.authKey != null) AccountLibrary.put(Account.authKey, Taste.with(AccountLibrary.raw(Taste.ID), a.id, a.type, a.name, verdict, answers))
         // The likes For you already reads, from the answers.
         when (verdict) {
@@ -67,7 +69,9 @@ object Survey {
 fun SurveyBar(tv: Boolean) {
     val a = Survey.now ?: return
     if (Autoplay.next != null) return
-    var step by remember(a) { mutableStateOf("stood") }
+    // Keep it? first (one tap into a playlist), unless it's in one already; "Tell us more" is the fuller survey.
+    var step by remember(a) { mutableStateOf(if (TiersModel.of(a.id)?.tier in app.stremiolite.Tiers.PICK) "stood" else "keep") }
+    val guess = remember(a) { PlaylistGuess.guess(a.id, a.type, runCatching { app.stremiolite.TitleDetails.known(a.type, a.id.substringBefore(':')) }.getOrNull()).first }
     var stood by remember(a) { mutableStateOf(listOf<String>()) }
     var deeper by remember(a) { mutableStateOf(listOf<String>()) }
     var notWorked by remember(a) { mutableStateOf(listOf<String>()) }
@@ -76,8 +80,25 @@ fun SurveyBar(tv: Boolean) {
     fun finish(scale: String?) { Survey.save(a, stood, deeper, scale, notWorked); Survey.clear() }
     PopCard(top = false, takesRemote = true, onDismiss = { Survey.clear() }) {
         LaunchedEffect(a, step) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } }
-        Text("SURVEY · ${a.name.uppercase()}", fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1)
+        Text("YOU WATCHED · ${a.name.uppercase()}", fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1)
         when (step) {
+            "keep" -> {
+                Text("Keep it?", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    app.stremiolite.Tiers.PICK.forEach { t ->
+                        Button(app.stremiolite.Tiers.name(t), if (t == guess) Modifier.focusRequester(focus) else Modifier, primary = t == guess) {
+                            TiersModel.set(a.id, a.type, a.name, t, TiersModel.of(a.id)?.whens ?: emptySet())
+                            Survey.save(a, emptyList(), emptyList(), null, emptyList(), kept = t); Survey.clear()
+                            Playback.note("In " + app.stremiolite.Tiers.name(t))
+                        }
+                    }
+                    Button("Not for me") { step = "not" }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button("Tell us more", kind = Kind.Quiet) { step = "stood" }
+                    Button("Skip", kind = Kind.Quiet) { Survey.clear() }
+                }
+            }
             "stood" -> {
                 Text("What stood out?", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -141,3 +141,41 @@ fun BespokeScreen(tv: Boolean, onOpen: (app.stremiolite.Meta) -> Unit) {
         }
     }
 }
+
+/**
+ * Which playlist a title sounds like for you: where it is already; else the playlist whose titles
+ * share most of its flavour ("like Frasier"); else a guess from what it is (core Tiers.suggest).
+ */
+object PlaylistGuess {
+    fun guess(id: String, type: String, f: app.stremiolite.Full?): Pair<String, String> {
+        TiersModel.of(id)?.takeIf { it.tier in Tiers.PICK }?.let { return it.tier to "" }
+        val tags = Flavour.known(id)
+        if (tags != null) {
+            var best: Triple<String, String, Int>? = null
+            TiersModel.all().filter { it.tier in Tiers.PICK && it.id != id }.forEach { e ->
+                val o = Flavour.overlap(Flavour.known(e.id), tags)
+                if (o >= 2 && (best == null || o > best!!.third)) best = Triple(e.tier, e.name, o)
+            }
+            best?.let { return it.first to "like ${it.second}" }
+        }
+        val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        return Tiers.suggest(f?.type ?: type, f?.genres.orEmpty(), f?.runtime?.let { app.stremiolite.Best.minutes(it) },
+            f?.year.orEmpty(), f?.rating.orEmpty(), thisYear)
+    }
+}
+
+/** A title's chance for you in one line ("81% for you · dry humour"); null until there's a taste to go on. */
+object TitleChance {
+    fun line(id: String, genres: List<String>): String? {
+        val you = TasteModel.profile()
+        if (you.empty) return null
+        val m = TasteScore.match(you, Flavour.known(id).orEmpty() + genres.map { it.lowercase() })
+        var prior = 0.0; var direct = 0
+        TiersModel.of(id)?.let { if (it.tier in Tiers.PICK) { prior += 1.5; direct += 2 } }
+        when (LikesModel.of(id)) { app.stremiolite.Likes.UP -> { prior += 3.0; direct += 3 }; app.stremiolite.Likes.DOWN -> return "not for you" }
+        val n = m.backing + direct
+        val c = Bespoke.chance(m.score, prior, n, Bespoke.bias(AccountLibrary.raw(Bespoke.ID)))
+        if (m.against != null && c < 50) return "$c% for you · not keen on ${m.against}"
+        return (if (Bespoke.sure(n)) "$c% for you" else "learning") + (m.why?.let { " · $it" } ?: "")
+    }
+}

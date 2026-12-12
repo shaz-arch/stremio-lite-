@@ -42,8 +42,8 @@ fun RoutineScreen(tv: Boolean) {
     fun next(part: String) {
         // Cycles: as usual, then each tier in turn.
         val now = Routine.lead(part)
-        val i = if (now == null) 0 else Tiers.ALL.indexOf(now) + 1
-        Routine.setLead(part, Tiers.ALL.getOrNull(i))
+        val i = if (now == null) 0 else Tiers.PICK.indexOf(now) + 1
+        Routine.setLead(part, Tiers.PICK.getOrNull(i))
     }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
