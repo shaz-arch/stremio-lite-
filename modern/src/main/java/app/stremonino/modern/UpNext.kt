@@ -111,7 +111,7 @@ object QuickAsk {
      * as not your taste. Within the question budget (AskBudget).
      */
     fun dropped(id: String, type: String, name: String, videoId: String, pos: Long, dur: Long) {
-        if (now != null || dur <= 0 || pos < 120_000 || !AskBudget.may()) return
+        if (!Extras.on || now != null || dur <= 0 || pos < 120_000 || !AskBudget.may()) return
         val pct = pos * 100 / dur
         val early = if (type == "movie") pct < 40 else {
             val p = videoId.split(':')

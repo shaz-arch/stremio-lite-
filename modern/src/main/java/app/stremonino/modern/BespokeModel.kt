@@ -169,7 +169,7 @@ object BespokeModel {
             val n = m.backing + (if (boost > 0) 2 else 0)
             Bespoke.Item(f.pick.id, f.pick.type, f.pick.name, f.pick.year, Bespoke.NEW, Bespoke.chance(m.score + boost, 0.0, n, bias),
                 Bespoke.sure(n), h?.why ?: m.why ?: f.note, h?.why ?: f.note, rank = i + 1, moved = moved[f.pick.id].orEmpty(),
-                note = listOfNotNull(f.note, h?.why).joinToString(" · "))
+                note = f.note)
         }
 
         val out = linkedMapOf(Bespoke.ESSENTIALS to essentials, Bespoke.FOR_YOU to forYou, Bespoke.NEW to new)
@@ -279,8 +279,8 @@ object TitleChance {
         when (LikesModel.of(id)) { app.stremiolite.Likes.UP -> { prior += 3.0; direct += 3 }; app.stremiolite.Likes.DOWN -> return C(5, "not for you") }
         val n = m.backing + direct
         val c = Bespoke.chance(m.score, prior, n, Bespoke.bias(AccountLibrary.raw(Bespoke.ID)))
-        if (m.against != null && c < 50) return C(c, "$c% for you · not keen on ${m.against}")
-        return C(c, (if (Bespoke.sure(n)) "$c% for you" else "learning") + (m.why?.let { " · $it" } ?: ""))
+        if (m.against != null && c < 50 && Bespoke.sure(n)) return C(c, "$c% for you")
+        return C(c, if (Bespoke.sure(n)) "$c% for you" else "")
     }
 }
 
@@ -329,5 +329,64 @@ object StartOver {
         Shared.forget("welcome.", "top10.", "ask.", "survey.")
         BespokeModel.forget()
         app.stremiolite.DebugLog.add("Start over (" + (if (keepLists) "kept playlists and Basket" else "everything") + ")")
+    }
+}
+
+/**
+ * The extras (the Genie, the small questions, this-or-that, Help me choose, the Essentials and
+ * Something for you rows): off unless switched on in Your tastes, while threads and Your Top 10 are
+ * got right.
+ */
+object Extras {
+    val on: Boolean get() = Shared.flag("extras")
+}
+
+/**
+ * Threads from what you loved (core [Threads]): the titles you loved most recently (kept or liked in a
+ * survey, in a playlist, liked, finished), up to six, each with its connected titles found in the
+ * background one at a time, unseen ones only.
+ */
+object ThreadsModel {
+    var version by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+    @Volatile private var busy = false
+    private val tried = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    class Seed(val id: String, val type: String, val name: String)
+
+    /** Your loved titles, most recent first. */
+    fun seeds(): List<Seed> {
+        val out = LinkedHashMap<String, Seed>()
+        Taste.parse(AccountLibrary.raw(Taste.ID)).filter { it.verdict == Taste.UP && it.id != Taste.YOU }.asReversed().forEach { out.getOrPut(it.id) { Seed(it.id, it.type, it.name) } }
+        runCatching { app.stremiolite.Signals.all() }.getOrDefault(emptyList()).filter { it.finished > 0 || it.binge >= 3 }.sortedByDescending { it.lastPlay }
+            .forEach { out.getOrPut(it.id) { Seed(it.id, it.type, it.name) } }
+        TiersModel.all().filter { it.tier in Tiers.PICK }.asReversed().forEach { out.getOrPut(it.id) { Seed(it.id, it.type, it.name) } }
+        runCatching { LikesModel.all() }.getOrDefault(emptyList()).filter { it.verdict == app.stremiolite.Likes.UP }.asReversed()
+            .forEach { out.getOrPut(it.id) { Seed(it.id, it.type, it.name) } }
+        return out.values.filter { it.id.startsWith("tt") }.take(6)
+    }
+
+    private fun seen(id: String): Boolean = Library.info(id)?.let { it.filmWatched || it.lastWatched > 0 } == true
+
+    /** A loved title's threads (unseen only), or null while they're being found. */
+    fun of(s: Seed): List<app.stremiolite.Threads.Link>? = app.stremiolite.Threads.known(s.id)?.filter { !seen(it.id) }
+
+    /** The thread from one of your loved titles to [id] ("Like The Gentlemen: …"), if there is one. */
+    fun to(id: String): String? = app.stremiolite.Threads.threadTo(id, seeds().map { it.id to it.name })
+
+    /** Finds the threads not found yet, one loved title at a time. */
+    fun ensure() {
+        if (busy) return
+        val gemini = Shared.text("geminiKey"); val tmdb = Shared.text("tmdbKey")
+        if (tmdb.isBlank()) return
+        val todo = seeds().firstOrNull { app.stremiolite.Threads.known(it.id) == null && it.id !in tried } ?: return
+        busy = true; tried += todo.id
+        val year = Library.info(todo.id)?.let { "" }.orEmpty()
+        ModernPlatform.async({ app.stremiolite.Threads.find(gemini, tmdb, todo.id, todo.type, todo.name, year) }) { r ->
+            busy = false
+            r.getOrNull()?.let { links -> FlavourModel.want(links.map { Flavour.Title(it.id, it.name, it.year, it.type) }) }
+            version++
+            ensure()
+        }
     }
 }

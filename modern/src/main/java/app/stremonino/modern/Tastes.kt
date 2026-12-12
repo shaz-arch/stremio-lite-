@@ -60,7 +60,9 @@ fun TastesScreen(tv: Boolean) {
                 ToolChip("Open Stremonino Bespoke", on = false) { Pages.open(BespokePage) }
                 // The welcome again (three favourites and the this-or-thats): adds to what it knows, takes nothing away.
                 ToolChip("Run the welcome again", on = false) { Pages.open(WelcomePage) }
-                ToolChip("Play the Genie", on = false) { Pages.open(GeniePage) }
+                if (Extras.on) ToolChip("Play the Genie", on = false) { Pages.open(GeniePage) }
+                var ex by remember { mutableStateOf(Extras.on) }
+                ToolChip(if (ex) "Extras: on" else "Extras: off", on = ex) { ex = !ex; Shared.putFlag("extras", ex); BespokeModel.ensureNow() }
                 var confirm by remember { mutableStateOf(false) }
                 ToolChip("Start over", on = false) { confirm = true }
                 if (confirm) ActionPanel("Start over?", "Wipes what Stremonino has learnt about your taste, on every device. It can't be undone.", listOf(

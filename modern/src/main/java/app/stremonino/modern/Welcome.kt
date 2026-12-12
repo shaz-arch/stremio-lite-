@@ -124,16 +124,16 @@ fun WelcomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         when (step) {
             "start" -> {
                 ScreenTop("Help us get to know you", tv, back = { Pages.back() },
-                    line = "A few quick questions about what you watch (skip any). Or play the Genie: think of something you love and it tries to guess it.")
-                Button("Let's start", Modifier.focusRequester(focus), primary = true) { step = if (key.isBlank()) "flip" else "watching" }
-                Button("Play the Genie instead") { step = "genie" }
+                    line = "Three quick questions about what you watch (skip any): it finds what's connected to what you love.")
+                Button("Let's start", Modifier.focusRequester(focus), primary = true) { step = if (key.isBlank()) "done" else "watching" }
+                if (Extras.on) Button("Play the Genie instead") { step = "genie" }
                 Button("Not now", kind = Kind.Quiet) { Shared.putFlag("welcome.done", true); Pages.back() }
             }
             "watching" -> PickStep(tv, focus, key, "What are you watching at the moment?", "Pick up to three, from Continue watching or a search.",
                 remember { Library.continuing().take(12).map { app.stremiolite.ForYou.Pick(it.id, it.type, it.name, "") } }) { picks ->
                 picks.forEach { favourite(it, "now:watching") }
                 watching.clear(); watching.addAll(picks)
-                step = if (picks.isEmpty()) "want" else "pairs"
+                step = if (picks.isEmpty() || !Extras.on) "want" else "pairs"
             }
             "pairs" -> PairsStep(tv, focus, key, watching) { step = "want" }
             "want" -> {
@@ -154,7 +154,7 @@ fun WelcomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 picks.forEach { favourite(it, "fav:loved") }
                 app.stremiolite.DebugLog.add("Welcome: watching " + watching.joinToString(", ") { it.name } + "; loved " + picks.joinToString(", ") { it.name })
                 BespokeModel.ensureNow()
-                step = "flip"
+                step = if (Extras.on) "flip" else "done"
             }
             "flip" -> FlipCards(tv, focus) { step = "done" }
             else -> {
@@ -162,7 +162,7 @@ fun WelcomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                     line = "Your Top 10 and Something for you are being made now. They get sharper as you watch: keep what you love, and answer the odd question when it suits you.")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button("See Stremonino Bespoke", Modifier.focusRequester(focus), primary = true) { finish(); Pages.open(BespokePage) }
-                    Button("Play the Genie") { step = "genie" }
+                    if (Extras.on) Button("Play the Genie") { step = "genie" }
                     Button("Done", kind = Kind.Quiet) { finish() }
                 }
             }

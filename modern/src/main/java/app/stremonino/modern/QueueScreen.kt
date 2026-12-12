@@ -1792,7 +1792,12 @@ private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
     val slots = listOfNotNull(
         top.getOrNull(0)?.let { Slot("YOUR TOP 10 · #1", it) },
         top.getOrNull(1)?.let { Slot("YOUR TOP 10 · #2", it) } ?: l?.get(app.stremiolite.Bespoke.FOR_YOU)?.firstOrNull()?.let { Slot("GOOD GUESS · FOR YOU", it) },
-        BespokeModel.essentialsNow().firstOrNull()?.let { Slot("SAFE BET · YOUR ESSENTIALS", it) },
+        // Third: a thread from something you loved (with the extras on, a safe bet from your essentials).
+        if (Extras.on) BespokeModel.essentialsNow().firstOrNull()?.let { Slot("SAFE BET · YOUR ESSENTIALS", it) }
+        else ThreadsModel.seeds().firstNotNullOfOrNull { s -> ThreadsModel.of(s)?.firstOrNull()?.let { k ->
+            Slot("BECAUSE YOU LOVED " + s.name.uppercase(), app.stremiolite.Bespoke.Item(k.id, k.type, k.name, k.year, "thread",
+                TitleChance.of(k.id, emptyList())?.chance ?: 50, TitleChance.of(k.id, emptyList())?.text?.isNotEmpty() == true, null))
+        } },
     )
     var choosing by remember { mutableStateOf(false) }
     if (choosing) ActionPanel("Picked for you", "Who's watching? It picks for that, until the next part of the day.",

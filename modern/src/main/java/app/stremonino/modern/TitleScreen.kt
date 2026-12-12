@@ -620,7 +620,7 @@ private fun Heads(
                 Text(people.ifEmpty { " " }, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
                 // Stremonino Bespoke: its chance for you, and where it sits or sounds like it'd go.
                 @Suppress("UNUSED_VARIABLE") val lv = Library.version
-                val chance = remember(m.id, f != null, lv) { TitleChance.line(m.id, f?.genres ?: m.genres) }
+                val chance = remember(m.id, f != null, lv) { listOfNotNull(TitleChance.line(m.id, f?.genres ?: m.genres)?.ifEmpty { null }, ThreadsModel.to(m.id)).joinToString("  ·  ").ifEmpty { null } }
                 val placed = TiersModel.of(m.id)?.takeIf { it.tier in app.stremiolite.Tiers.PICK }
                 val where = if (placed != null) "In " + app.stremiolite.Tiers.name(placed.tier) +
                         (if (placed.whens.isNotEmpty()) " · " + placed.whens.filter { it in app.stremiolite.Tiers.OCCASIONS }.joinToString(", ") { app.stremiolite.Tiers.whenName(it).lowercase() } else "")
@@ -1216,7 +1216,7 @@ private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (St
         }
         // Its chance for you, and whether that's right: each answer teaches it (and checks its chances).
         val c = remember(id) { TitleChance.of(id, f?.genres.orEmpty()) }
-        if (c != null) {
+        if (c != null && Extras.on) {
             var said by remember(id) { mutableStateOf("") }
             Text(c.text.uppercase() + " · RIGHT?", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

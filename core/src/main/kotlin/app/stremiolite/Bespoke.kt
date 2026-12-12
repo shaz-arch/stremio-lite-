@@ -35,8 +35,8 @@ object Bespoke {
                val rank: Int = 0, val moved: String = "", val note: String = "") {
         /** "84% · dry humour" (or "learning · …" while it's unsure); in Your Top 10, "1 ▲3 · 84% · in cinemas". */
         fun caption(): String =
-            if (rank > 0) "$rank" + (if (moved.isNotEmpty()) " $moved" else "") + " · " + (if (sure) "$chance% · " else "") + note
-            else (if (sure) "$chance%" else "learning") + (why?.let { " · $it" } ?: "")
+            if (rank > 0) "$rank" + (if (moved.isNotEmpty()) " $moved" else "") + (if (sure) " · $chance%" else "") + (if (note.isNotEmpty()) " · $note" else "")
+            else if (sure) "$chance%" else ""
     }
 
     /**

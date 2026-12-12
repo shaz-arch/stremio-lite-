@@ -73,7 +73,7 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     // Can't decide? after four minutes here without playing (once a visit, and only with tiers to pick from).
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(4 * 60_000L)
-        if (!CantDecide.shownThisVisit && TiersModel.all().isNotEmpty() && TitleOpen.id == null) { CantDecide.shownThisVisit = true; CantDecide.open = true }
+        if (Extras.on && !CantDecide.shownThisVisit && TiersModel.all().isNotEmpty() && TitleOpen.id == null) { CantDecide.shownThisVisit = true; CantDecide.open = true }
     }
     CantDecideCard(onOpen)
     val pad = Space.side(tv)

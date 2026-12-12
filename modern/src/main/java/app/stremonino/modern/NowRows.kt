@@ -34,12 +34,38 @@ object NowRows {
         PosterRow(addon, app.stremiolite.Addon.Catalog("all", "bespoke-$id", app.stremiolite.Bespoke.name(id), emptyList()),
             app.stremiolite.Bespoke.name(id), app.stremiolite.Bespoke.line(id))
     }
+    private fun threadRow(s: ThreadsModel.Seed) = made.getOrPut("thread-" + s.id) {
+        PosterRow(addon, app.stremiolite.Addon.Catalog("all", "thread-${s.id}", "Because you loved ${s.name}", emptyList()),
+            "Because you loved ${s.name}", "Connected by what you loved about it")
+    }
+    private fun fill(r: PosterRow, items: List<Meta>, captions: Map<String, String>) {
+        if (r.items?.map { it.id } != items.map { it.id }) { r.items = items; r.captions = captions }
+    }
 
-    /** The rows for now (none until Bespoke has something); their posters filled here. */
+    /**
+     * The rows for now: Your Top 10, then a row of threads for each title you loved lately ("Because you
+     * loved The Gentlemen"); with the extras on, your essentials and Something for you too.
+     */
     fun rows(): List<PosterRow> {
         BespokeModel.ensure()
-        val l = BespokeModel.lists ?: return emptyList()
-        return BespokeModel.order().mapNotNull { k ->
+        ThreadsModel.ensure()
+        @Suppress("UNUSED_VARIABLE") val tv = ThreadsModel.version
+        val out = ArrayList<PosterRow>()
+        val l = BespokeModel.lists
+        l?.get(app.stremiolite.Bespoke.NEW)?.takeIf { it.isNotEmpty() }?.let { items ->
+            val r = row(app.stremiolite.Bespoke.NEW)
+            fill(r, items.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) }, items.associate { it.id to it.caption() })
+            out += r
+        }
+        ThreadsModel.seeds().forEach { s ->
+            val links = ThreadsModel.of(s)?.takeIf { it.isNotEmpty() } ?: return@forEach
+            val r = threadRow(s)
+            fill(r, links.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
+                links.associate { k -> k.id to (TitleChance.of(k.id, emptyList())?.takeIf { it.text.isNotEmpty() }?.let { "${it.chance}%" } ?: "") })
+            out += r
+        }
+        if (!Extras.on || l == null) return out
+        return out + BespokeModel.order().filter { it != app.stremiolite.Bespoke.NEW }.mapNotNull { k ->
             val items = if (k == app.stremiolite.Bespoke.ESSENTIALS) BespokeModel.essentialsNow() else l[k].orEmpty()
             if (items.isEmpty()) return@mapNotNull null
             val r = row(k)
