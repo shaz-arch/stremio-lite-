@@ -129,6 +129,9 @@ object MyQueue {
         )
         // Checked straight away in the background, so it's ready to decide in Check out.
         if (adding) checkQueue { true }
+        // What you're committing to: counts for your taste and interests (and coming out unplayed, a little against).
+        runCatching { app.stremiolite.Signals.basket(id, type, name, adding) }
+        if (adding) { FlavourModel.want(listOf(app.stremiolite.Flavour.Title(id, name, year, type))) }
     }
 
     fun toggleNext(id: String, type: String, name: String, year: String, show: String = "") {
@@ -306,7 +309,11 @@ object MyQueue {
     }
 
     /** Once a title has somewhere to go (Next watch, Waiting), it's decided: out of the basket and Check Out. */
-    fun outOfBasket(id: String) { if (inBasket(id)) put(Queue.withoutBasket(AccountLibrary.raw(Basket.ID), id)) }
+    fun outOfBasket(id: String) {
+        if (!inBasket(id)) return
+        put(Queue.withoutBasket(AccountLibrary.raw(Basket.ID), id))
+        runCatching { app.stremiolite.Signals.of(id)?.let { app.stremiolite.Signals.basket(id, it.type, it.name, false) } }
+    }
 
     /** "Tell me when a better version appears": notes what Play best would pick now, so the check knows what to beat. */
     fun waitForBetter(id: String, type: String, name: String, year: String, done: (String) -> Unit) {

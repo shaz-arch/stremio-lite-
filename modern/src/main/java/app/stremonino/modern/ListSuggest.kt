@@ -84,7 +84,10 @@ object TasteModel {
         val now = System.currentTimeMillis()
         cached?.let { (r, at, p) -> if (r == raw && now - at < 60_000) return p }
         val no = runCatching { LikesModel.all().filter { it.verdict == app.stremiolite.Likes.DOWN }.map { it.id } }.getOrDefault(emptyList())
-        val sig = runCatching { app.stremiolite.Signals.weights() }.getOrDefault(emptyMap())
+        val sig = HashMap(runCatching { app.stremiolite.Signals.weights() }.getOrDefault(emptyMap()))
+        // Already in your Basket (from before it was tracked): committing to it counts too.
+        runCatching { app.stremiolite.Basket.parse(app.stremiolite.AccountLibrary.raw(app.stremiolite.Basket.ID)) }.getOrDefault(emptyList())
+            .forEach { if (it.id !in sig) sig[it.id] = 0.8 }
         val p = app.stremiolite.TasteScore.build(raw, { app.stremiolite.Flavour.known(it) }, no, sig)
         cached = Triple(raw, now, p)
         return p
@@ -155,7 +158,8 @@ object FlavourModel {
 
     @Synchronized fun want(titles: List<app.stremiolite.Flavour.Title>) {
         if (Shared.text("geminiKey").isBlank() && Shared.text("tmdbKey").isBlank()) return
-        titles.filter { it.id.startsWith("tt") && app.stremiolite.Flavour.known(it.id) == null }.forEach { waiting.putIfAbsentCompat(it.id, it) }
+        titles.filter { it.id.startsWith("tt") && (app.stremiolite.Flavour.known(it.id) == null || app.stremiolite.Interests.people(it.id) == null) }
+            .forEach { waiting.putIfAbsentCompat(it.id, it) }
         kick()
     }
 
@@ -165,25 +169,32 @@ object FlavourModel {
         if (busy || waiting.isEmpty()) return
         val now = System.currentTimeMillis() / 3_600_000L
         if (now != hour) { hour = now; sent = 0 }
-        if (sent >= 6) return
+        if (sent >= 10) return
         sent++
         busy = true
         val batch = waiting.values.take(25)
         batch.forEach { waiting.remove(it.id) }
         // Gemini when there's a key (richer words), else TMDB's keywords.
         val gemini = Shared.text("geminiKey")
+        val tmdb = Shared.text("tmdbKey")
         ModernPlatform.async({
-            if (gemini.isNotBlank()) app.stremiolite.Flavour.describe(gemini, batch) else app.stremiolite.Flavour.keywords(Shared.text("tmdbKey"), batch)
+            // Who's in them too (for your interests in people), with the TMDB key.
+            if (tmdb.isNotBlank()) runCatching { app.stremiolite.Interests.fetch(tmdb, batch) }
+            if (gemini.isNotBlank()) app.stremiolite.Flavour.describe(gemini, batch) else app.stremiolite.Flavour.keywords(tmdb, batch)
         }) { r ->
             app.stremiolite.DebugLog.add("Flavour (" + (if (gemini.isNotBlank()) "Gemini" else "TMDB keywords") + "): ${r.getOrNull() ?: 0} of ${batch.size} described" + (r.exceptionOrNull()?.let { " (" + it.message + ")" } ?: ""))
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ synchronized(this) { busy = false }; kick() }, 60_000)
         }
     }
 
-    /** Your tiered titles, described first (once, after the app has settled). */
+    /** Your playlists, Basket and liked titles, described first (once, after the app has settled). */
     fun start() {
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            want(TiersModel.all().map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) })
+            val basket = runCatching { app.stremiolite.Basket.parse(app.stremiolite.AccountLibrary.raw(app.stremiolite.Basket.ID)) }.getOrDefault(emptyList())
+            val liked = app.stremiolite.Taste.parse(app.stremiolite.AccountLibrary.raw(app.stremiolite.Taste.ID)).filter { it.verdict == app.stremiolite.Taste.UP }
+            want(TiersModel.all().map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) } +
+                basket.map { app.stremiolite.Flavour.Title(it.id, it.name, it.year, it.type) } +
+                liked.map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) })
         }, 90_000)
     }
 }

@@ -66,6 +66,9 @@ fun TastesScreen(tv: Boolean) {
                     if (l.isNotEmpty()) Text("Leans towards: " + l.joinToString(", "), fontFamily = Body, fontSize = T.label, color = Ink.dim)
                     if (a.isNotEmpty()) Text("Steers clear of: " + a.joinToString(", "), fontFamily = Body, fontSize = T.label, color = Ink.dim)
                 }
+                val i = remember { InterestsModel.found() }
+                if (i.subjects.isNotEmpty()) Text("Into: " + i.subjects.take(6).joinToString(", ") { it.name }, fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                if (i.people.isNotEmpty()) Text("People you follow: " + i.people.take(6).joinToString(", ") { it.name }, fontFamily = Body, fontSize = T.label, color = Ink.dim)
             }
         }
         item(key = "adventure") {

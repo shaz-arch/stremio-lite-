@@ -30,6 +30,31 @@ import app.stremiolite.Tiers
  * Your essentials from what you've liked and tiered; Something for you from titles like those;
  * Something new from what's trending and just out. No title is in two lists.
  */
+/**
+ * Your interests (core Interests): subjects and people from the titles you've shown you like, with how
+ * clearly (liked or kept 3, a playlist or liked elsewhere 2, your Basket 1.5, what you did up to 1.5),
+ * worked out again at most once a minute.
+ */
+object InterestsModel {
+    @Volatile private var cached: Pair<Long, app.stremiolite.Interests.Found>? = null
+
+    fun found(): app.stremiolite.Interests.Found {
+        cached?.let { if (System.currentTimeMillis() - it.first < 60_000) return it.second }
+        val w = LinkedHashMap<String, app.stremiolite.Interests.Liked>()
+        fun add(id: String, name: String, weight: Double) { val o = w[id]; if (o == null || o.weight < weight) w[id] = app.stremiolite.Interests.Liked(id, name, weight) }
+        Taste.parse(AccountLibrary.raw(Taste.ID)).filter { it.verdict == Taste.UP && it.id != Taste.YOU }.forEach { add(it.id, it.name, 3.0) }
+        TiersModel.all().filter { it.tier in Tiers.PICK }.forEach { add(it.id, it.name, 2.0) }
+        runCatching { LikesModel.all() }.getOrDefault(emptyList()).filter { it.verdict == app.stremiolite.Likes.UP }.forEach { add(it.id, it.name, 2.0) }
+        runCatching { app.stremiolite.Basket.parse(AccountLibrary.raw(app.stremiolite.Basket.ID)) }.getOrDefault(emptyList()).forEach { add(it.id, it.name, 1.5) }
+        runCatching { app.stremiolite.Signals.all() }.getOrDefault(emptyList()).forEach { s ->
+            val x = app.stremiolite.Signals.weight(s); if (x >= 0.6) add(s.id, s.name, (x * 1.5).coerceAtMost(1.5))
+        }
+        val f = app.stremiolite.Interests.find(w.values.toList(), { Flavour.known(it) }, { app.stremiolite.Interests.people(it) })
+        cached = System.currentTimeMillis() to f
+        return f
+    }
+}
+
 object BespokeModel {
     var lists by androidx.compose.runtime.mutableStateOf<Map<String, List<Bespoke.Item>>?>(null)
     @Volatile private var builtAt = 0L
@@ -115,11 +140,16 @@ object BespokeModel {
         val region = java.util.Locale.getDefault().country.ifBlank { "GB" }
         val fresh = if (key.isBlank()) emptyList() else runCatching { app.stremiolite.ForYou.fresh(key, region) }.getOrDefault(emptyList())
         FlavourModel.want(fresh.map { Flavour.Title(it.pick.id, it.pick.name, it.pick.year, it.pick.type) })
+        // Your interests (subjects, people) get a new title noticed; your taste decides how much it suits you.
+        val interests = InterestsModel.found()
+        val hits = HashMap<String, app.stremiolite.Interests.Hit>()
         val ranked = fresh.filter { it.pick.id.startsWith("tt") && it.pick.id !in down && !(it.pick.type == "movie" && Library.info(it.pick.id)?.filmWatched == true) }
             .mapNotNull { f ->
                 val m = fit(f.pick.id, f.genres)
                 if (m.against != null && m.score < -1) return@mapNotNull null
-                val c = Bespoke.chance(m.score, 0.0, m.backing, bias)
+                val h = app.stremiolite.Interests.hit(interests, Flavour.known(f.pick.id).orEmpty(), app.stremiolite.Interests.people(f.pick.id).orEmpty())
+                hits[f.pick.id] = h
+                val c = Bespoke.chance(m.score + h.boost, 0.0, m.backing + (if (h.boost > 0) 2 else 0), bias)
                 Triple(f, m, c + 2.0 * kotlin.math.ln(1.0 + f.popularity))
             }.sortedByDescending { it.third }
         val top = ArrayList<Triple<app.stremiolite.ForYou.Fresh, TasteScore.Match, Double>>()
@@ -131,8 +161,12 @@ object BespokeModel {
         }
         val moved = Top10Moves.moves(top.map { it.first.pick.id })
         val new = top.mapIndexed { i, (f, m, _) ->
-            Bespoke.Item(f.pick.id, f.pick.type, f.pick.name, f.pick.year, Bespoke.NEW, Bespoke.chance(m.score, 0.0, m.backing, bias),
-                Bespoke.sure(m.backing), m.why ?: f.note, f.note, rank = i + 1, moved = moved[f.pick.id].orEmpty(), note = f.note)
+            val h = hits[f.pick.id]
+            val boost = h?.boost ?: 0.0
+            val n = m.backing + (if (boost > 0) 2 else 0)
+            Bespoke.Item(f.pick.id, f.pick.type, f.pick.name, f.pick.year, Bespoke.NEW, Bespoke.chance(m.score + boost, 0.0, n, bias),
+                Bespoke.sure(n), h?.why ?: m.why ?: f.note, h?.why ?: f.note, rank = i + 1, moved = moved[f.pick.id].orEmpty(),
+                note = listOfNotNull(f.note, h?.why).joinToString(" · "))
         }
 
         val out = linkedMapOf(Bespoke.ESSENTIALS to essentials, Bespoke.FOR_YOU to forYou, Bespoke.NEW to new)
