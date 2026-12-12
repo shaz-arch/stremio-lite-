@@ -1814,12 +1814,22 @@ private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
     val shape = RoundedCornerShape(16.dp)
     val ring = rememberFocus()
     val s = slides.getOrNull(at.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))
-    Box(Modifier.padding(horizontal = pad).fillMaxWidth().height(220.dp).focusLook(ring, shape).clip(shape).background(Ink.raised)
+    // On the stick See more is its own stop: Right from the last title (or from the only one) goes to it, Left comes back.
+    val seeMore = remember { androidx.compose.ui.focus.FocusRequester() }
+    val bannerReq = remember { androidx.compose.ui.focus.FocusRequester() }
+    var onBanner by remember { mutableStateOf(false) }
+    var onMore by remember { mutableStateOf(false) }
+    Box(Modifier.padding(horizontal = pad).fillMaxWidth().height(220.dp).focusRequester(bannerReq)
+        .onFocusChanged { onBanner = it.isFocused }.focusLook(ring, shape).clip(shape).background(Ink.raised)
         .onPreviewKeyEvent { k ->
-            if (k.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || slides.size < 2) return@onPreviewKeyEvent false
+            if (k.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            if (onMore) return@onPreviewKeyEvent if (k.key == androidx.compose.ui.input.key.Key.DirectionLeft) { runCatching { bannerReq.requestFocus() }; true } else false
+            if (!onBanner) return@onPreviewKeyEvent false
             when (k.key) {
-                androidx.compose.ui.input.key.Key.DirectionLeft -> { held = true; at = (at - 1 + slides.size) % slides.size; true }
-                androidx.compose.ui.input.key.Key.DirectionRight -> { held = true; at = (at + 1) % slides.size; true }
+                androidx.compose.ui.input.key.Key.DirectionLeft -> if (slides.size < 2) false else { held = true; at = (at - 1 + slides.size) % slides.size; true }
+                androidx.compose.ui.input.key.Key.DirectionRight ->
+                    if (slides.size < 2 || at == slides.size - 1) { if (seeds.isNotEmpty()) { held = true; runCatching { seeMore.requestFocus() }; true } else false }
+                    else { held = true; at = (at + 1) % slides.size; true }
                 else -> false
             }
         }
@@ -1851,8 +1861,14 @@ private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
                     Box(Modifier.width(w).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i == at) Ink.amber else Ink.onScrim.copy(alpha = 0.5f)))
                 }
             }
-            if (seeds.isNotEmpty()) Text("See more ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = Ink.amber,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Pages.open(TierPage(lead)) }.padding(horizontal = 6.dp, vertical = 2.dp))
+            if (seeds.isNotEmpty()) {
+                val moreRing = rememberFocus()
+                Text("See more ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = if (moreRing.on) Ink.onAmber else Ink.amber,
+                    modifier = Modifier.focusRequester(seeMore).onFocusChanged { onMore = it.isFocused }
+                        .focusLook(moreRing, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp))
+                        .background(if (moreRing.on) Ink.amber else Color.Transparent)
+                        .clickable { Pages.open(TierPage(lead)) }.padding(horizontal = 8.dp, vertical = 3.dp))
+            }
         }
     }
 }

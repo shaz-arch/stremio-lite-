@@ -48,16 +48,26 @@ object ListSuggest {
         }
         // How each feels (Gemini, worked out in the background): picks that share the list's flavour come up among equals.
         val taste = seeds.flatMap { app.stremiolite.Flavour.known(it.id).orEmpty() }.toHashSet()
+        // Your tastes (the survey, and what stood out after watching), as words to find in a pick's flavour.
+        val you = app.stremiolite.Taste.profile(app.stremiolite.AccountLibrary.raw(app.stremiolite.Taste.ID))
+        fun yours(id: String) = app.stremiolite.Flavour.known(id)?.count { tag -> you.any { it in tag } } ?: 0
+        val seedByName = seeds.associateBy { it.name }
         FlavourModel.want(seeds.map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) } +
             count.values.map { (p, _) -> app.stremiolite.Flavour.Title(p.id, p.name, p.year, p.type) })
         val no = LikesModel.all().filter { it.verdict == app.stremiolite.Likes.DOWN }.mapTo(HashSet()) { it.id }
         return count.values.filter { (p, _) -> p.id !in exclude && p.id !in no && !(p.type == "movie" && Library.info(p.id)?.filmWatched == true) }
             // Most of yours first; among equals, each seed's best, then each seed's second… (a mix, not one seed's list).
             .sortedWith(compareByDescending<Pair<ForYou.Pick, MutableList<String>>> { it.second.size }
-                .thenByDescending { app.stremiolite.Flavour.overlap(app.stremiolite.Flavour.known(it.first.id), taste).coerceAtMost(3) }
+                .thenByDescending { app.stremiolite.Flavour.overlap(app.stremiolite.Flavour.known(it.first.id), taste).coerceAtMost(3) + yours(it.first.id).coerceAtMost(2) }
                 .thenBy { place[it.first.id] ?: 0 })
             .take(max)
-            .map { (p, by) -> Pick(p.id, p.type, p.name, p.year, by.size, if (by.size >= 2) "like ${by.size} of yours" else "like ${by.first()}") }
+            .map { (p, by) ->
+                // Why, when the flavours say: what it shares with the title it's like ("dry humour · like Frasier").
+                val seedTags = seedByName[by.first()]?.let { app.stremiolite.Flavour.known(it.id) }.orEmpty()
+                val shared = app.stremiolite.Flavour.known(p.id)?.firstOrNull { it in seedTags }
+                val like = if (by.size >= 2) "like ${by.size} of yours" else "like ${by.first()}"
+                Pick(p.id, p.type, p.name, p.year, by.size, if (shared != null) "$shared · $like" else like)
+            }
     }
 }
 

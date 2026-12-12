@@ -1,0 +1,68 @@
+package app.stremonino.modern
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.stremiolite.AccountLibrary
+import app.stremiolite.Taste
+
+/** You › Watching › Your tastes: the one-minute survey, a question per tier; each press counts at once (on the account). */
+object TastesPage : Page()
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun TastesScreen(tv: Boolean) {
+    val start = remember {
+        Taste.parse(AccountLibrary.raw(Taste.ID)).firstOrNull { it.id == Taste.YOU }?.answers.orEmpty()
+            .filter { it.startsWith("taste:") || it.startsWith("adventure:") }
+    }
+    var picked by remember { mutableStateOf(start.toSet()) }
+    fun save(p: Set<String>) {
+        picked = p
+        if (Account.authKey != null) AccountLibrary.put(Account.authKey, Taste.with(AccountLibrary.raw(Taste.ID), Taste.YOU, "you", "Your tastes", "profile", p.toList()))
+    }
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        contentPadding = PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv)),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item { ScreenTop("Your tastes", tv, back = { Pages.back() }, line = "About a minute. It steers Samples and suggestions; change it any time.") }
+        Taste.TASTES.forEach { (q, options) ->
+            item(key = q) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(q, fontFamily = Body, fontSize = T.body, color = Ink.text)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        options.forEach { o ->
+                            val k = "taste:$o"
+                            ToolChip(o, on = k in picked) { save(if (k in picked) picked - k else picked + k) }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "adventure") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                Text("Tasters: how adventurous?", fontFamily = Body, fontSize = T.body, color = Ink.text)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Taste.ADVENTURE.forEach { o ->
+                        val k = "adventure:$o"
+                        ToolChip(o, on = k in picked) { save(picked.filterNot { it.startsWith("adventure:") }.toSet() + k) }
+                    }
+                }
+            }
+        }
+    }
+}

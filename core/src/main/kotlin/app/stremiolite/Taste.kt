@@ -54,6 +54,44 @@ object Taste {
         }
     }
 
+    /** The one-minute tastes survey (You › Watching › Your tastes): a question per tier, kept as one entry. */
+    const val YOU = "you"
+    val TASTES = listOf(
+        "Staples: what do you put on without thinking?" to listOf("Sitcoms", "Panel shows", "Cartoons", "Quiz shows", "Cooking", "Soaps"),
+        "Speciality: your subjects" to listOf("Sports docs", "Nature", "Stand-up", "True crime", "History", "Cars", "Music", "Science"),
+        "Mains: what gets you excited?" to listOf("Superheroes", "Big-name actors", "Sci-fi epics", "Thrillers", "Animation", "Fantasy"),
+    )
+    val ADVENTURE = listOf("Close to home", "A bit different", "Surprise me")
+
+    /** Words to look for in a title's flavour, from an answer ("Sports docs" → sport, documentary). */
+    fun words(answer: String): List<String> = when (answer) {
+        "Sitcoms" -> listOf("sitcom"); "Panel shows" -> listOf("panel"); "Cartoons" -> listOf("animat", "cartoon"); "Quiz shows" -> listOf("quiz", "game show")
+        "Cooking" -> listOf("cook", "food"); "Soaps" -> listOf("soap"); "Sports docs" -> listOf("sport"); "Nature" -> listOf("nature", "wildlife")
+        "Stand-up" -> listOf("stand-up", "stand up"); "True crime" -> listOf("true crime"); "History" -> listOf("histor"); "Cars" -> listOf("car", "motor")
+        "Music" -> listOf("music"); "Science" -> listOf("science"); "Superheroes" -> listOf("superhero"); "Big-name actors" -> listOf("star", "blockbuster")
+        "Sci-fi epics" -> listOf("sci-fi", "science fiction", "space"); "Thrillers" -> listOf("thriller", "tense"); "Animation" -> listOf("animat"); "Fantasy" -> listOf("fantasy")
+        "Dry and witty" -> listOf("dry", "witty"); "Silly" -> listOf("silly", "slapstick"); "Awkward" -> listOf("awkward", "cringe"); "Dark" -> listOf("dark")
+        "Warm" -> listOf("warm", "heartwarming"); "Slow burn" -> listOf("slow"); "Edge of the seat" -> listOf("tense", "suspense"); "Cosy" -> listOf("cosy", "cozy", "comfort")
+        "Uplifting" -> listOf("uplifting", "feel-good"); "Bittersweet" -> listOf("bittersweet"); "Heavy" -> listOf("heavy", "intense"); "Romantic" -> listOf("roman")
+        "Behind the scenes" -> listOf("behind the scenes", "access"); "Archive footage" -> listOf("archive")
+        else -> listOf(answer.lowercase())
+    }
+
+    /** Your taste as words to look for in flavours: the tastes survey, and what stood out after watches. */
+    fun profile(raw: String?): Set<String> {
+        val all = parse(raw)
+        val out = HashSet<String>()
+        all.forEach { e ->
+            e.answers.forEach { a ->
+                when {
+                    a.startsWith("taste:") -> out += words(a.removePrefix("taste:"))
+                    a.startsWith("kind:") && e.verdict != DOWN -> out += words(a.removePrefix("kind:"))
+                }
+            }
+        }
+        return out
+    }
+
     const val UP = "up"
     const val DOWN = "down"
     const val MID = "mid"

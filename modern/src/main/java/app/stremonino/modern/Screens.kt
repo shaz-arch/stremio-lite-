@@ -703,11 +703,11 @@ fun PosterStrip(id: String, type: String, year: String, rating: String, modifier
     ) {
         Text(rel, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = fs, color = if (rel == "STREAMING") Ink.green else Ink.amber,
             maxLines = 1, letterSpacing = 0.3.sp, modifier = Modifier.weight(1f))
-        Text(androidx.compose.ui.text.buildAnnotatedString {
-            if (r != null) append("★ $r")
-            if (r != null && kind.isNotEmpty()) append(" · ")
-            if (kind.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = Ink.amber)) { append(kind) }
-        }, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = fs, color = Ink.onScrim, maxLines = 1, letterSpacing = 0.3.sp)
+        // The rating on top of Film or Show, both to the right.
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            if (r != null) Text("★ $r", fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = fs, color = Ink.onScrim, maxLines = 1, letterSpacing = 0.3.sp)
+            if (kind.isNotEmpty()) Text(kind, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = fs, color = Ink.amber, maxLines = 1, letterSpacing = 0.3.sp)
+        }
     }
 }
 
