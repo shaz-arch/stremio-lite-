@@ -13,7 +13,7 @@ object Taste {
     /** One kind of title's questions. [deeper]: an answer's follow-up choices. [scale]: what's asked last, and its three answers. */
     class Kind(val name: String, val stood: List<String>, val deeper: Map<String, List<String>>, val scale: Pair<String, List<String>>)
 
-    val NOT_WORKED = listOf("Too slow", "Not my humour", "Too long", "Too dark", "Too silly", "Seen enough like it", "The acting")
+    val NOT_WORKED = listOf("Too slow", "Not my humour", "Too long", "Too dark", "Too silly", "Seen enough like it", "Too crude", "The acting")
 
     private val comedy = Kind("comedy",
         listOf("The humour", "The characters", "Easy to dip into", "The cast", "The era", "The writing"),

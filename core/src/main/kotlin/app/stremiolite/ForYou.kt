@@ -106,6 +106,35 @@ object ForYou {
         return list
     }
 
+    /** What's new and talked about: one title, with its genres (from TMDB's numbers). */
+    class Fresh(val pick: Pick, val genres: List<String>, val note: String)
+    @Volatile private var fresh: Pair<Long, List<Fresh>>? = null
+
+    /**
+     * Blocking: this week's trending titles, films in cinemas and shows airing now (about 40, kept
+     * six hours), for "New for you" to choose from by your taste.
+     */
+    fun fresh(key: String): List<Fresh> {
+        fresh?.takeIf { System.currentTimeMillis() - it.first < 6 * 3_600_000L }?.let { return it.second }
+        val out = LinkedHashMap<String, Fresh>()
+        listOf(Triple("/trending/all/week", 20, "trending"), Triple("/movie/now_playing", 12, "in cinemas"), Triple("/tv/on_the_air", 12, "airing now")).forEach { (path, n, note) ->
+            val a = runCatching { get(key, path).optJSONArray("results") }.getOrNull() ?: return@forEach
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { !it.optBoolean("adult") }.take(n).forEach { o ->
+                val tv = path.startsWith("/tv") || o.optString("media_type") == "tv"
+                if (o.optString("media_type").let { it.isNotEmpty() && it != "tv" && it != "movie" }) return@forEach
+                val name = o.optString(if (tv) "name" else "title")
+                if (name.isBlank()) return@forEach
+                val r = Rec(o.optLong("id").toString(), if (tv) "tv" else "movie", name, o.optString(if (tv) "first_air_date" else "release_date").take(4))
+                val g = o.optJSONArray("genre_ids")?.let { ids -> (0 until ids.length()).mapNotNull { TasteScore.genre(ids.optInt(it)) } }.orEmpty()
+                val p = runCatching { pick(key, r) }.getOrNull() ?: return@forEach
+                if (p.id !in out) out[p.id] = Fresh(p, g, note)
+            }
+        }
+        val list = out.values.toList()
+        if (list.isNotEmpty()) fresh = System.currentTimeMillis() to list
+        return list
+    }
+
     // ---- kept on the device, so Home has them without asking TMDB every time -------------------
 
     private fun pj(p: Pick) = JSONObject().put("id", p.id).put("type", p.type).put("name", p.name).put("year", p.year)

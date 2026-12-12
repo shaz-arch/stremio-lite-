@@ -53,6 +53,18 @@ fun TastesScreen(tv: Boolean) {
                 }
             }
         }
+        item(key = "learnt") {
+            val p = remember { TasteModel.profile() }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("What it's learnt so far", fontFamily = Body, fontSize = T.body, color = Ink.text)
+                if (p.empty) Text("Nothing yet: answer the survey after a few watches.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                else {
+                    val l = p.leans(); val a = p.avoids()
+                    if (l.isNotEmpty()) Text("Leans towards: " + l.joinToString(", "), fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                    if (a.isNotEmpty()) Text("Steers clear of: " + a.joinToString(", "), fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                }
+            }
+        }
         item(key = "adventure") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
                 Text("Tasters: how adventurous?", fontFamily = Body, fontSize = T.body, color = Ink.text)

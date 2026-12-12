@@ -48,26 +48,97 @@ object ListSuggest {
         }
         // How each feels (Gemini, worked out in the background): picks that share the list's flavour come up among equals.
         val taste = seeds.flatMap { app.stremiolite.Flavour.known(it.id).orEmpty() }.toHashSet()
-        // Your tastes (the survey, and what stood out after watching), as words to find in a pick's flavour.
-        val you = app.stremiolite.Taste.profile(app.stremiolite.AccountLibrary.raw(app.stremiolite.Taste.ID))
-        fun yours(id: String) = app.stremiolite.Flavour.known(id)?.count { tag -> you.any { it in tag } } ?: 0
+        // Your taste in points (TasteModel): how well each pick's flavour suits you.
+        val you = TasteModel.profile()
+        val fit = HashMap<String, app.stremiolite.TasteScore.Match>()
+        fun fit(id: String) = fit.getOrPut(id) { app.stremiolite.TasteScore.match(you, app.stremiolite.Flavour.known(id).orEmpty()) }
         val seedByName = seeds.associateBy { it.name }
         FlavourModel.want(seeds.map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) } +
             count.values.map { (p, _) -> app.stremiolite.Flavour.Title(p.id, p.name, p.year, p.type) })
         val no = LikesModel.all().filter { it.verdict == app.stremiolite.Likes.DOWN }.mapTo(HashSet()) { it.id }
-        return count.values.filter { (p, _) -> p.id !in exclude && p.id !in no && !(p.type == "movie" && Library.info(p.id)?.filmWatched == true) }
+        return count.values.filter { (p, _) -> p.id !in exclude && p.id !in no && !(p.type == "movie" && Library.info(p.id)?.filmWatched == true) && fit(p.id).score > -3 }
             // Most of yours first; among equals, each seed's best, then each seed's second… (a mix, not one seed's list).
             .sortedWith(compareByDescending<Pair<ForYou.Pick, MutableList<String>>> { it.second.size }
-                .thenByDescending { app.stremiolite.Flavour.overlap(app.stremiolite.Flavour.known(it.first.id), taste).coerceAtMost(3) + yours(it.first.id).coerceAtMost(2) }
+                .thenByDescending { app.stremiolite.Flavour.overlap(app.stremiolite.Flavour.known(it.first.id), taste).coerceAtMost(3) + fit(it.first.id).score.coerceIn(-3.0, 4.0).toInt() }
                 .thenBy { place[it.first.id] ?: 0 })
             .take(max)
             .map { (p, by) ->
                 // Why, when the flavours say: what it shares with the title it's like ("dry humour · like Frasier").
                 val seedTags = seedByName[by.first()]?.let { app.stremiolite.Flavour.known(it.id) }.orEmpty()
-                val shared = app.stremiolite.Flavour.known(p.id)?.firstOrNull { it in seedTags }
+                val shared = fit(p.id).why ?: app.stremiolite.Flavour.known(p.id)?.firstOrNull { it in seedTags }
                 val like = if (by.size >= 2) "like ${by.size} of yours" else "like ${by.first()}"
                 Pick(p.id, p.type, p.name, p.year, by.size, if (shared != null) "$shared · $like" else like)
             }
+    }
+}
+
+/**
+ * Your taste in points (core TasteScore), worked out again when your answers change or a minute
+ * has passed (new flavours come in the background).
+ */
+object TasteModel {
+    @Volatile private var cached: Triple<String, Long, app.stremiolite.TasteScore.Profile>? = null
+
+    fun profile(): app.stremiolite.TasteScore.Profile {
+        val raw = app.stremiolite.AccountLibrary.raw(app.stremiolite.Taste.ID).orEmpty()
+        val now = System.currentTimeMillis()
+        cached?.let { (r, at, p) -> if (r == raw && now - at < 60_000) return p }
+        val no = runCatching { LikesModel.all().filter { it.verdict == app.stremiolite.Likes.DOWN }.map { it.id } }.getOrDefault(emptyList())
+        val p = app.stremiolite.TasteScore.build(raw, { app.stremiolite.Flavour.known(it) }, no)
+        cached = Triple(raw, now, p)
+        return p
+    }
+}
+
+/**
+ * "New for you": what's trending, in cinemas and airing now, kept to what scores for your taste,
+ * best first. Nothing until your answers have taught it something.
+ */
+object NewForYou {
+    class Pick(val id: String, val type: String, val name: String, val year: String, val caption: String, val score: Double)
+    @Volatile var last: List<Pick>? = null
+
+    /** Blocking. */
+    fun find(max: Int = 12): List<Pick> {
+        val key = Shared.text("tmdbKey")
+        val you = TasteModel.profile()
+        if (key.isBlank() || you.empty) return emptyList()
+        val all = runCatching { app.stremiolite.ForYou.fresh(key) }.getOrDefault(emptyList())
+        FlavourModel.want(all.map { app.stremiolite.Flavour.Title(it.pick.id, it.pick.name, it.pick.year, it.pick.type) })
+        val no = LikesModel.all().filter { it.verdict == app.stremiolite.Likes.DOWN }.mapTo(HashSet()) { it.id }
+        val tiered = TiersModel.all().mapTo(HashSet()) { it.id }
+        return all.asSequence()
+            .filter { it.pick.id.startsWith("tt") && it.pick.id !in no && it.pick.id !in tiered && Library.info(it.pick.id)?.filmWatched != true }
+            .map { f -> f to app.stremiolite.TasteScore.match(you, app.stremiolite.Flavour.known(f.pick.id).orEmpty() + f.genres) }
+            .filter { (_, m) -> m.score >= 0.8 && m.against == null }
+            .sortedByDescending { it.second.score }
+            .take(max)
+            .map { (f, m) -> Pick(f.pick.id, f.pick.type, f.pick.name, f.pick.year, m.caption() ?: f.note, m.score) }
+            .toList().also { last = it }
+    }
+}
+
+/** The "New for you" row; nothing when it has nothing that suits. */
+@Composable
+fun NewForYouRow(tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
+    var picks by remember { mutableStateOf(NewForYou.last) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(800)
+        ModernPlatform.async({ NewForYou.find() }) { r -> r.getOrNull()?.let { picks = it } }
+    }
+    val p = picks ?: return
+    if (p.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(horizontal = pad)) {
+            Text("New for you", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+            Text("Trending and just out, picked by your taste", fontFamily = Body, fontSize = T.small, color = Ink.dim)
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 10.dp), contentPadding = PaddingValues(horizontal = pad)) {
+            items(p, key = { it.id }) { s ->
+                val m = Meta(s.id, s.type, s.name, s.year, "", "", emptyList(), "", poster = Library.poster(s.id))
+                Poster(m, tv, caption = s.caption) { onOpen(m) }
+            }
+        }
     }
 }
 
@@ -160,6 +231,7 @@ fun TierScreen(p: TierPage, tv: Boolean, onOpen: (Meta) -> Unit) {
             MetaLine(m, marks[m.id] ?: "", tv, extra = (if (e.type == "series") "Show" else "Film") +
                 (if (e.whens.isNotEmpty()) " · " + e.whens.joinToString(", ") { Tiers.whenName(it) } else "")) { onOpen(m) }
         }
+        if (p.tier == Tiers.MAIN) item(key = "new") { NewForYouRow(tv, 0.dp, onOpen) }
         item(key = "suggest") {
             SuggestRow("More " + Tiers.plural(p.tier).lowercase() + " like these", all.map { ListSuggest.Seed(it.id, it.type, it.name) },
                 all.mapTo(HashSet()) { it.id }, tv, onOpen)

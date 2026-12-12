@@ -1552,6 +1552,8 @@ internal fun BasketHome(
         // Rotation (once you've given titles a tier): picks from your tiers for now; else the one thing to put on.
         val tiered = TiersModel.all().isNotEmpty()
         if (tiered) item(key = "rotation") { RotationBanner(pad, onOpen) }
+        // Evenings and weekends, when Mains come first: what's new, picked by your taste.
+        if (tiered && (TiersModel.now().part == app.stremiolite.Tiers.EVENING || TiersModel.now().weekend)) item(key = "new-for-you") { NewForYouRow(LocalTv.current, pad, onOpen) }
         else if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
         shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
         // Lists in their hours (Evening Movies at 9pm), once they have something in them.
