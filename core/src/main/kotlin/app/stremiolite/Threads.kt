@@ -53,7 +53,7 @@ object Threads {
     private fun ask(gemini: String, tmdb: String, type: String, name: String, year: String): List<Link> {
         val what = if (type == "movie") "film" else "TV show"
         val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val prompt = "Someone loved the $what \"$name\" ($year). Suggest 8 films or TV shows they would love for the same deeper reason: " +
+        val prompt = "Someone loved the $what \"$name\"" + (if (year.isNotBlank()) " ($year)" else "") + ". Suggest 8 films or TV shows they would love for the same deeper reason: " +
             "the same creator's world, the same themes, the same heart or feel, even across genres (the link a friend who's seen both would make, " +
             "not just the same genre). Strongly prefer titles from ${thisYear - 4} onwards, including new seasons and ones coming soon. " +
             "For each, the thread that connects them in at most 10 plain words. Reply with only a JSON array of objects with " +
