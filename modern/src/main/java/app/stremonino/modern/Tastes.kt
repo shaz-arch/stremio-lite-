@@ -61,6 +61,13 @@ fun TastesScreen(tv: Boolean) {
                 // The welcome again (three favourites and the this-or-thats): adds to what it knows, takes nothing away.
                 ToolChip("Run the welcome again", on = false) { Pages.open(WelcomePage) }
                 ToolChip("Play the Genie", on = false) { Pages.open(GeniePage) }
+                var confirm by remember { mutableStateOf(false) }
+                ToolChip("Start over", on = false) { confirm = true }
+                if (confirm) ActionPanel("Start over?", "Wipes what Stremonino has learnt about your taste, on every device. It can't be undone.", listOf(
+                    Action("Start over, keep my playlists and Basket", main = true) { StartOver.run(keepLists = true); Pages.open(WelcomePage) },
+                    Action("Start over and clear my playlists and Basket too") { StartOver.run(keepLists = false); Pages.open(WelcomePage) },
+                    Action("Cancel") {},
+                )) { confirm = false }
                 if (p.empty) Text("Nothing yet: answer the survey after a few watches.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
                 else {
                     val l = p.leans(); val a = p.avoids()

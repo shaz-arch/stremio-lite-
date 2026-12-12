@@ -67,6 +67,9 @@ object BespokeModel {
         ModernPlatform.async({ build() }) { building = false }
     }
 
+    /** After Start over: nothing kept from before. */
+    fun forget() { offered.clear(); builtAt = 0L; android.os.Handler(android.os.Looper.getMainLooper()).post { lists = null } }
+
     /** Works them out again now (after the welcome), whatever their age. */
     fun ensureNow() { builtAt = 0L; ensure() }
 
@@ -302,5 +305,29 @@ object Top10Moves {
             val was = prev.indexOf(id)
             id to when { was < 0 -> "new"; was > i -> "▲" + (was - i); was < i -> "▼" + (i - was); else -> "=" }
         }.toMap()
+    }
+}
+
+/**
+ * Start over: forgets what it has learnt of you: survey answers and kept-it verdicts, likes, chances and
+ * how right they were (on the account, so every device), and on this device what you did (signals,
+ * this-or-that), the welcome, the questions already asked, Your Top 10's history. [keepLists] keeps your
+ * playlists and Basket; otherwise they go too. Titles' descriptions and the Genie's titles stay (they're
+ * about the titles, not you).
+ */
+object StartOver {
+    fun run(keepLists: Boolean) {
+        val key = Account.authKey
+        val ids = listOf(Taste.ID, Bespoke.ID, app.stremiolite.Likes.ID) + if (keepLists) emptyList() else listOf(Tiers.ID, app.stremiolite.Basket.ID)
+        if (key != null) ids.forEach { id -> AccountLibrary.put(key, app.stremiolite.NextWatch.record(AccountLibrary.raw(id), emptyList(), id)) }
+        runCatching {
+            val p = app.stremiolite.Platform.storage
+            val gone = LinkedHashMap<String, String?>()
+            p.keys("signals").forEach { gone[it] = null }
+            if (gone.isNotEmpty()) p.edit("signals", gone)
+        }
+        Shared.forget("welcome.", "top10.", "ask.", "survey.")
+        BespokeModel.forget()
+        app.stremiolite.DebugLog.add("Start over (" + (if (keepLists) "kept playlists and Basket" else "everything") + ")")
     }
 }

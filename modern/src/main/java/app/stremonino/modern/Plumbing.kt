@@ -159,6 +159,12 @@ object Shared {
     fun putText(key: String, v: String) { prefs.edit().putString(key, v).commit() }
     fun putFlag(key: String, v: Boolean) { prefs.edit().putBoolean(key, v).commit() }
     fun putInt(key: String, v: Int) { prefs.edit().putInt(key, v).commit() }
+    /** Forgets every setting here whose key starts with one of [prefixes]. */
+    fun forget(vararg prefixes: String) {
+        val e = prefs.edit()
+        prefs.all.keys.filter { k -> prefixes.any { k.startsWith(it) } }.forEach { e.remove(it) }
+        e.commit()
+    }
 
     fun putLayout(d: Layout.Data) = prefs.edit().putString("layout", Layout.json(d)).commit()
     fun setHidden(key: String, hide: Boolean) {
