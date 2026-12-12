@@ -47,9 +47,9 @@ object Survey {
 
     fun clear() { now = null }
 
-    fun save(a: Ask, stood: List<String>, deeper: List<String>, scale: String?, notWorked: List<String>, kept: String? = null) {
-        // Kept in a playlist: you'd watch it again, so it counts as liked.
-        val verdict = if (kept != null) Taste.UP else Taste.verdict(stood, scale, a.kind, notWorked)
+    fun save(a: Ask, stood: List<String>, deeper: List<String>, scale: String?, notWorked: List<String>, kept: String? = null, said: String? = null) {
+        // Said outright (Loved it, It was fine), or kept in a playlist, or worked out from the answers.
+        val verdict = said ?: if (kept != null) Taste.UP else Taste.verdict(stood, scale, a.kind, notWorked)
         val answers = stood.map { "stood:$it" } + deeper.map { "kind:$it" } + listOfNotNull(scale?.let { "scale:${a.kind.scale.first}=$it" }) + notWorked.map { "not:$it" } +
             listOfNotNull(kept?.let { "kept:$it" })
         if (Account.authKey != null) AccountLibrary.put(Account.authKey, Taste.with(AccountLibrary.raw(Taste.ID), a.id, a.type, a.name, verdict, answers))
@@ -69,8 +69,8 @@ object Survey {
 fun SurveyBar(tv: Boolean) {
     val a = Survey.now ?: return
     if (Autoplay.next != null) return
-    // Keep it? first (one tap into a playlist), unless it's in one already; "Tell us more" is the fuller survey.
-    var step by remember(a) { mutableStateOf(if (TiersModel.of(a.id)?.tier in app.stremiolite.Tiers.PICK) "stood" else "keep") }
+    // How was it? first (the verdict, and for a show whether to follow it); "Tell us more" (extras) is the fuller survey.
+    var step by remember(a) { mutableStateOf("keep") }
     val guess = remember(a) { PlaylistGuess.guess(a.id, a.type, runCatching { app.stremiolite.TitleDetails.known(a.type, a.id.substringBefore(':')) }.getOrNull()).first }
     var stood by remember(a) { mutableStateOf(listOf<String>()) }
     var deeper by remember(a) { mutableStateOf(listOf<String>()) }
@@ -83,19 +83,23 @@ fun SurveyBar(tv: Boolean) {
         Text("YOU WATCHED · ${a.name.uppercase()}", fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1)
         when (step) {
             "keep" -> {
-                Text("Keep it?", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                // The verdict, and for a show: follow it for more (the clearest "I want more of this").
+                val rec = remember(a) { WaitingModel.record() }
+                var follow by remember(a) { mutableStateOf(a.type == "series" && a.id in app.stremiolite.Following.onPurpose(rec)) }
+                fun done(v: String, note: String) {
+                    if (a.type == "series" && follow && a.id !in app.stremiolite.Following.onPurpose(rec))
+                        AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, a.id, a.name, app.stremiolite.Following.SEASONS))
+                    Survey.save(a, emptyList(), emptyList(), null, emptyList(), said = v); Survey.clear(); Playback.note(note)
+                }
+                Text("How was it?", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    app.stremiolite.Tiers.PICK.forEach { t ->
-                        Button(app.stremiolite.Tiers.name(t), if (t == guess) Modifier.focusRequester(focus) else Modifier, primary = t == guess) {
-                            TiersModel.set(a.id, a.type, a.name, t, TiersModel.of(a.id)?.whens ?: emptySet())
-                            Survey.save(a, emptyList(), emptyList(), null, emptyList(), kept = t); Survey.clear()
-                            Playback.note("In " + app.stremiolite.Tiers.name(t))
-                        }
-                    }
+                    Button("Loved it", Modifier.focusRequester(focus), primary = true) { done(Taste.UP, "${a.name}: loved") }
+                    Button("It was fine") { done(Taste.MID, "${a.name}: fine") }
                     Button("Not for me") { step = "not" }
                 }
+                if (a.type == "series") ToolChip(if (follow) "Follow next season ✓" else "Follow next season", on = follow) { follow = !follow }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button("Tell us more", kind = Kind.Quiet) { step = "stood" }
+                    if (Extras.on) Button("Tell us more", kind = Kind.Quiet) { step = "stood" }
                     Button("Skip", kind = Kind.Quiet) { Survey.clear() }
                 }
             }

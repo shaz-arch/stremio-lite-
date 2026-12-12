@@ -1558,7 +1558,7 @@ internal fun BasketHome(
         }
         // Rotation (once you've given titles a tier): picks from your tiers for now; else the one thing to put on.
         val tiered = TiersModel.all().isNotEmpty()
-        if (tiered || Welcome.due() || BespokeModel.lists?.values?.any { it.isNotEmpty() } == true) item(key = "rotation") { RotationBanner(pad, onOpen) }
+        item(key = "rotation") { RotationBanner(pad, onOpen) }
         else if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
         shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
         // Lists in their hours (Evening Movies at 9pm), once they have something in them.
@@ -1772,104 +1772,87 @@ private fun RowScope.IconTile(icon: ImageVector, label: String, count: Int, lit:
 
 /** Tonight's pick, on a wide picture, with Play best on it (it opens the title and plays). */
 /**
- * The Basket's banner, Picked for you (Stremonino Bespoke): one from each list, side by side: a safe bet
- * from Your essentials (large, what suits now), a good guess from Something for you and a wildcard from
- * Something new, each with its chance. On the stick Left and Right light one, Right past the last lights
- * See more (Stremonino Bespoke), OK opens what's lit; Menu (a long press) chooses who's watching.
+ * The Basket's banner, Picked for you: one title at a time on a wide picture, turning every 6 s, each the
+ * first thread from something you've shown ("Because you loved MobLand", "Since you're into The
+ * Gentlemen", "Not this one, but"), with the thread under its name. Left and Right turn it by hand;
+ * Right past the last lights See more (above it, outside the banner, so nothing moves), OK opens what's
+ * shown or Connected to what you watch.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
     @Suppress("UNUSED_VARIABLE") val lv = Library.version
-    @Suppress("UNUSED_VARIABLE") val rv = Routine.version
-    LaunchedEffect(Unit) { BespokeModel.ensure() }
-    val now = TiersModel.now()
-    val occ = TiersModel.occasion
-    val l = BespokeModel.lists
-    class Slot(val kind: String, val item: app.stremiolite.Bespoke.Item)
-    // Your Top 10's number one leads (new is what you're mostly here for), then number two, then a safe bet.
-    val top = l?.get(app.stremiolite.Bespoke.NEW).orEmpty()
-    val slots = listOfNotNull(
-        top.getOrNull(0)?.let { Slot("YOUR TOP 10 · #1", it) },
-        top.getOrNull(1)?.let { Slot("YOUR TOP 10 · #2", it) } ?: l?.get(app.stremiolite.Bespoke.FOR_YOU)?.firstOrNull()?.let { Slot("GOOD GUESS · FOR YOU", it) },
-        // Third: a thread from something you loved (with the extras on, a safe bet from your essentials).
-        if (Extras.on) BespokeModel.essentialsNow().firstOrNull()?.let { Slot("SAFE BET · YOUR ESSENTIALS", it) }
-        else ThreadsModel.seeds().firstNotNullOfOrNull { s -> ThreadsModel.of(s)?.firstOrNull()?.let { k ->
-            Slot("BECAUSE YOU LOVED " + s.name.uppercase(), app.stremiolite.Bespoke.Item(k.id, k.type, k.name, k.year, "thread",
-                TitleChance.of(k.id, emptyList())?.chance ?: 50, TitleChance.of(k.id, emptyList())?.text?.isNotEmpty() == true, null))
-        } },
-    )
-    var choosing by remember { mutableStateOf(false) }
-    if (choosing) ActionPanel("Picked for you", "Who's watching? It picks for that, until the next part of the day.",
-        listOf(Action("See all of Stremonino Bespoke") { Pages.open(BespokePage) }) +
-            app.stremiolite.Tiers.OCCASIONS.map { o ->
-                Action(Routine.name(o) + if (occ == o) "  ✓" else "", main = occ == o) { TiersModel.occasion = if (occ == o) null else o }
-            } + listOfNotNull(if (occ != null) Action("Back to the time of day") { TiersModel.occasion = null } else null)) { choosing = false }
+    @Suppress("UNUSED_VARIABLE") val tv2 = ThreadsModel.version
+    LaunchedEffect(Unit) { ThreadsModel.ensure() }
+    class Slide(val id: String, val type: String, val name: String, val label: String, val line: String)
+    val slides = remember(tv2, lv) {
+        ThreadsModel.seeds().mapNotNull { s ->
+            ThreadsModel.of(s)?.firstOrNull()?.let { k -> Slide(k.id, k.type, k.name, s.label, k.thread.replaceFirstChar { it.uppercase() }) }
+        }.distinctBy { it.id }
+    }
+    var at by remember(slides.size) { mutableStateOf(0) }
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(slides.size, held) {
+        if (slides.size < 2 || held) return@LaunchedEffect
+        while (true) { kotlinx.coroutines.delay(6_000); at = (at + 1) % slides.size }
+    }
     val shape = RoundedCornerShape(16.dp)
     val ring = rememberFocus()
-    var lit by remember { mutableStateOf(0) }
-    val moreLit = lit >= slots.size && slots.isNotEmpty()
-    LaunchedEffect(ring.on) { if (!ring.on) lit = 0 }
-    fun open(s: Slot) { onOpen(Meta(s.item.id, s.item.type, s.item.name, s.item.year, "", "", emptyList(), "", poster = Library.poster(s.item.id))) }
-    fun press() { if (slots.isEmpty()) Pages.open(WelcomePage) else if (moreLit) Pages.open(BespokePage) else slots.getOrNull(lit)?.let { open(it) } }
-    val tv = LocalTv.current
+    val s = slides.getOrNull(at.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))
+    var moreLit by remember { mutableStateOf(false) }
+    LaunchedEffect(ring.on) { if (!ring.on) moreLit = false }
+    fun openShown() { s?.let { onOpen(Meta(it.id, it.type, it.name, "", "", "", emptyList(), "", poster = Library.poster(it.id))) } }
+    fun press() { if (moreLit || s == null) Pages.open(ThreadsPage) else openShown() }
     Column(Modifier.padding(horizontal = pad).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("PICKED FOR YOU · " + (occ?.let { Routine.name(it) } ?: now.label).uppercase(), fontFamily = Mono, fontSize = T.small, color = Ink.amber, modifier = Modifier.weight(1f))
+            Text("PICKED FOR YOU", fontFamily = Mono, fontSize = T.small, color = Ink.amber, modifier = Modifier.weight(1f))
             val litMore = moreLit && ring.on
             Text("See more ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = if (litMore) Ink.onAmber else Ink.amber,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (litMore) Ink.amber else Color.Transparent)
-                    .clickable { Pages.open(BespokePage) }.padding(horizontal = 8.dp, vertical = 3.dp))
+                    .clickable { Pages.open(ThreadsPage) }.padding(horizontal = 8.dp, vertical = 3.dp))
         }
-        Box(Modifier.fillMaxWidth().height(200.dp).focusLook(ring, shape)
+        Box(Modifier.fillMaxWidth().height(200.dp).focusLook(ring, shape).clip(shape).background(Ink.raised)
             .onPreviewKeyEvent { k ->
                 if (k.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (k.key) {
-                    androidx.compose.ui.input.key.Key.DirectionLeft -> if (lit > 0) { lit--; true } else false
-                    androidx.compose.ui.input.key.Key.DirectionRight -> { if (lit < slots.size) lit++; true }
+                    androidx.compose.ui.input.key.Key.DirectionLeft -> when {
+                        moreLit -> { moreLit = false; true }
+                        slides.size < 2 -> false
+                        else -> { held = true; at = (at - 1 + slides.size) % slides.size; true }
+                    }
+                    androidx.compose.ui.input.key.Key.DirectionRight -> when {
+                        moreLit -> true
+                        slides.size < 2 || at == slides.size - 1 -> { held = true; moreLit = true; true }
+                        else -> { held = true; at = (at + 1) % slides.size; true }
+                    }
                     else -> false
                 }
             }
-            .then(if (tv) Modifier.onMenuKey({ choosing = true }) { press() } else Modifier)
-            .combinedClickable(onClick = { press() }, onLongClick = { choosing = true })) {
-            if (slots.isEmpty()) Box(Modifier.fillMaxSize().clip(shape).background(Ink.raised)) {
-                Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(if (l == null) "Getting to know you…" else "Nothing to go on yet", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-                    Text("Tell us 3 favourites ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.onAmber,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Ink.amber).padding(horizontal = 18.dp, vertical = 9.dp))
-                }
-            } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                @Composable fun Pic(s: Slot, i: Int, big: Boolean, m: Modifier) {
-                    val on = ring.on && lit == i
-                    val sh = RoundedCornerShape(if (big) 16.dp else 12.dp)
-                    Box(m.clip(sh).background(Ink.raised)
-                        .then(if (on) Modifier.border(2.dp, Ink.amber, sh) else Modifier)
-                        .then(if (tv) Modifier else Modifier.clickable { open(s) })) {
-                        val id = s.item.id
-                        if (big && id.startsWith("tt")) coil.compose.AsyncImage(model = "https://images.metahub.space/background/medium/$id/img", contentDescription = null,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        else if (big) PosterImage(id, s.item.type, Library.poster(id), Modifier.fillMaxSize())
-                        if (big) {
-                            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.3f to Color.Transparent, 1f to Ink.scrim)))
-                            Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(s.kind, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber, maxLines = 1,
-                                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 6.dp, vertical = 2.dp))
-                                Text(s.item.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(s.item.caption(), fontFamily = Mono, fontSize = T.small, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        } else Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            PosterImage(id, s.item.type, Library.poster(id), Modifier.fillMaxHeight().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)))
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(s.kind, fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(s.item.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.label, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(s.item.caption(), fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+            .combinedClickable(onClick = { press() }, onLongClick = { Pages.open(ThreadsPage) })) {
+            androidx.compose.animation.Crossfade(s, animationSpec = Motion.fade(900), label = "picked") { x ->
+                Box(Modifier.fillMaxSize()) {
+                    if (x != null) {
+                        val wide = if (x.id.startsWith("tt")) "https://images.metahub.space/background/medium/${x.id}/img" else ""
+                        if (wide.isNotEmpty()) coil.compose.AsyncImage(model = wide, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        else PosterImage(x.id, x.type, Library.poster(x.id), Modifier.fillMaxSize())
+                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.3f to Color.Transparent, 1f to Ink.scrim)))
+                        Column(Modifier.align(Alignment.BottomStart).padding(16.dp).padding(end = 90.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(x.label, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 6.dp, vertical = 2.dp))
+                            Text(x.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (x.line.isNotEmpty()) Text(x.line, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                    } else Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (ThreadsModel.seeds().isEmpty()) "Nothing to go on yet" else "Finding what's connected to what you watch…",
+                            fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                        if (ThreadsModel.seeds().isEmpty()) Text("Watch, follow or save a few things and picks appear here.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
                     }
                 }
-                Pic(slots[0], 0, true, Modifier.weight(1.6f).fillMaxHeight())
-                if (slots.size > 1) Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    slots.drop(1).forEachIndexed { j, s -> Pic(s, j + 1, false, Modifier.weight(1f).fillMaxWidth()) }
+            }
+            if (slides.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                slides.indices.forEach { i ->
+                    val w by androidx.compose.animation.core.animateDpAsState(if (i == at && !moreLit) 18.dp else 6.dp, Motion.glide(300), label = "dot")
+                    Box(Modifier.width(w).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i == at && !moreLit) Ink.amber else Ink.onScrim.copy(alpha = 0.5f)))
                 }
             }
         }

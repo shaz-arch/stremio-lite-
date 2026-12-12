@@ -43,9 +43,10 @@ object InterestsModel {
         val w = LinkedHashMap<String, app.stremiolite.Interests.Liked>()
         fun add(id: String, name: String, weight: Double) { val o = w[id]; if (o == null || o.weight < weight) w[id] = app.stremiolite.Interests.Liked(id, name, weight) }
         Taste.parse(AccountLibrary.raw(Taste.ID)).filter { it.verdict == Taste.UP && it.id != Taste.YOU }.forEach { add(it.id, it.name, 3.0) }
-        TiersModel.all().filter { it.tier in Tiers.PICK }.forEach { add(it.id, it.name, 2.0) }
+        TiersModel.all().filter { it.tier in Tiers.PICK }.forEach { add(it.id, it.name, 1.0) }
         runCatching { LikesModel.all() }.getOrDefault(emptyList()).filter { it.verdict == app.stremiolite.Likes.UP }.forEach { add(it.id, it.name, 2.0) }
-        runCatching { app.stremiolite.Basket.parse(AccountLibrary.raw(app.stremiolite.Basket.ID)) }.getOrDefault(emptyList()).forEach { add(it.id, it.name, 1.5) }
+        runCatching { app.stremiolite.Basket.parse(AccountLibrary.raw(app.stremiolite.Basket.ID)) }.getOrDefault(emptyList()).forEach { add(it.id, it.name, 1.0) }
+        runCatching { app.stremiolite.Following.onPurpose(WaitingModel.record()) }.getOrDefault(emptyMap()).forEach { (id, name) -> add(id, name, 3.0) }
         runCatching { app.stremiolite.Signals.all() }.getOrDefault(emptyList()).forEach { s ->
             val x = app.stremiolite.Signals.weight(s); if (x >= 0.6) add(s.id, s.name, (x * 1.5).coerceAtMost(1.5))
         }
@@ -305,6 +306,161 @@ object Top10Moves {
             val was = prev.indexOf(id)
             id to when { was < 0 -> "new"; was > i -> "▲" + (was - i); was < i -> "▼" + (i - was); else -> "=" }
         }.toMap()
+    }
+}
+
+/**
+ * Start over: forgets what it has learnt of you: survey answers and kept-it verdicts, likes, chances and
+ * how right they were (on the account, so every device), and on this device what you did (signals,
+ * this-or-that), the welcome, the questions already asked, Your Top 10's history. [keepLists] keeps your
+ * playlists and Basket; otherwise they go too. Titles' descriptions and the Genie's titles stay (they're
+ * about the titles, not you).
+ */
+object StartOver {
+    fun run(keepLists: Boolean) {
+        val key = Account.authKey
+        val ids = listOf(Taste.ID, Bespoke.ID, app.stremiolite.Likes.ID) + if (keepLists) emptyList() else listOf(Tiers.ID, app.stremiolite.Basket.ID)
+        if (key != null) ids.forEach { id -> AccountLibrary.put(key, app.stremiolite.NextWatch.record(AccountLibrary.raw(id), emptyList(), id)) }
+        runCatching {
+            val p = app.stremiolite.Platform.storage
+            val gone = LinkedHashMap<String, String?>()
+            p.keys("signals").forEach { gone[it] = null }
+            if (gone.isNotEmpty()) p.edit("signals", gone)
+        }
+        Shared.forget("welcome.", "top10.", "ask.", "survey.")
+        BespokeModel.forget()
+        app.stremiolite.DebugLog.add("Start over (" + (if (keepLists) "kept playlists and Basket" else "everything") + ")")
+    }
+}
+
+/**
+ * The extras (the Genie, the small questions, this-or-that, Help me choose, the Essentials and
+ * Something for you rows): off unless switched on in Your tastes, while threads and Your Top 10 are
+ * got right.
+ */
+object Extras {
+    val on: Boolean get() = Shared.flag("extras")
+}
+
+/**
+ * What you've shown, in three strengths (a playlist or your Basket says what you plan, never a verdict):
+ *  - loved: a verdict of Loved it, followed for more, finished (a film, or three episodes or a binge day), liked
+ *  - into: in your Basket, in a playlist, played a little, "It was fine"
+ *  - not: "Not for me" (the title and how it felt; not its world)
+ * Most recent first.
+ */
+object Evidence {
+    const val LOVED = "loved"; const val INTO = "into"; const val NOT = "not"
+    class Title(val id: String, val type: String, val name: String, val level: String)
+
+    fun all(): List<Title> {
+        val taste = Taste.parse(AccountLibrary.raw(Taste.ID)).filter { it.id != Taste.YOU }.asReversed()
+        val likes = runCatching { LikesModel.all() }.getOrDefault(emptyList()).asReversed()
+        val not = (taste.filter { it.verdict == Taste.DOWN }.map { it.id } + likes.filter { it.verdict == app.stremiolite.Likes.DOWN }.map { it.id }).toHashSet()
+        val out = LinkedHashMap<String, Title>()
+        fun add(id: String, type: String, name: String, level: String) {
+            if (!id.startsWith("tt")) return
+            if (level != NOT && id in not) return
+            val had = out[id]
+            if (had == null || (had.level == INTO && level == LOVED)) out[id] = Title(id, type, name, level)
+        }
+        taste.filter { it.verdict == Taste.DOWN }.forEach { add(it.id, it.type, it.name, NOT) }
+        likes.filter { it.verdict == app.stremiolite.Likes.DOWN }.forEach { add(it.id, it.type, it.name, NOT) }
+        taste.filter { it.verdict == Taste.UP }.forEach { add(it.id, it.type, it.name, LOVED) }
+        runCatching { app.stremiolite.Following.onPurpose(WaitingModel.record()) }.getOrDefault(emptyMap()).forEach { (id, name) -> add(id, "series", name, LOVED) }
+        val sig = runCatching { app.stremiolite.Signals.all() }.getOrDefault(emptyList()).sortedByDescending { it.lastPlay }
+        sig.filter { (it.type == "movie" && it.finished > 0) || it.finished >= 3 || it.binge >= 3 }.forEach { add(it.id, it.type, it.name, LOVED) }
+        likes.filter { it.verdict == app.stremiolite.Likes.UP }.forEach { add(it.id, it.type, it.name, LOVED) }
+        taste.filter { it.verdict == Taste.MID }.forEach { add(it.id, it.type, it.name, INTO) }
+        runCatching { app.stremiolite.Basket.parse(AccountLibrary.raw(app.stremiolite.Basket.ID)) }.getOrDefault(emptyList()).asReversed().forEach { add(it.id, it.type, it.name, INTO) }
+        TiersModel.all().filter { it.tier in Tiers.PICK }.asReversed().forEach { add(it.id, it.type, it.name, INTO) }
+        sig.filter { it.plays > 0 }.forEach { add(it.id, it.type, it.name, INTO) }
+        return out.values.toList()
+    }
+}
+
+/**
+ * Threads from what you've shown (core [Threads]): up to four titles you loved ("Because you loved"),
+ * three you're into ("Since you're into") and the latest that wasn't for you ("Not … but", the same
+ * world with a different feel). Found in the background one at a time; unseen titles only.
+ */
+object ThreadsModel {
+    var version by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+    @Volatile private var busy = false
+    private val tried = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    class Seed(val id: String, val type: String, val name: String, val level: String = Evidence.LOVED) {
+        val heading get() = when (level) { Evidence.LOVED -> "Because you loved $name"; Evidence.INTO -> "Since you're into $name"; else -> "Not $name, but…" }
+        val label get() = when (level) { Evidence.LOVED -> "BECAUSE YOU LOVED"; Evidence.INTO -> "SINCE YOU'RE INTO"; else -> "NOT THIS ONE, BUT" } + " " + name.uppercase()
+        val line get() = when (level) { Evidence.LOVED -> "Connected by what you loved about it"; Evidence.INTO -> "If it's your kind of thing, so might these be"; else -> "The same world, a different feel" }
+    }
+
+    fun seeds(): List<Seed> {
+        val e = Evidence.all()
+        return e.filter { it.level == Evidence.LOVED }.take(4).map { Seed(it.id, it.type, it.name, it.level) } +
+            e.filter { it.level == Evidence.INTO }.take(3).map { Seed(it.id, it.type, it.name, it.level) } +
+            e.filter { it.level == Evidence.NOT }.take(1).map { Seed(it.id, it.type, it.name, it.level) }
+    }
+
+    private fun seen(id: String): Boolean = Library.info(id)?.let { it.filmWatched || it.lastWatched > 0 } == true
+
+    private fun knownFor(s: Seed) = if (s.level == Evidence.NOT) app.stremiolite.Threads.knownNot(s.id) else app.stremiolite.Threads.known(s.id)
+
+    /** A seed's threads (unseen only), or null while they're being found. */
+    fun of(s: Seed): List<app.stremiolite.Threads.Link>? = knownFor(s)?.filter { !seen(it.id) }
+
+    /** The thread from something you've shown to [id] ("Like The Gentlemen: …"), if there is one. */
+    fun to(id: String): String? = app.stremiolite.Threads.threadTo(id, seeds().filter { it.level != Evidence.NOT }.map { it.id to it.name })
+
+    /** Finds the threads not found yet, one title at a time. */
+    fun ensure() {
+        if (busy) return
+        val gemini = Shared.text("geminiKey"); val tmdb = Shared.text("tmdbKey")
+        if (tmdb.isBlank()) return
+        val todo = seeds().firstOrNull { knownFor(it) == null && (it.level + it.id) !in tried } ?: return
+        busy = true; tried += todo.level + todo.id
+        ModernPlatform.async({ app.stremiolite.Threads.find(gemini, tmdb, todo.id, todo.type, todo.name, "", not = todo.level == Evidence.NOT) }) { r ->
+            busy = false
+            r.getOrNull()?.let { links -> FlavourModel.want(links.map { Flavour.Title(it.id, it.name, it.year, it.type) }) }
+            version++
+            ensure()
+        }
+    }
+}
+
+/** See more: every thread row, with each title's thread under it. */
+object ThreadsPage : Page()
+
+@Composable
+fun ThreadsScreen(tv: Boolean, onOpen: (app.stremiolite.Meta) -> Unit) {
+    @Suppress("UNUSED_VARIABLE") val v = ThreadsModel.version
+    LaunchedEffect(Unit) { ThreadsModel.ensure() }
+    val seeds = remember(v) { ThreadsModel.seeds() }
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        contentPadding = PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv)),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        item { ScreenTop("Connected to what you watch", tv, back = { Pages.back() }, line = "Found from what you've loved, what you're into, and what wasn't quite for you.") }
+        if (seeds.isEmpty()) item { Text("Nothing to go on yet: watch, follow or save a few things and they'll appear here.", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+        seeds.forEach { s ->
+            item(key = s.level + s.id) {
+                val links = ThreadsModel.of(s)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(s.heading, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                    Text(s.line, fontFamily = Body, fontSize = T.small, color = Ink.dim)
+                    if (links == null) Text("Finding them…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                    else if (links.isEmpty()) Text("Nothing new connected to it.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                    else LazyRow(horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 10.dp)) {
+                        items(links, key = { it.id }) { k ->
+                            val m = app.stremiolite.Meta(k.id, k.type, k.name, k.year, "", "", emptyList(), "", poster = Library.poster(k.id))
+                            Poster(m, tv, caption = k.thread) { onOpen(m) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -41,21 +41,32 @@ object Threads {
      * Blocking: the threads from one loved title ([name], [year], [type] "movie"/"series"), found with
      * [gemini] (or TMDB's recommendations when there's no key), each matched to a real title with [tmdb].
      */
-    fun find(gemini: String, tmdb: String, id: String, type: String, name: String, year: String): List<Link> {
-        known(id)?.let { return it }
-        val links = if (gemini.isNotBlank()) ask(gemini, tmdb, type, name, year) else
+    /**
+     * [not]: you tried it and it wasn't for you, but its world may still be: titles in the same world
+     * (creator, subject, setting) with a different feel ("Not MobLand, but…"). Kept apart from the others.
+     */
+    fun find(gemini: String, tmdb: String, id: String, type: String, name: String, year: String, not: Boolean = false): List<Link> {
+        val key = (if (not) "not:" else "") + id
+        known(key)?.let { return it }
+        val links = if (gemini.isNotBlank()) ask(gemini, tmdb, type, name, year, not) else if (not) emptyList() else
             ForYou.like(tmdb, ForYou.Seed(id, type, name), 8).map { Link(it.id, it.type, it.name, it.year, "") }
         val clean = links.filter { it.id.startsWith("tt") && it.id != id }.distinctBy { it.id }
-        if (clean.isNotEmpty()) keep(id, clean)
+        if (clean.isNotEmpty()) keep(key, clean)
         return clean
     }
 
-    private fun ask(gemini: String, tmdb: String, type: String, name: String, year: String): List<Link> {
+    fun knownNot(id: String) = known("not:$id")
+
+    private fun ask(gemini: String, tmdb: String, type: String, name: String, year: String, not: Boolean): List<Link> {
         val what = if (type == "movie") "film" else "TV show"
         val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val prompt = "Someone loved the $what \"$name\"" + (if (year.isNotBlank()) " ($year)" else "") + ". Suggest 8 films or TV shows they would love for the same deeper reason: " +
+        val named = "the $what \"$name\"" + (if (year.isNotBlank()) " ($year)" else "")
+        val ask = if (not) "Someone tried $named and it wasn't for them, but they're drawn to its world. Suggest 8 films or TV shows in the same world " +
+            "(the same creator, subject or setting) that feel different from it in a way that might suit them better. "
+        else "Someone loved $named. Suggest 8 films or TV shows they would love for the same deeper reason: " +
             "the same creator's world, the same themes, the same heart or feel, even across genres (the link a friend who's seen both would make, " +
-            "not just the same genre). Strongly prefer titles from ${thisYear - 4} onwards, including new seasons and ones coming soon. " +
+            "not just the same genre). "
+        val prompt = ask + "Strongly prefer titles from ${thisYear - 4} onwards, including new seasons and ones coming soon. " +
             "For each, the thread that connects them in at most 10 plain words. Reply with only a JSON array of objects with " +
             "\"title\", \"year\" (first release year) , \"type\" (\"film\" or \"tv\") and \"thread\"."
         val body = JSONObject()

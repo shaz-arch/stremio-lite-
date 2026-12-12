@@ -31,6 +31,9 @@ object Following {
 
     enum class Section { CAUGHT_UP, WATCHING, NOT_STARTED, FINISHED }
 
+    /** The shows you chose to follow (id to name), not the ones followed for you. */
+    fun onPurpose(record: JSONObject?): Map<String, String> = read(record).follow
+
     fun read(record: JSONObject?): Choices {
         val o = record?.optString("name")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return Choices(emptyMap(), emptySet())
         val films = o.optJSONArray("films")?.let { a ->

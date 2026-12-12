@@ -1180,7 +1180,7 @@ private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (St
     val (sug, why) = remember(id) { PlaylistGuess.guess(id, type, f) }
     val first = remember { androidx.compose.ui.focus.FocusRequester() }
     fun save(t: String?, w: Set<String>) { TiersModel.set(id, type, name, t, w) }
-    PanelShell("Playlist · $name", if (tier == null || tier !in app.stremiolite.Tiers.PICK) "Sounds like ${app.stremiolite.Tiers.name(sug)} for you" + (if (why.isNotEmpty()) " · $why" else "") else app.stremiolite.Tiers.line(tier!!), close, focus = first) {
+    PanelShell("Playlist · $name", if (tier == null || tier !in app.stremiolite.Tiers.PICK) "Save it for the right moment · sounds like ${app.stremiolite.Tiers.name(sug)}" else app.stremiolite.Tiers.line(tier!!), close, focus = first) {
         app.stremiolite.Tiers.PICK.forEach { t ->
             val chosen = tier == t
             val label = app.stremiolite.Tiers.name(t) + when { chosen -> "  ✓"; tier == null && t == sug -> "  · suggested"; else -> "" }
@@ -1201,17 +1201,19 @@ private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (St
             }
             Button("Take it out of ${app.stremiolite.Tiers.name(tier!!)}", Modifier.fillMaxWidth(), kind = Kind.Quiet) { tier = null; whens = emptySet(); save(null, emptySet()); say("Out of your playlists") }
         }
-        // Like and Not for me, as before (For you still reads them); shown chosen at once.
-        var v by remember(id) { mutableStateOf(LikesModel.of(id)) }
-        Text("DID IT WORK FOR YOU?", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(if (v == app.stremiolite.Likes.UP) "Liked ✓" else "Liked it", kind = if (v == app.stremiolite.Likes.UP) Kind.Main else Kind.Second) {
-                v = if (v == app.stremiolite.Likes.UP) null else app.stremiolite.Likes.UP
-                LikesModel.set(id, type, name, v); say(if (v == null) "Verdict taken off" else "Liked: For you will find more like it")
-            }
-            Button(if (v == app.stremiolite.Likes.DOWN) "Not for me ✓" else "Not for me", kind = if (v == app.stremiolite.Likes.DOWN) Kind.Main else Kind.Second) {
-                v = if (v == app.stremiolite.Likes.DOWN) null else app.stremiolite.Likes.DOWN
-                LikesModel.set(id, type, name, v); say(if (v == null) "Verdict taken off" else "Not for me: For you won't suggest it")
+        // The verdict, apart from the plan above: Loved it, It was fine, Not for me (what threads learn from).
+        val tasteNow = remember(id) { app.stremiolite.Taste.parse(AccountLibrary.raw(app.stremiolite.Taste.ID)).lastOrNull { it.id == id }?.verdict }
+        var v by remember(id) { mutableStateOf(tasteNow ?: when (LikesModel.of(id)) { app.stremiolite.Likes.UP -> app.stremiolite.Taste.UP; app.stremiolite.Likes.DOWN -> app.stremiolite.Taste.DOWN; else -> null }) }
+        Text("HOW WAS IT?", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(app.stremiolite.Taste.UP to "Loved it", app.stremiolite.Taste.MID to "It was fine", app.stremiolite.Taste.DOWN to "Not for me").forEach { (k, label) ->
+                Button(if (v == k) "$label ✓" else label, kind = if (v == k) Kind.Main else Kind.Second) {
+                    v = k
+                    Account.authKey?.let { key -> AccountLibrary.put(key, app.stremiolite.Taste.with(AccountLibrary.raw(app.stremiolite.Taste.ID), id, type, name, k, listOf("said:panel"))) }
+                    // Not for me also keeps it out of suggestions; the others take that off.
+                    LikesModel.set(id, type, name, if (k == app.stremiolite.Taste.DOWN) app.stremiolite.Likes.DOWN else null)
+                    say(when (k) { app.stremiolite.Taste.UP -> "Loved: what's connected to it comes up"; app.stremiolite.Taste.MID -> "Fine: noted"; else -> "Not for me: its world may still come up, with a different feel" })
+                }
             }
         }
         // Its chance for you, and whether that's right: each answer teaches it (and checks its chances).
