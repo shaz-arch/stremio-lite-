@@ -974,7 +974,7 @@ class PlayerActivity : ComponentActivity() {
         out += PRow.Head("On screen")
         OnScreen.ALL.forEach { (k, name) ->
             val on = k !in ui.hidden
-            val flip = { ui.hidden = if (on) ui.hidden + k else ui.hidden - k; PlayerPrefs.hidden = ui.hidden; ui.ver++ }
+            val flip: () -> Unit = { ui.hidden = if (on) ui.hidden + k else ui.hidden - k; PlayerPrefs.hidden = ui.hidden; ui.ver++ }
             out += PRow.Step(name, if (on) "on" else "off", flip, flip)
         }
         // The list can change under you (subtitles reloaded after a timing change drop the track rows for a
