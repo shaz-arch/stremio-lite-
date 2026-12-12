@@ -118,7 +118,7 @@ object ForYou {
         fresh?.takeIf { System.currentTimeMillis() - it.first < 6 * 3_600_000L }?.let { return it.second }
         val out = LinkedHashMap<String, Fresh>()
         listOf(Triple("/trending/all/week", 20, "trending"), Triple("/movie/now_playing", 12, "in cinemas"), Triple("/tv/on_the_air", 12, "airing now")).forEach { (path, n, note) ->
-            val a = runCatching { get(key, path).optJSONArray("results") }.getOrNull() ?: return@forEach
+            val a = runCatching { WhereToWatch.get(key, path).optJSONArray("results") }.getOrNull() ?: return@forEach
             (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { !it.optBoolean("adult") }.take(n).forEach { o ->
                 val tv = path.startsWith("/tv") || o.optString("media_type") == "tv"
                 if (o.optString("media_type").let { it.isNotEmpty() && it != "tv" && it != "movie" }) return@forEach
