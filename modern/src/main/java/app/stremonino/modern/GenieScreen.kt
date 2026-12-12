@@ -38,6 +38,7 @@ import app.stremiolite.Taste
  */
 object GeniePage : Page()
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun GenieScreen(tv: Boolean, onOpen: (Meta) -> Unit, then: () -> Unit = { Pages.back() }) {
     val key = remember { Shared.text("tmdbKey") }
