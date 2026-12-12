@@ -57,6 +57,7 @@ fun TastesScreen(tv: Boolean) {
             val p = remember { TasteModel.profile() }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("What it's learnt so far", fontFamily = Body, fontSize = T.body, color = Ink.text)
+                ToolChip("Open Stremonino Bespoke", on = false) { Pages.open(BespokePage) }
                 if (p.empty) Text("Nothing yet: answer the survey after a few watches.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
                 else {
                     val l = p.leans(); val a = p.avoids()

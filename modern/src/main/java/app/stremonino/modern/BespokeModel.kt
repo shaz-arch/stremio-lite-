@@ -1,0 +1,143 @@
+package app.stremonino.modern
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.stremiolite.AccountLibrary
+import app.stremiolite.Bespoke
+import app.stremiolite.Flavour
+import app.stremiolite.Taste
+import app.stremiolite.TasteScore
+import app.stremiolite.Tiers
+
+/**
+ * Stremonino Bespoke's three lists, worked out in the background (core [Bespoke] has the reasoning):
+ * Your essentials from what you've liked and tiered; Something for you from titles like those;
+ * Something new from what's trending and just out. No title is in two lists.
+ */
+object BespokeModel {
+    @Volatile var lists: Map<String, List<Bespoke.Item>>? = null
+    /** The chance each title was last offered with, so a survey of it can check the chance. */
+    private val offered = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private fun bias() = Bespoke.bias(AccountLibrary.raw(Bespoke.ID))
+
+    /** Blocking. */
+    fun build(): Map<String, List<Bespoke.Item>> {
+        val you = TasteModel.profile()
+        val bias = bias()
+        val taste = Taste.parse(AccountLibrary.raw(Taste.ID)).filter { it.id != Taste.YOU }
+        val likes = runCatching { LikesModel.all() }.getOrDefault(emptyList())
+        val down = (taste.filter { it.verdict == Taste.DOWN }.map { it.id } + likes.filter { it.verdict == app.stremiolite.Likes.DOWN }.map { it.id }).toHashSet()
+        val tiers = TiersModel.all()
+        val used = HashSet<String>()
+        fun fit(id: String, extra: List<String> = emptyList()) = TasteScore.match(you, Flavour.known(id).orEmpty() + extra)
+
+        // Your essentials: tiered (not Tasters) and liked titles, each with what's known about it directly.
+        class Known(val id: String, val type: String, val name: String, var prior: Double = 0.0, var direct: Int = 0)
+        val known = LinkedHashMap<String, Known>()
+        fun know(id: String, type: String, name: String) = known.getOrPut(id) { Known(id, type, name) }
+        tiers.filter { it.tier != Tiers.TASTER && it.id !in down && TiersModel.playable(it) }.forEach { e ->
+            know(e.id, e.type, e.name).apply { prior += when (e.tier) { Tiers.STAPLE -> 2.0; Tiers.SPECIALITY -> 1.5; else -> 1.0 }; direct += 2 }
+        }
+        taste.filter { it.verdict == Taste.UP && it.id !in down }.forEach { e -> know(e.id, e.type, e.name).apply { prior += 3.0; direct += 3 } }
+        likes.filter { it.verdict == app.stremiolite.Likes.UP && it.id !in down }.forEach { e -> know(e.id, e.type, e.name).apply { prior += 2.0; direct += 2 } }
+        val essentials = known.values.map { k ->
+            val m = fit(k.id)
+            Bespoke.Item(k.id, k.type, k.name, "", Bespoke.ESSENTIALS, Bespoke.chance(m.score, k.prior, m.backing + k.direct, bias),
+                Bespoke.sure(m.backing + k.direct), m.why)
+        }.sortedByDescending { it.chance }.take(15)
+        used += known.keys
+
+        // Something for you: like your essentials (TMDB), scored for your taste; like several of them counts for more.
+        val seeds = essentials.take(8).map { ListSuggest.Seed(it.id, it.type, it.name) }
+        val forYou = runCatching { ListSuggest.find(seeds, used + tiers.map { it.id } + down, 30) }.getOrDefault(emptyList()).map { p ->
+            val m = fit(p.id)
+            val prior = 0.5 + 0.6 * (p.matches - 1)
+            Bespoke.Item(p.id, p.type, p.name, p.year, Bespoke.FOR_YOU, Bespoke.chance(m.score, prior, m.backing + p.matches, bias),
+                Bespoke.sure(m.backing + p.matches), m.why ?: p.like)
+        }.filter { it.id !in used }.sortedByDescending { it.chance }.take(15)
+        used += forYou.map { it.id }
+
+        // Something new: trending, in cinemas and airing now, kept to what suits you.
+        val key = Shared.text("tmdbKey")
+        val fresh = if (key.isBlank() || you.empty) emptyList() else runCatching { app.stremiolite.ForYou.fresh(key) }.getOrDefault(emptyList())
+        FlavourModel.want(fresh.map { Flavour.Title(it.pick.id, it.pick.name, it.pick.year, it.pick.type) })
+        val new = fresh.filter { it.pick.id.startsWith("tt") && it.pick.id !in used && it.pick.id !in down && Library.info(it.pick.id)?.filmWatched != true }
+            .mapNotNull { f ->
+                val m = fit(f.pick.id, f.genres)
+                if (m.against != null) return@mapNotNull null
+                Bespoke.Item(f.pick.id, f.pick.type, f.pick.name, f.pick.year, Bespoke.NEW, Bespoke.chance(m.score, 0.0, m.backing, bias),
+                    Bespoke.sure(m.backing), m.why ?: f.note)
+            }.filter { it.chance >= 55 }.sortedByDescending { it.chance }.take(15)
+
+        val out = linkedMapOf(Bespoke.ESSENTIALS to essentials, Bespoke.FOR_YOU to forYou, Bespoke.NEW to new)
+        out.values.flatten().forEach { offered[it.id] = it.chance }
+        app.stremiolite.DebugLog.add("Bespoke: ${essentials.size} essentials, ${forYou.size} for you, ${new.size} new (bias " +
+            String.format(java.util.Locale.UK, "%.2f", bias) + ")")
+        lists = out
+        return out
+    }
+
+    /** After a survey: if Bespoke offered [id], how it turned out, kept so its chances check themselves. */
+    fun surveyed(id: String, type: String, name: String, verdict: String) {
+        val said = offered[id] ?: return
+        val key = Account.authKey ?: return
+        AccountLibrary.put(key, Bespoke.noted(AccountLibrary.raw(Bespoke.ID), id, type, name, said, verdict))
+        app.stremiolite.DebugLog.add("Bespoke: $name was offered at $said%, you said $verdict")
+    }
+}
+
+/** Stremonino Bespoke (for now from You › Your tastes): the three lists, to see how it's reading you. */
+object BespokePage : Page()
+
+@Composable
+fun BespokeScreen(tv: Boolean, onOpen: (app.stremiolite.Meta) -> Unit) {
+    var lists by remember { mutableStateOf(BespokeModel.lists) }
+    LaunchedEffect(Unit) { ModernPlatform.async({ BespokeModel.build() }) { r -> r.getOrNull()?.let { lists = it } } }
+    val how = remember { Bespoke.accuracy(AccountLibrary.raw(Bespoke.ID)) }
+    LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        contentPadding = PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv)),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            ScreenTop("Stremonino Bespoke", tv, back = { Pages.back() },
+                line = "Tell us what you like and why, and these lists get to know you." + (how?.let { " So far it's been $it." } ?: ""))
+        }
+        val l = lists
+        if (l == null) item { Text("Working it out…", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+        else listOf(Bespoke.ESSENTIALS, Bespoke.FOR_YOU, Bespoke.NEW).forEach { k ->
+            val items = l[k].orEmpty()
+            item(key = k) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(Bespoke.name(k), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                    Text(Bespoke.line(k), fontFamily = Body, fontSize = T.small, color = Ink.dim)
+                    if (items.isEmpty()) Text(if (k == Bespoke.ESSENTIALS) "Nothing yet: survey a few titles, or give them a tier." else "Nothing that suits yet.",
+                        fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                    else LazyRow(horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 10.dp)) {
+                        items(items, key = { it.id }) { s ->
+                            val m = app.stremiolite.Meta(s.id, s.type, s.name, s.year, "", "", emptyList(), "", poster = Library.poster(s.id))
+                            Poster(m, tv, caption = s.caption()) { onOpen(m) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

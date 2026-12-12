@@ -20,7 +20,7 @@ object TasteScore {
         fun avoids(n: Int = 6) = points.filter { it.value <= -1.0 }.entries.sortedBy { it.value }.take(n).map { it.key }
     }
 
-    class Match(val score: Double, val percent: Int, val sure: Boolean, val why: String?, val against: String?) {
+    class Match(val score: Double, val percent: Int, val sure: Boolean, val why: String?, val against: String?, val backing: Int = 0) {
         /** A caption: "92% · dry humour", or "learning · dry humour" while few answers stand behind it. */
         fun caption(): String? = why?.let { (if (sure) "$percent%" else "learning") + " · " + it }
     }
@@ -104,7 +104,7 @@ object TasteScore {
             if (v < 0 && (worst == null || v < worst!!.second)) worst = tag to v
         }
         val pct = (50 + 50 * tanh(score / 5)).roundToInt().coerceIn(1, 99)
-        return Match(score, pct, backing >= 4, best?.takeIf { it.second >= 0.8 }?.first, worst?.takeIf { it.second <= -1.0 }?.first)
+        return Match(score, pct, backing >= 4, best?.takeIf { it.second >= 0.8 }?.first, worst?.takeIf { it.second <= -1.0 }?.first, backing)
     }
 
     private val GENRES = mapOf(28 to "action", 12 to "adventure", 16 to "animation", 35 to "comedy", 80 to "crime", 99 to "documentary",

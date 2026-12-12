@@ -57,6 +57,7 @@ object Survey {
             Taste.DOWN -> LikesModel.set(a.id, a.type, a.name, app.stremiolite.Likes.DOWN)
         }
         app.stremiolite.DebugLog.add("Survey: ${a.name}: $verdict · " + answers.joinToString(", "))
+        BespokeModel.surveyed(a.id, a.type, a.name, verdict)
         Playback.note("Thanks: noted for your suggestions")
     }
 }

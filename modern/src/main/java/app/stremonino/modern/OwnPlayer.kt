@@ -183,6 +183,8 @@ private object PlayerPrefs {
     var subRaise: Int get() = p?.getInt("subRaise", 0) ?: 0; set(v) { p?.edit()?.putInt("subRaise", v)?.apply() }
     var fit: Int get() = p?.getInt("fit", 0) ?: 0; set(v) { p?.edit()?.putInt("fit", v)?.apply() }
     var previews: Boolean get() = p?.getBoolean("previews", true) ?: true; set(v) { p?.edit()?.putBoolean("previews", v)?.apply() }
+    /** The reminder counts from the start of the sitting (true) or from when it's set (false). */
+    var remindFromStart: Boolean get() = p?.getBoolean("remindFromStart", false) ?: false; set(v) { p?.edit()?.putBoolean("remindFromStart", v)?.apply() }
     /** The times switched off in On screen (their keys, OnScreen's). */
     var hidden: Set<String> get() = p?.getString("hidden", "")?.split(',')?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
         set(v) { p?.edit()?.putString("hidden", v.joinToString(","))?.apply() }
@@ -467,7 +469,7 @@ class PlayerActivity : ComponentActivity() {
 
     private val tickRun = Runnable { tick() }
     private var lastKept = 0L
-    private var lastTick = 0L
+    private var lastSec = -1L
     private val REMIND = listOf(0, 10, 15, 20, 30, 45, 60, 90)
     private var nextAt = 0L
     private var nextShut = false
@@ -480,9 +482,11 @@ class PlayerActivity : ComponentActivity() {
         ui.dur = p.duration.takeIf { it > 0 } ?: 0L
         ui.buffered = p.bufferedPosition
         if (now - lastKept > 5_000) { lastKept = now; keepResult() }
-        // This sitting: time actually playing (not paused or loading).
-        if (lastTick > 0 && p.isPlaying) ui.watched += (now - lastTick).coerceAtMost(2_000)
-        lastTick = now
+        // This sitting: time actually playing (not paused, loading or jumping), counted a whole second at a time,
+        // on the same tick the playing time's seconds turn, so every count on screen changes together.
+        val sec = ui.pos / 1000
+        if (lastSec >= 0 && p.isPlaying && sec - lastSec in 1..2) ui.watched += (sec - lastSec) * 1000
+        lastSec = sec
         // The reminder: once, when this sitting's watching reaches it; it fades by itself (nothing stops).
         if (ui.remindEnd >= 0 && ui.watched >= ui.remindEnd) {
             ui.remindEnd = -1L
@@ -893,10 +897,12 @@ class PlayerActivity : ComponentActivity() {
         // Counted from the moment it's set (pauses don't count); changing it starts it again from now.
         fun moveRemind(by: Int) {
             val i = (REMIND.indexOf(ui.remindAfter).coerceAtLeast(0) + by).coerceIn(0, REMIND.lastIndex)
-            ui.remindAfter = REMIND[i]; ui.remindEnd = if (ui.remindAfter > 0) ui.watched + ui.remindAfter * 60_000L else -1L; ui.ver++
+            ui.remindAfter = REMIND[i]; ui.remindEnd = if (ui.remindAfter > 0) (if (PlayerPrefs.remindFromStart) 0L else ui.watched / 1000 * 1000) + ui.remindAfter * 60_000L else -1L; ui.ver++
         }
+        fun flipRemindFrom() { PlayerPrefs.remindFromStart = !PlayerPrefs.remindFromStart; if (ui.remindAfter > 0) moveRemind(0) else ui.ver++ }
         out += PRow.Step("remind me after", if (ui.remindAfter == 0 || ui.remindEnd < 0) (if (ui.remindAfter == 0) "off" else "${ui.remindAfter} min · done")
             else "${ui.remindAfter} min · " + PlayClock.of(ui.remindEnd - ui.watched) + " left", { moveRemind(-1) }, { moveRemind(1) })
+        out += PRow.Step("counting from", if (PlayerPrefs.remindFromStart) "start of watching" else "when it's set", { flipRemindFrom() }, { flipRemindFrom() })
         val sound = mutableListOf<PRow>()
         sound += PRow.Head("Languages")
         groups.filter { it.type == C.TRACK_TYPE_AUDIO }.forEach { g ->
@@ -969,7 +975,6 @@ class PlayerActivity : ComponentActivity() {
                 out += PRow.Pick((c.name.ifBlank { "Chapter ${i + 1}" }) + "  ·  " + PlayClock.of(c.at), i == playing) { jumpTo(c.at) }
             }
         }
-        out += pic; out += look; out += subs; out += sound
         // On screen: each time and count, shown or not (Down / a tap still sets what stays when the controls fade).
         out += PRow.Head("On screen")
         OnScreen.ALL.forEach { (k, name) ->
@@ -977,6 +982,7 @@ class PlayerActivity : ComponentActivity() {
             val flip: () -> Unit = { ui.hidden = if (on) ui.hidden + k else ui.hidden - k; PlayerPrefs.hidden = ui.hidden; ui.ver++ }
             out += PRow.Step(name, if (on) "on" else "off", flip, flip)
         }
+        out += pic; out += look; out += sound; out += subs
         // The list can change under you (subtitles reloaded after a timing change drop the track rows for a
         // moment): the row you're on stays the one you're on, found again by its section and name.
         var head = ""
@@ -1456,7 +1462,7 @@ class PlayerActivity : ComponentActivity() {
                             }
                             // Time left with its filling circle (a tap on a phone keeps it on).
                             if (ui.dur > 0 && OnScreen.LEFT !in hid) Row(Modifier.then(if (tv) Modifier else Modifier.clickable { flipRing() }), verticalAlignment = Alignment.CenterVertically) {
-                                FadingClock("-" + PlayClock.of((ui.dur - at).coerceAtLeast(0)), leftA, shownA, white)
+                                FadingClock("-" + PlayClock.of(((ui.dur / 1000 - at / 1000) * 1000).coerceAtLeast(0)), leftA, shownA, white)
                                 Spacer(Modifier.width(6.dp))
                                 Box(Modifier.alpha(leftA)) { Pie(white, 1f - leftFrac(at)) }
                             }
