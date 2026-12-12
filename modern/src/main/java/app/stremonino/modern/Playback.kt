@@ -92,6 +92,22 @@ object Playback {
     /** From when Play was pressed until Stremonino's player opens (0: not waiting), and what it's doing. */
     var readySince by mutableStateOf(0L)
     var readyStep by mutableStateOf("")
+    /** When the lights came back up (back from the player), for the fade back in. */
+    var lightsUpAt by mutableStateOf(0L)
+    /** Every play takes the same three seconds from the press (the lights going down), however soon the stream is ready. */
+    const val COUNTDOWN = 3_000L
+
+    /** The curtain: from Play, until the player opens. */
+    private fun lightsDown() { if (readySince == 0L) { readySince = System.currentTimeMillis(); lightsUpAt = 0L } }
+    /** Nothing to play after all: the lights straight back up. */
+    private fun lightsUp() { readySince = 0L }
+    /** Waits for the rest of the three seconds, then [run]s; false when they've passed (go on now). */
+    private fun hold(run: () -> Unit): Boolean {
+        val left = if (readySince == 0L) 0L else readySince + COUNTDOWN - System.currentTimeMillis()
+        if (left <= 50) return false
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(run, left)
+        return true
+    }
         private set
     var fetch by mutableStateOf<StreamFetch?>(null)
         private set
@@ -143,6 +159,7 @@ object Playback {
         Autoplay.stop()   // one thing playing: a countdown left running can't start something else later
         if (kidsStop(w) { playBest(w, startAt) }) return
         toPlayer = Perf.start("Play best: press to player")
+        lightsDown()
         val f = fetch.takeIf { videoId == w.videoId && it?.done == true }
         if (f != null) { tried.clear(); next(w, startAt); return }
         begin(w)
@@ -164,6 +181,7 @@ object Playback {
         picked = s
         tried += s.url
         status = "Playing ${s.quality.trim()}…"
+        lightsDown()
         start(s, w, startAt)
     }
 
@@ -173,6 +191,8 @@ object Playback {
      */
     fun playFile(w: Watch, url: String, subFile: String?, subUrl: String?, subLang: String, startAt: Long) {
         if (kidsStop(w) { playFile(w, url, subFile, subUrl, subLang, startAt) }) return
+        lightsDown()
+        if (hold { playFile(w, url, subFile, subUrl, subLang, startAt) }) return
         videoId = w.videoId; titleId = w.id
         picked = null; retry = null; tried.clear()
         status = "Playing your download" + (if (subLang.isNotEmpty()) " · ${Languages.name(subLang)} subtitles" else "")
@@ -209,6 +229,7 @@ object Playback {
             try { launcher.launch(grant(i)); Sleep.started(startAt); Kids.arm(); return } catch (e: Exception) { /* the next way */ }
         }
         status = "No video player found: install VLC."
+        lightsUp()
     }
 
     /** When the current look ([fetch]) started, so a title page reopened later looks again. */
@@ -433,6 +454,7 @@ object Playback {
         val s = Best.pick(f.found.filter { it.url !in tried && it.url !in bad }, minutes, prefer)
         if (s == null) {
             status = if (f.found.isEmpty()) "No streams found for this one yet." else "None of the streams played. Choose one from the list."
+            lightsUp()
             return
         }
         // A quick look that it's the real thing (not a "not cached" clip) before handing it to the player.
@@ -519,6 +541,7 @@ object Playback {
     }
 
     private fun launch(s: Stream, w: Watch, startAt: Long, playing: String, subFile: String? = null) {
+        if (player != OwnPlayer.ID && hold { launch(s, w, startAt, playing, subFile) }) return
         if (player == OwnPlayer.ID) { launchOwn(s, w, startAt, playing); return }
         if ((player == JUST || player == MPV) && installed(player)) { launchJust(s, w, startAt, playing); return }
         val first = subtitle()
@@ -594,6 +617,7 @@ object Playback {
         status += " · $subNote"
         val c = context ?: return
         fun go(subs: List<OwnPlayer.Sub>) {
+            if (hold { go(subs) }) return
             OwnPlayer.request = OwnPlayer.Request(
                 s.url, w.name, listOf(w.label, s.quality.trim()).filter { it.isNotEmpty() }.joinToString("  ·  "), startAt,
                 subs, audio = listOf("en", "eng"), text = if (off) emptyList() else usual.codes, subsOff = off,
@@ -615,7 +639,7 @@ object Playback {
                 launcher.launch(Intent(c, PlayerActivity::class.java))
                 Sleep.started(startAt); Kids.arm()
             } catch (e: Exception) {
-                readySince = 0L
+                lightsUp()
                 status = "The player didn't open: " + (e.message ?: "unknown")
             }
         }
@@ -658,11 +682,14 @@ object Playback {
             Sleep.started(startAt); Kids.arm()
         } catch (e: Exception) {
             status = "$name didn't open: choose another player in You."
+            lightsUp()
         }
     }
 
     /** The player closed: judge how it went and file it. */
     fun returned(data: Intent?) {
+        // Back from the player: the lights come back up.
+        readySince = 0L; lightsUpAt = System.currentTimeMillis()
         val raw = prefs.getString("pending", null)
         val launched = prefs.getLong("launched", 0)
         // A locked profile's watching time for today; the bedtime watch stops.
@@ -745,40 +772,51 @@ object Playback {
 }
 
 /**
- * Getting ready: from a stream being picked until Stremonino's player is up (subtitles fetched, the
- * player opening), a small card in the middle with a turning ring and the seconds counting, so a
- * pause never looks like a freeze. Gone by itself after 45 s.
+ * The curtain. From Play: the lights go down over three seconds (the page dims like a cinema), with a
+ * 3 · 2 · 1 count in the middle and what it's doing under it; every play takes the same three seconds
+ * however soon the stream's ready, then the player opens (if it isn't ready yet, "Getting ready"
+ * carries on). Back from the player, the lights come up again: the page fades in from dark.
  */
 @androidx.compose.runtime.Composable
 fun GettingReady() {
     val since = Playback.readySince
-    if (since == 0L) return
+    val up = Playback.lightsUpAt
     var now by androidx.compose.runtime.remember { mutableStateOf(System.currentTimeMillis()) }
-    androidx.compose.runtime.LaunchedEffect(since) {
+    androidx.compose.runtime.LaunchedEffect(since, up) {
         while (true) {
             now = System.currentTimeMillis()
-            if (now - since > 45_000) { Playback.readySince = 0L; break }
-            kotlinx.coroutines.delay(250)
+            if (since != 0L && now - since > 45_000) { Playback.readySince = 0L; break }
+            if (since == 0L && (up == 0L || now - up > 2_000)) break
+            androidx.compose.runtime.withFrameNanos { }
         }
     }
-    val spin by androidx.compose.animation.core.rememberInfiniteTransition(label = "ready").animateFloat(0f, 360f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing)), label = "spin")
-    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-        androidx.compose.foundation.layout.Row(
-            androidx.compose.ui.Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-                .background(Ink.scrim).padding(horizontal = 22.dp, vertical = 14.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
-            androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.size(26.dp)) {
-                val st = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawArc(Ink.amber.copy(alpha = 0.25f), 0f, 360f, false, style = st)
-                drawArc(Ink.amber, spin - 90f, 100f, false, style = st)
+    val dark = when {
+        since != 0L -> ((now - since) / Playback.COUNTDOWN.toFloat()).coerceIn(0f, 1f) * 0.92f
+        up != 0L && now - up < 1_800 -> 0.92f * (1f - ((now - up) / 1_800f).coerceIn(0f, 1f))
+        else -> 0f
+    }
+    if (dark <= 0.001f && since == 0L) return
+    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = dark)),
+        contentAlignment = androidx.compose.ui.Alignment.Center) {
+        if (since == 0L) return@Box
+        val left = Playback.COUNTDOWN - (now - since)
+        val spin = ((now - since) % 1_100) / 1_100f * 360f
+        androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(84.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    val st = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawArc(Ink.amber.copy(alpha = 0.2f), 0f, 360f, false, style = st)
+                    if (left > 0) drawArc(Ink.amber, -90f, 360f * (1f - left / Playback.COUNTDOWN.toFloat()), false, style = st)
+                    else drawArc(Ink.amber, spin - 90f, 100f, false, style = st)
+                }
+                if (left > 0) androidx.compose.material3.Text("" + ((left + 999) / 1000), fontFamily = Display,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = T.heading, color = Ink.onScrim)
             }
-            androidx.compose.foundation.layout.Column {
-                androidx.compose.material3.Text("Getting ready · " + ((now - since) / 1000 + 1) + "s", fontFamily = Display,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = T.title, color = Ink.onScrim)
-                if (Playback.readyStep.isNotEmpty()) androidx.compose.material3.Text(Playback.readyStep, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim.copy(alpha = 0.7f))
-            }
+            val line = Playback.readyStep.ifEmpty { Playback.status }
+            androidx.compose.material3.Text(if (left > 0) "Lights down" else "Getting ready", fontFamily = Display,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = T.title, color = Ink.onScrim)
+            if (line.isNotEmpty()) androidx.compose.material3.Text(line, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim.copy(alpha = 0.7f), maxLines = 1)
         }
     }
 }
