@@ -58,6 +58,8 @@ fun TastesScreen(tv: Boolean) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("What it's learnt so far", fontFamily = Body, fontSize = T.body, color = Ink.text)
                 ToolChip("Open Stremonino Bespoke", on = false) { Pages.open(BespokePage) }
+                // The welcome again (three favourites and the this-or-thats): adds to what it knows, takes nothing away.
+                ToolChip("Run the welcome again", on = false) { Pages.open(WelcomePage) }
                 if (p.empty) Text("Nothing yet: answer the survey after a few watches.", fontFamily = Body, fontSize = T.label, color = Ink.dim)
                 else {
                     val l = p.leans(); val a = p.avoids()
