@@ -145,7 +145,7 @@ fun WelcomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         } else {
             remember { Welcome.finish(picked); 0 }
             ScreenTop("That's a start", tv, back = { Pages.back() },
-                line = "Your essentials, Something for you and Something new are being made now. They get sharper as you watch: keep what you love in a playlist, and answer the odd question when it suits you.")
+                line = "Your Top 10, Something for you and Your essentials are being made now. They get sharper as you watch: keep what you love in a playlist, and answer the odd question when it suits you.")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button("See Stremonino Bespoke", primary = true) { Pages.back(); Pages.open(BespokePage) }
                 Button("Done", kind = Kind.Quiet) { Pages.back() }

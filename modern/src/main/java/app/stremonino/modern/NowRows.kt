@@ -126,7 +126,8 @@ fun CantDecideCard(onOpen: (Meta) -> Unit) {
                 fun chosenFirst(x: List<app.stremiolite.Bespoke.Item>) = x.sortedByDescending { it.id == favour }
                 val guess = chosenFirst(ranked(l?.get(app.stremiolite.Bespoke.FOR_YOU).orEmpty(), false))
                 val wild = chosenFirst(ranked(l?.get(app.stremiolite.Bespoke.NEW).orEmpty(), false))
-                val picks = listOfNotNull(safe.getOrNull(round)?.let { "SAFE BET" to it }, guess.getOrNull(round)?.let { "GOOD GUESS" to it }, wild.getOrNull(round)?.let { "WILDCARD" to it })
+                // New first (from Your Top 10), then a good guess, then a safe bet.
+                val picks = listOfNotNull(wild.getOrNull(round)?.let { "NEW FOR YOU" to it }, guess.getOrNull(round)?.let { "GOOD GUESS" to it }, safe.getOrNull(round)?.let { "SAFE BET" to it })
                 if (round == 0) app.stremiolite.DebugLog.add("Help me choose: $length · $mood · $who → " + picks.joinToString(", ") { it.second.name })
                 if (l != null && picks.isEmpty()) Button("Tell us 3 favourites", Modifier.focusRequester(focus), primary = true) { CantDecide.open = false; Pages.open(WelcomePage) }
                 Text(if (l == null) "Working it out…" else if (picks.isEmpty()) "Nothing to go on yet: a minute of favourites gets it started." else "Try one of these",

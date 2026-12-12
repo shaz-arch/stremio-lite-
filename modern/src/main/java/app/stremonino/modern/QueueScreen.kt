@@ -1780,10 +1780,12 @@ private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
     val occ = TiersModel.occasion
     val l = BespokeModel.lists
     class Slot(val kind: String, val item: app.stremiolite.Bespoke.Item)
+    // Your Top 10's number one leads (new is what you're mostly here for), then number two, then a safe bet.
+    val top = l?.get(app.stremiolite.Bespoke.NEW).orEmpty()
     val slots = listOfNotNull(
+        top.getOrNull(0)?.let { Slot("YOUR TOP 10 · #1", it) },
+        top.getOrNull(1)?.let { Slot("YOUR TOP 10 · #2", it) } ?: l?.get(app.stremiolite.Bespoke.FOR_YOU)?.firstOrNull()?.let { Slot("GOOD GUESS · FOR YOU", it) },
         BespokeModel.essentialsNow().firstOrNull()?.let { Slot("SAFE BET · YOUR ESSENTIALS", it) },
-        l?.get(app.stremiolite.Bespoke.FOR_YOU)?.firstOrNull()?.let { Slot("GOOD GUESS · FOR YOU", it) },
-        l?.get(app.stremiolite.Bespoke.NEW)?.firstOrNull()?.let { Slot("WILDCARD · NEW", it) },
     )
     var choosing by remember { mutableStateOf(false) }
     if (choosing) ActionPanel("Picked for you", "Who's watching? It picks for that, until the next part of the day.",

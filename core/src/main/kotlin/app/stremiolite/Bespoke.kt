@@ -21,18 +21,22 @@ object Bespoke {
     const val FOR_YOU = "for-you"
     const val NEW = "new"
 
-    fun name(list: String) = when (list) { ESSENTIALS -> "Your essentials"; FOR_YOU -> "Something for you"; else -> "Something new" }
+    fun name(list: String) = when (list) { ESSENTIALS -> "Your essentials"; FOR_YOU -> "Something for you"; else -> "Your Top 10" }
     fun line(list: String) = when (list) {
         ESSENTIALS -> "What you love and come back to"
         FOR_YOU -> "Like your favourites, picked by your taste"
-        else -> "Just out and talked about, picked by your taste"
+        else -> "New and coming, ranked for you · changes every week"
     }
 
     class Item(val id: String, val type: String, val name: String, val year: String, val list: String, val chance: Int, val sure: Boolean, val why: String?,
                /** What it's based on: "you kept it in On repeat", "like Frasier", "trending". */
-               val because: String? = null) {
-        /** "84% · dry humour" (or "learning · …" while it's unsure). */
-        fun caption(): String = (if (sure) "$chance%" else "learning") + (why?.let { " · $it" } ?: "")
+               val because: String? = null,
+               /** In Your Top 10: its place ("1"), how it moved since last week ("▲3", "▼2", "new", "="), and why it's new. */
+               val rank: Int = 0, val moved: String = "", val note: String = "") {
+        /** "84% · dry humour" (or "learning · …" while it's unsure); in Your Top 10, "1 ▲3 · 84% · in cinemas". */
+        fun caption(): String =
+            if (rank > 0) "$rank" + (if (moved.isNotEmpty()) " $moved" else "") + " · " + (if (sure) "$chance% · " else "") + note
+            else (if (sure) "$chance%" else "learning") + (why?.let { " · $it" } ?: "")
     }
 
     /**

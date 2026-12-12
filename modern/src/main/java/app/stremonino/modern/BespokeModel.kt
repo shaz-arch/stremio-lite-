@@ -49,7 +49,8 @@ object BespokeModel {
     fun order(): List<String> {
         val n = TiersModel.now()
         val lead = Tiers.order(n.part, TiersModel.occasion, Routine.lead(n.part)).first()
-        return if (lead == Tiers.MAIN) listOf(Bespoke.NEW, Bespoke.ESSENTIALS, Bespoke.FOR_YOU) else listOf(Bespoke.ESSENTIALS, Bespoke.FOR_YOU, Bespoke.NEW)
+        // Your Top 10 always leads (new is what browsing is mostly for); Something for you on Big night, else your essentials, next.
+        return if (lead == Tiers.MAIN) listOf(Bespoke.NEW, Bespoke.FOR_YOU, Bespoke.ESSENTIALS) else listOf(Bespoke.NEW, Bespoke.ESSENTIALS, Bespoke.FOR_YOU)
     }
 
     /** Your essentials that suit now (the time of day, who's watching; no films on mornings if you said so), best first. */
@@ -108,17 +109,31 @@ object BespokeModel {
         }.filter { it.id !in used }.sortedByDescending { it.chance }.take(15)
         used += forYou.map { it.id }
 
-        // Something new: trending, in cinemas and airing now, kept to what suits you.
+        // Your Top 10: what's new and coming where you are, ranked by your chance (how popular it is breaks ties
+        // while it's still learning); at most three not out yet; with how each moved since last week.
         val key = Shared.text("tmdbKey")
-        val fresh = if (key.isBlank() || you.empty) emptyList() else runCatching { app.stremiolite.ForYou.fresh(key) }.getOrDefault(emptyList())
+        val region = java.util.Locale.getDefault().country.ifBlank { "GB" }
+        val fresh = if (key.isBlank()) emptyList() else runCatching { app.stremiolite.ForYou.fresh(key, region) }.getOrDefault(emptyList())
         FlavourModel.want(fresh.map { Flavour.Title(it.pick.id, it.pick.name, it.pick.year, it.pick.type) })
-        val new = fresh.filter { it.pick.id.startsWith("tt") && it.pick.id !in used && it.pick.id !in down && Library.info(it.pick.id)?.filmWatched != true }
+        val ranked = fresh.filter { it.pick.id.startsWith("tt") && it.pick.id !in down && !(it.pick.type == "movie" && Library.info(it.pick.id)?.filmWatched == true) }
             .mapNotNull { f ->
                 val m = fit(f.pick.id, f.genres)
-                if (m.against != null) return@mapNotNull null
-                Bespoke.Item(f.pick.id, f.pick.type, f.pick.name, f.pick.year, Bespoke.NEW, Bespoke.chance(m.score, 0.0, m.backing, bias),
-                    Bespoke.sure(m.backing), m.why ?: f.note, f.note)
-            }.filter { it.chance >= 55 }.sortedByDescending { it.chance }.take(15)
+                if (m.against != null && m.score < -1) return@mapNotNull null
+                val c = Bespoke.chance(m.score, 0.0, m.backing, bias)
+                Triple(f, m, c + 2.0 * kotlin.math.ln(1.0 + f.popularity))
+            }.sortedByDescending { it.third }
+        val top = ArrayList<Triple<app.stremiolite.ForYou.Fresh, TasteScore.Match, Double>>()
+        var comingCount = 0
+        for (t in ranked) {
+            if (top.size >= 10) break
+            if (t.first.coming) { if (comingCount >= 3) continue; comingCount++ }
+            top += t
+        }
+        val moved = Top10Moves.moves(top.map { it.first.pick.id })
+        val new = top.mapIndexed { i, (f, m, _) ->
+            Bespoke.Item(f.pick.id, f.pick.type, f.pick.name, f.pick.year, Bespoke.NEW, Bespoke.chance(m.score, 0.0, m.backing, bias),
+                Bespoke.sure(m.backing), m.why ?: f.note, f.note, rank = i + 1, moved = moved[f.pick.id].orEmpty(), note = f.note)
+        }
 
         val out = linkedMapOf(Bespoke.ESSENTIALS to essentials, Bespoke.FOR_YOU to forYou, Bespoke.NEW to new)
         // Described in the background (Gemini, or TMDB keywords), so their chances sharpen.
@@ -229,5 +244,29 @@ object TitleChance {
         val c = Bespoke.chance(m.score, prior, n, Bespoke.bias(AccountLibrary.raw(Bespoke.ID)))
         if (m.against != null && c < 50) return C(c, "$c% for you · not keen on ${m.against}")
         return C(c, (if (Bespoke.sure(n)) "$c% for you" else "learning") + (m.why?.let { " · $it" } ?: ""))
+    }
+}
+
+
+/**
+ * Your Top 10's week-on-week moves: this week's order kept, and last week's when a new week starts,
+ * so each place can say ▲3, ▼2, new or =.
+ */
+object Top10Moves {
+    private fun week() = System.currentTimeMillis() / (7 * 86_400_000L)
+
+    fun moves(ids: List<String>): Map<String, String> {
+        val wk = week().toString()
+        if (Shared.text("top10.week") != wk) {
+            Shared.putText("top10.prev", Shared.text("top10.now"))
+            Shared.putText("top10.week", wk)
+        }
+        Shared.putText("top10.now", ids.joinToString(","))
+        val prev = Shared.text("top10.prev").split(',').filter { it.isNotEmpty() }
+        if (prev.isEmpty()) return emptyMap()
+        return ids.mapIndexed { i, id ->
+            val was = prev.indexOf(id)
+            id to when { was < 0 -> "new"; was > i -> "▲" + (was - i); was < i -> "▼" + (i - was); else -> "=" }
+        }.toMap()
     }
 }

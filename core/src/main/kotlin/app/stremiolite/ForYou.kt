@@ -106,34 +106,75 @@ object ForYou {
         return list
     }
 
-    /** What's new and talked about: one title, with its genres (from TMDB's numbers). */
-    class Fresh(val pick: Pick, val genres: List<String>, val note: String)
+    /**
+     * What's new: one title with its genres (TMDB's numbers), why it's new ([note]: "coming 14 Mar", "in
+     * cinemas", "new on streaming", "new episodes", "trending"), its date and how popular it is.
+     */
+    class Fresh(val pick: Pick, val genres: List<String>, val note: String, val date: String = "", val popularity: Double = 0.0,
+                val coming: Boolean = false)
     @Volatile private var fresh: Pair<Long, List<Fresh>>? = null
 
+    private val SHORT_MONTH = java.text.SimpleDateFormat("d MMM", java.util.Locale.UK)
+    private fun day(daysAgo: Int): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.UK).format(java.util.Date(System.currentTimeMillis() - daysAgo * 86_400_000L))
+
     /**
-     * Blocking: this week's trending titles, films in cinemas and shows airing now (about 40, kept
-     * six hours), for "New for you" to choose from by your taste.
+     * Blocking: what's new where you are ([region], e.g. GB): films coming soon and in cinemas, films new
+     * on streaming (out in the last four months), shows with new episodes (the last fortnight), and what's
+     * trending this week; about 80, kept six hours (on the device too, so a restart doesn't ask again).
      */
-    fun fresh(key: String): List<Fresh> {
+    fun fresh(key: String, region: String = "GB"): List<Fresh> {
         fresh?.takeIf { System.currentTimeMillis() - it.first < 6 * 3_600_000L }?.let { return it.second }
+        stored()?.let { fresh = it; if (System.currentTimeMillis() - it.first < 6 * 3_600_000L) return it.second }
+        val today = day(0)
         val out = LinkedHashMap<String, Fresh>()
-        listOf(Triple("/trending/all/week", 20, "trending"), Triple("/movie/now_playing", 12, "in cinemas"), Triple("/tv/on_the_air", 12, "airing now")).forEach { (path, n, note) ->
-            val a = runCatching { WhereToWatch.get(key, path).optJSONArray("results") }.getOrNull() ?: return@forEach
-            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { !it.optBoolean("adult") }.take(n).forEach { o ->
-                val tv = path.startsWith("/tv") || o.optString("media_type") == "tv"
-                if (o.optString("media_type").let { it.isNotEmpty() && it != "tv" && it != "movie" }) return@forEach
+        class Src(val path: String, val n: Int, val tv: Boolean?, val note: (JSONObject) -> String)
+        val sources = listOf(
+            Src("/movie/upcoming?region=$region", 10, false) { o -> "coming " + runCatching { SHORT_MONTH.format(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.UK).parse(o.optString("release_date"))!!) }.getOrDefault("soon") },
+            Src("/movie/now_playing?region=$region", 12, false) { "in cinemas" },
+            Src("/discover/movie?watch_region=$region&with_watch_monetization_types=flatrate&sort_by=popularity.desc&primary_release_date.gte=${day(120)}&primary_release_date.lte=$today", 20, false) { "new on streaming" },
+            Src("/discover/tv?watch_region=$region&with_watch_monetization_types=flatrate&sort_by=popularity.desc&air_date.gte=${day(14)}&air_date.lte=$today", 20, true) { "new episodes" },
+            Src("/trending/all/week", 20, null) { "trending" },
+        )
+        sources.forEach { src ->
+            val a = runCatching { WhereToWatch.get(key, src.path).optJSONArray("results") }.getOrNull() ?: return@forEach
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { !it.optBoolean("adult") }.take(src.n).forEach { o ->
+                val mt = o.optString("media_type")
+                if (mt.isNotEmpty() && mt != "tv" && mt != "movie") return@forEach
+                val tv = src.tv ?: (mt == "tv")
                 val name = o.optString(if (tv) "name" else "title")
                 if (name.isBlank()) return@forEach
-                val r = Rec(o.optLong("id").toString(), if (tv) "tv" else "movie", name, o.optString(if (tv) "first_air_date" else "release_date").take(4))
+                val date = o.optString(if (tv) "first_air_date" else "release_date")
+                val coming = !tv && date > today
+                if (src.path.startsWith("/movie/upcoming") && !coming) return@forEach
+                val r = Rec(o.optLong("id").toString(), if (tv) "tv" else "movie", name, date.take(4))
                 val g = o.optJSONArray("genre_ids")?.let { ids -> (0 until ids.length()).mapNotNull { TasteScore.genre(ids.optInt(it)) } }.orEmpty()
                 val p = runCatching { pick(key, r) }.getOrNull() ?: return@forEach
-                if (p.id !in out) out[p.id] = Fresh(p, g, note)
+                if (p.id !in out) out[p.id] = Fresh(p, g, src.note(o), date, o.optDouble("popularity", 0.0), coming)
             }
         }
         val list = out.values.toList()
-        if (list.isNotEmpty()) fresh = System.currentTimeMillis() to list
+        if (list.isNotEmpty()) { fresh = System.currentTimeMillis() to list; store(list) }
         return list
     }
+
+    private fun store(list: List<Fresh>) = runCatching {
+        val a = JSONArray()
+        list.forEach { f ->
+            a.put(pj(f.pick).put("genres", JSONArray(f.genres)).put("note", f.note).put("date", f.date).put("pop", f.popularity).put("coming", f.coming))
+        }
+        Platform.storage.edit("fresh", mapOf("list" to JSONObject().put("at", System.currentTimeMillis()).put("items", a).toString()))
+    }
+
+    private fun stored(): Pair<Long, List<Fresh>>? = runCatching {
+        val o = JSONObject(Platform.storage.get("fresh", "list") ?: return null)
+        val a = o.getJSONArray("items")
+        o.getLong("at") to (0 until a.length()).map { i ->
+            val x = a.getJSONObject(i)
+            val g = x.optJSONArray("genres")?.let { ga -> (0 until ga.length()).map { ga.optString(it) } }.orEmpty()
+            Fresh(pr(x), g, x.optString("note"), x.optString("date"), x.optDouble("pop", 0.0), x.optBoolean("coming"))
+        }
+    }.getOrNull()
 
     // ---- kept on the device, so Home has them without asking TMDB every time -------------------
 
