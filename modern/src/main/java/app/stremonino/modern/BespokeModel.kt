@@ -353,7 +353,15 @@ object Evidence {
     const val LOVED = "loved"; const val INTO = "into"; const val NOT = "not"
     class Title(val id: String, val type: String, val name: String, val level: String)
 
+    @Volatile private var cached: Pair<Long, List<Title>>? = null
+
+    /** Worked out again at most every few seconds (screens ask often while they're drawn). */
     fun all(): List<Title> {
+        cached?.let { if (System.currentTimeMillis() - it.first < 4_000) return it.second }
+        return work().also { cached = System.currentTimeMillis() to it }
+    }
+
+    private fun work(): List<Title> {
         val taste = Taste.parse(AccountLibrary.raw(Taste.ID)).filter { it.id != Taste.YOU }.asReversed()
         val likes = runCatching { LikesModel.all() }.getOrDefault(emptyList()).asReversed()
         val not = (taste.filter { it.verdict == Taste.DOWN }.map { it.id } + likes.filter { it.verdict == app.stremiolite.Likes.DOWN }.map { it.id }).toHashSet()
