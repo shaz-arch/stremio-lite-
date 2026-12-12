@@ -89,6 +89,7 @@ object Playback {
         private set
     /** What's happening, in a line ("Finding streams…", "Watched ✓"). */
     var status by mutableStateOf("")
+        private set
     /** From when Play was pressed until Stremonino's player opens (0: not waiting), and what it's doing. */
     var readySince by mutableStateOf(0L)
     var readyStep by mutableStateOf("")
@@ -108,7 +109,6 @@ object Playback {
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(run, left)
         return true
     }
-        private set
     var fetch by mutableStateOf<StreamFetch?>(null)
         private set
     /** Goes up with each add-on's answer, so the stream panel redraws. */
