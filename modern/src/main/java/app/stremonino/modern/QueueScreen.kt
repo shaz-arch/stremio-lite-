@@ -1799,7 +1799,7 @@ private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
         val ep = if (e.type == "movie") "" else Library.info(e.id)?.videoId?.split(':')?.takeIf { it.size >= 3 }
             ?.let { p -> "S%02dE%02d".format(p[p.size - 2].toIntOrNull() ?: 0, p.last().toIntOrNull() ?: 0) }.orEmpty()
         Slide(e.id, e.type, e.name, head, app.stremiolite.Tiers.name(e.tier) + if (e.type == "movie") " · film" else if (ep.isNotEmpty()) " · next up $ep" else " · from the start")
-    } + listOfNotNull(sample?.let { s -> Slide(s.id, s.type, s.name, "SAMPLE · BECAUSE YOU " + s.like.uppercase(), "Sample · " + if (s.type == "movie") "film" else "show") })
+    } + listOfNotNull(sample?.let { s -> Slide(s.id, s.type, s.name, "SAMPLE · " + (if (" · " in s.like) s.like else "because you " + s.like).uppercase(), "Sample · " + if (s.type == "movie") "film" else "show") })
     var at by remember(sampleKey, picks.size) { mutableStateOf(0) }
     var held by remember { mutableStateOf(false) }
     LaunchedEffect(slides.size, held) {
