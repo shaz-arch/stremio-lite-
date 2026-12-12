@@ -172,6 +172,14 @@ object OwnPlayer {
 private object OnScreen {
     const val AT = "at"; const val LENGTH = "length"; const val FROM = "from"; const val SITTING = "sitting"; const val LEFT = "left"
     const val REMIND = "remind"; const val REMIND_AT = "remindAt"; const val NOW = "now"; const val HALF = "half"; const val END = "end"; const val PREVIEWS = "previews"
+    /** The ones at the bottom, and at the top right (each can stay on, dimmed). */
+    val BOTTOM = setOf(AT, LENGTH, FROM, SITTING, LEFT, REMIND)
+    val TOP = setOf(NOW, HALF, END, REMIND_AT)
+    /** "Times kept on screen" (Down on the stick, a tap on a phone): off, time left, with the end time, everything. */
+    fun keptFor(corner: Int): Set<String> = when (corner) {
+        0 -> emptySet(); 1 -> setOf(LEFT); 2 -> setOf(LEFT, END, REMIND_AT)
+        else -> setOf(LEFT, SITTING, REMIND, END, NOW, HALF, REMIND_AT)
+    }
     val ALL = listOf(AT to "playing time", LENGTH to "length", FROM to "resumed from", SITTING to "watched this sitting", LEFT to "time left",
         REMIND to "reminder count", REMIND_AT to "reminder clock time", NOW to "time now", HALF to "half way time", END to "end time", PREVIEWS to "previews count")
 }
@@ -186,6 +194,11 @@ private object PlayerPrefs {
     /** The reminder counts from the start of the sitting (true) or from when it's set (false). */
     var remindFromStart: Boolean get() = p?.getBoolean("remindFromStart", false) ?: false; set(v) { p?.edit()?.putBoolean("remindFromStart", v)?.apply() }
     /** The times switched off in On screen (their keys, OnScreen's). */
+    /** The times kept on when the controls fade (null: as "times kept on screen" says). */
+    var kept: Set<String>? get() = p?.getString("kept", null)?.split(',')?.filter { it.isNotEmpty() }?.toSet()
+        set(v) { p?.edit()?.putString("kept", v?.joinToString(","))?.apply() }
+    /** How bright the kept times are, in %. */
+    var dim: Int get() = p?.getInt("dim", 70) ?: 70; set(v) { p?.edit()?.putInt("dim", v)?.apply() }
     var hidden: Set<String> get() = p?.getString("hidden", "")?.split(',')?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
         set(v) { p?.edit()?.putString("hidden", v.joinToString(","))?.apply() }
     /** The time-left ring stays on screen when the controls fade (Down on a TV, a tap on it on a phone). */
@@ -264,7 +277,10 @@ class PlayerActivity : ComponentActivity() {
         var speed by mutableStateOf(1f)
         /** The time-left ring kept on when the controls fade. */
         var corner by mutableStateOf(0)
-        val ring get() = corner > 0
+        /** The times that stay, dimmed, when the controls fade (OnScreen's keys), and how bright, in %. */
+        var kept by mutableStateOf(emptySet<String>())
+        var dim by mutableIntStateOf(70)
+        val ring get() = kept.any { it in OnScreen.BOTTOM }
         /** "Liked it?" showing near the end; what was just said to it ("Liked", "Not for me") for a moment. */
         var like by mutableStateOf(false)
         var likeSaid by mutableStateOf("")
@@ -276,10 +292,13 @@ class PlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val r = OwnPlayer.request ?: run { finish(); return }
         req = r
+        Playback.readySince = 0L
         PlayerPrefs.init(this)
         PreviewData.init(this)
         tv = isTv()
         ui.corner = PlayerPrefs.corner
+        ui.kept = PlayerPrefs.kept ?: OnScreen.keptFor(ui.corner)
+        ui.dim = PlayerPrefs.dim
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).run {
@@ -588,7 +607,7 @@ class PlayerActivity : ComponentActivity() {
      */
     fun flipRing() = setCorner(when (ui.corner) { 0 -> 3; 3 -> 2; 2 -> 1; else -> 0 })
 
-    private fun setCorner(c: Int) { ui.corner = c; PlayerPrefs.corner = c; ui.ver++ }
+    private fun setCorner(c: Int) { ui.corner = c; PlayerPrefs.corner = c; ui.kept = OnScreen.keptFor(c); PlayerPrefs.kept = ui.kept; ui.ver++ }
 
     private val CORNER_WORDS = listOf("off", "time left", "end and time left", "all")
     private fun hideSoon() { ui.shownAt = System.currentTimeMillis() }
@@ -977,10 +996,21 @@ class PlayerActivity : ComponentActivity() {
         }
         // On screen: each time and count, shown or not (Down / a tap still sets what stays when the controls fade).
         out += PRow.Head("On screen")
+        // Each one on (with the controls), on and kept dimmed when they fade, or off.
+        val DIMS = listOf(20, 30, 40, 50, 60, 70, 80, 90, 100)
+        fun moveDim(by: Int) { val i = DIMS.indexOfFirst { it >= ui.dim }.let { if (it < 0) DIMS.lastIndex else it }; ui.dim = DIMS[(i + by).coerceIn(0, DIMS.lastIndex)]; PlayerPrefs.dim = ui.dim; ui.ver++ }
+        out += PRow.Step("kept times' brightness", "${ui.dim}%", { moveDim(-1) }, { moveDim(1) })
         OnScreen.ALL.forEach { (k, name) ->
-            val on = k !in ui.hidden
-            val flip: () -> Unit = { ui.hidden = if (on) ui.hidden + k else ui.hidden - k; PlayerPrefs.hidden = ui.hidden; ui.ver++ }
-            out += PRow.Step(name, if (on) "on" else "off", flip, flip)
+            val fades = k != OnScreen.PREVIEWS
+            val now = when { k in ui.hidden -> "off"; fades && k in ui.kept -> "on, kept dimmed"; else -> "on" }
+            fun set(to: String) {
+                ui.hidden = if (to == "off") ui.hidden + k else ui.hidden - k
+                ui.kept = if (to == "kept") ui.kept + k else ui.kept - k
+                PlayerPrefs.hidden = ui.hidden; PlayerPrefs.kept = ui.kept; ui.ver++
+            }
+            val order = if (fades) listOf("on", "kept", "off") else listOf("on", "off")
+            val i = order.indexOf(when (now) { "off" -> "off"; "on" -> "on"; else -> "kept" })
+            out += PRow.Step(name, now, { set(order[(i - 1 + order.size) % order.size]) }, { set(order[(i + 1) % order.size]) })
         }
         out += pic; out += look; out += sound; out += subs
         // The list can change under you (subtitles reloaded after a timing change drop the track rows for a
@@ -1418,9 +1448,11 @@ class PlayerActivity : ComponentActivity() {
             // a tap on it on a phone): that only dims, like a light turned down, and comes back up with them.
             val shownA by androidx.compose.animation.core.animateFloatAsState(if (ui.visible) 1f else 0f,
                 if (ui.visible) Motion.fade(180) else Motion.fade(260), label = "bar")
-            val keepLeft = ui.ring && ui.dur > 0 && !ui.panel
-            val leftA = maxOf(shownA, if (keepLeft) 0.67f else 0f)
-            if (shownA > 0f || keepLeft) {
+            val keepOk = ui.dur > 0 && !ui.panel
+            val dimF = ui.dim / 100f
+            // Each time's own brightness: with the controls, or dimmed when it's kept on.
+            fun a(k: String) = maxOf(shownA, if (keepOk && k in ui.kept) dimF else 0f)
+            if (shownA > 0f || (keepOk && ui.kept.any { it in OnScreen.BOTTOM })) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(190.dp).alpha(shownA)
                     .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))))
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = side, vertical = if (tv) 32.dp else 18.dp),
@@ -1436,10 +1468,10 @@ class PlayerActivity : ComponentActivity() {
                     Row(verticalAlignment = Alignment.Bottom) {
                         // Left: where it resumed from (above), then where it is and the length beside it.
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (ui.from >= 0 && OnScreen.FROM !in hid) Text(PlayClock.of(ui.from), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                            if (ui.from >= 0 && OnScreen.FROM !in hid) Text(PlayClock.of(ui.from), Modifier.alpha(a(OnScreen.FROM)), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                             Row {
-                                if (OnScreen.AT !in hid) Text(PlayClock.of(at), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = amber)
-                                if (ui.dur > 0 && OnScreen.LENGTH !in hid) Text((if (OnScreen.AT !in hid) "  ·  " else "") + PlayClock.of(ui.dur), Modifier.alpha(shownA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                                if (OnScreen.AT !in hid) Text(PlayClock.of(at), Modifier.alpha(a(OnScreen.AT)), fontFamily = Mono, fontSize = T.label, color = amber)
+                                if (ui.dur > 0 && OnScreen.LENGTH !in hid) Text((if (OnScreen.AT !in hid) "  ·  " else "") + PlayClock.of(ui.dur), Modifier.alpha(a(OnScreen.LENGTH)), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                             }
                         }
                         Spacer(Modifier.weight(1f))
@@ -1447,24 +1479,30 @@ class PlayerActivity : ComponentActivity() {
                         // controls do: the reminder counting down, this sitting's count from zero, and time left.
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (ui.remindEnd >= 0 && OnScreen.REMIND !in hid) Row(verticalAlignment = Alignment.CenterVertically) {
-                                FadingClock(PlayClock.of((ui.remindEnd - ui.watched).coerceAtLeast(0)), leftA, shownA, white)
+                                // How long it was set for slides out beside it with the controls, and tucks away as they fade.
+                                Text(PlayClock.of(ui.remindAfter * 60_000L) + "   ", Modifier.alpha(shownA).clipToBounds().layout { m, c ->
+                                    val p = m.measure(c.copy(minWidth = 0))
+                                    val w = (p.width * shownA).toInt()
+                                    layout(w, p.height) { p.place(w - p.width, 0) }
+                                }, fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.45f), maxLines = 1, softWrap = false)
+                                FadingClock(PlayClock.of((ui.remindEnd - ui.watched).coerceAtLeast(0)), a(OnScreen.REMIND), shownA, white)
                                 Spacer(Modifier.width(6.dp))
-                                Box(Modifier.alpha(leftA).size(12.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.alpha(a(OnScreen.REMIND)).size(12.dp), contentAlignment = Alignment.Center) {
                                     Glyph(androidx.compose.material.icons.Icons.Outlined.Alarm, white.copy(alpha = 0.8f), 12.dp)
                                 }
                             }
                             if (ui.from >= 0 && OnScreen.SITTING !in hid) Row(verticalAlignment = Alignment.CenterVertically) {
-                                FadingClock(PlayClock.of(ui.watched), leftA, shownA, white)
+                                FadingClock(PlayClock.of(ui.watched), a(OnScreen.SITTING), shownA, white)
                                 Spacer(Modifier.width(6.dp))
-                                Box(Modifier.alpha(leftA).size(12.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.alpha(a(OnScreen.SITTING)).size(12.dp), contentAlignment = Alignment.Center) {
                                     Glyph(androidx.compose.material.icons.Icons.Outlined.History, white.copy(alpha = 0.8f), 12.dp)
                                 }
                             }
                             // Time left with its filling circle (a tap on a phone keeps it on).
                             if (ui.dur > 0 && OnScreen.LEFT !in hid) Row(Modifier.then(if (tv) Modifier else Modifier.clickable { flipRing() }), verticalAlignment = Alignment.CenterVertically) {
-                                FadingClock("-" + PlayClock.of(((ui.dur / 1000 - at / 1000) * 1000).coerceAtLeast(0)), leftA, shownA, white)
+                                FadingClock("-" + PlayClock.of(((ui.dur / 1000 - at / 1000) * 1000).coerceAtLeast(0)), a(OnScreen.LEFT), shownA, white)
                                 Spacer(Modifier.width(6.dp))
-                                Box(Modifier.alpha(leftA)) { Pie(white, 1f - leftFrac(at)) }
+                                Box(Modifier.alpha(a(OnScreen.LEFT))) { Pie(white, 1f - leftFrac(at)) }
                             }
                         }
                     }
@@ -1472,12 +1510,12 @@ class PlayerActivity : ComponentActivity() {
             }
             // Kept on with the end time or everything: those times stay top right, dimmed, where they were,
             // as the controls fade (the end time; with "all", the time now and half way too).
-            if (ui.corner >= 2 && ui.dur > 0 && !ui.panel && shownA < 1f) Box(
+            if (keepOk && ui.kept.any { it in OnScreen.TOP } && shownA < 1f) Box(
                 Modifier.align(Alignment.TopEnd).padding(top = top, end = side)
-                    .alpha((1f - shownA) * 0.67f).then(if (tv) Modifier else Modifier.clickable { flipRing() })) {
+                    .alpha((1f - shownA) * dimF).then(if (tv) Modifier else Modifier.clickable { flipRing() })) {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Ends(white, amber, showNow = ui.corner == 3, showHalf = ui.corner == 3)
-                    RemindEnds(white)
+                    Ends(white, amber, showNow = OnScreen.NOW in ui.kept, showHalf = OnScreen.HALF in ui.kept, showEnd = OnScreen.END in ui.kept)
+                    if (OnScreen.REMIND_AT in ui.kept) RemindEnds(white)
                 }
             }
             // The reminder: a soft note at the top, fading in and out by itself.
@@ -1595,7 +1633,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** The time now (the filling circle), when it's half watched (a half circle, before the half-way point) and when it ends (a full circle). */
     @Composable
-    private fun Ends(white: Color, amber: Color, showNow: Boolean = true, showHalf: Boolean = true) {
+    private fun Ends(white: Color, amber: Color, showNow: Boolean = true, showHalf: Boolean = true, showEnd: Boolean = true) {
         val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK)
         val now = System.currentTimeMillis()
         val end = now + ((ui.dur - ui.pos).coerceAtLeast(0) / ui.speed).toLong()
@@ -1613,7 +1651,7 @@ class PlayerActivity : ComponentActivity() {
                 Circle(white, half = true)
                 Spacer(Modifier.width(6.dp))
             }
-            if (OnScreen.END !in ui.hidden) {
+            if (showEnd && OnScreen.END !in ui.hidden) {
                 Text(fmt.format(java.util.Date(end)), fontFamily = Mono, fontSize = T.meta, color = white.copy(alpha = 0.75f))
                 Circle(white, half = false)
             }

@@ -607,6 +607,7 @@ private fun Heads(
                 // returning; then the genres on their own line (never cut off).
                 @Suppress("UNUSED_VARIABLE") val ages = AgeNow.version
                 LaunchedEffect(m.id) { AgeNow.ask(m.id.substringBefore(':'), f?.type ?: m.type) }
+                LaunchedEffect(m.id) { runCatching { app.stremiolite.Signals.opened(m.id.substringBefore(':'), m.type, m.name) } }
                 FactLines(f?.type ?: m.type, f?.year ?: m.year, f?.runtime ?: m.runtime, f?.rating ?: m.rating,
                     AgeNow.of(m.id.substringBefore(':'), f?.certification.orEmpty()),
                     if ((f?.type ?: m.type) == "series") f?.statusText.orEmpty() else "", f?.genres ?: m.genres,

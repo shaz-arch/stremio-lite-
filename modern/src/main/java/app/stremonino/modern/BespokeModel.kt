@@ -83,6 +83,11 @@ object BespokeModel {
         }
         taste.filter { it.verdict == Taste.UP && it.id !in down }.forEach { e -> know(e.id, e.type, e.name).apply { prior += 3.0; direct += 3 } }
         likes.filter { it.verdict == app.stremiolite.Likes.UP && it.id !in down }.forEach { e -> know(e.id, e.type, e.name).apply { prior += 2.0; direct += 2 } }
+        // What you did: watched again, or several episodes a day, makes it an essential too.
+        runCatching { app.stremiolite.Signals.all() }.getOrDefault(emptyList()).forEach { s ->
+            val w = app.stremiolite.Signals.weight(s)
+            if (w >= 1.0 && s.id !in down) know(s.id, s.type, s.name).apply { prior += w; direct += 1 }
+        }
         val essentials = known.values.map { k ->
             val m = fit(k.id)
             Bespoke.Item(k.id, k.type, k.name, "", Bespoke.ESSENTIALS, Bespoke.chance(m.score, k.prior, m.backing + k.direct, bias),

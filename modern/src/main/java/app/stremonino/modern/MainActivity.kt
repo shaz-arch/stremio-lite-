@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
                             SurveyBar(tv)
                             AfterWatchBar(tv)
                             QuickAskBar(tv)
+                            GettingReady()
                             ReadyBar(tv)
                             UpdatePill(tv)
                         }

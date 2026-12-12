@@ -84,7 +84,8 @@ object TasteModel {
         val now = System.currentTimeMillis()
         cached?.let { (r, at, p) -> if (r == raw && now - at < 60_000) return p }
         val no = runCatching { LikesModel.all().filter { it.verdict == app.stremiolite.Likes.DOWN }.map { it.id } }.getOrDefault(emptyList())
-        val p = app.stremiolite.TasteScore.build(raw, { app.stremiolite.Flavour.known(it) }, no)
+        val sig = runCatching { app.stremiolite.Signals.weights() }.getOrDefault(emptyMap())
+        val p = app.stremiolite.TasteScore.build(raw, { app.stremiolite.Flavour.known(it) }, no, sig)
         cached = Triple(raw, now, p)
         return p
     }

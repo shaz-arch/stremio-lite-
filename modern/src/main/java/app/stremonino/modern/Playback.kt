@@ -11,6 +11,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import app.stremiolite.AccountLibrary
 import app.stremiolite.Best
 import app.stremiolite.PlayOutcome
@@ -82,6 +88,9 @@ object Playback {
         private set
     /** What's happening, in a line ("Finding streams…", "Watched ✓"). */
     var status by mutableStateOf("")
+    /** From when Play was pressed until Stremonino's player opens (0: not waiting), and what it's doing. */
+    var readySince by mutableStateOf(0L)
+    var readyStep by mutableStateOf("")
         private set
     var fetch by mutableStateOf<StreamFetch?>(null)
         private set
@@ -567,6 +576,7 @@ object Playback {
      */
     private fun launchOwn(s: Stream, w: Watch, startAt: Long, playing: String) {
         status = playing
+        if (readySince == 0L) readySince = System.currentTimeMillis()
         // The next episode's previews, made while this one plays.
         PreviewPrefetch.nextEpisode(w)
         prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
@@ -599,13 +609,16 @@ object Playback {
                 // Up next at the credits: only when Autoplay is on and the sleep timer isn't stopping after this one.
                 nextLabel = if (w.type == "series" && PlaySettings.autoplay && !Sleep.stopsNext()) Autoplay.nextOf(w)?.label?.ifEmpty { null } else null,
             )
+            readyStep = "opening the player"
             try {
                 launcher.launch(Intent(c, PlayerActivity::class.java))
                 Sleep.started(startAt); Kids.arm()
             } catch (e: Exception) {
+                readySince = 0L
                 status = "The player didn't open: " + (e.message ?: "unknown")
             }
         }
+        readyStep = if (mine.isEmpty()) "opening the player" else "fetching subtitles"
         if (mine.isEmpty()) { go(emptyList()); return }
         // Each subtitle fetched here first, unpacked and checked (as for VLC), and handed over as a
         // file of the right kind: links straight from add-ons were loaded but showed nothing.
@@ -684,6 +697,8 @@ object Playback {
         // A download watched to the end goes, if you've asked for that (Download settings).
         if (ended) Offline.watched(w.videoId)
         if (o.position != null || o.completed) {
+            // What you did, for your taste (quietly): finished, binged, watched again.
+            runCatching { app.stremiolite.Signals.played(w.id, w.type, w.name, o.position ?: 0, o.duration ?: 0, ended, w.type == "movie" && Library.info(w.id)?.filmWatched == true) }
             AccountLibrary.recordPlay(
                 Account.authKey, w.id, w.type, w.name, w.videoId,
                 pos = o.position ?: 0, dur = o.duration ?: 0, done = ended, positionKnown = o.position != null,
@@ -723,5 +738,44 @@ object Playback {
         val f = fetch ?: return emptyList()
         return f.found.map { s -> s to Best.score(s, minutes)?.let { it + Best.match(s, prefer) } }
             .sortedWith(compareByDescending<Pair<Stream, Double?>> { it.second ?: Double.NEGATIVE_INFINITY }.thenBy { it.first.order })
+    }
+}
+
+/**
+ * Getting ready: from a stream being picked until Stremonino's player is up (subtitles fetched, the
+ * player opening), a small card in the middle with a turning ring and the seconds counting, so a
+ * pause never looks like a freeze. Gone by itself after 45 s.
+ */
+@androidx.compose.runtime.Composable
+fun GettingReady() {
+    val since = Playback.readySince
+    if (since == 0L) return
+    var now by androidx.compose.runtime.remember { mutableStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(since) {
+        while (true) {
+            now = System.currentTimeMillis()
+            if (now - since > 45_000) { Playback.readySince = 0L; break }
+            kotlinx.coroutines.delay(250)
+        }
+    }
+    val spin by androidx.compose.animation.core.rememberInfiniteTransition(label = "ready").animateFloat(0f, 360f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing)), label = "spin")
+    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        androidx.compose.foundation.layout.Row(
+            androidx.compose.ui.Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                .background(Ink.scrim).padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+            androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.size(26.dp)) {
+                val st = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawArc(Ink.amber.copy(alpha = 0.25f), 0f, 360f, false, style = st)
+                drawArc(Ink.amber, spin - 90f, 100f, false, style = st)
+            }
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.material3.Text("Getting ready · " + ((now - since) / 1000 + 1) + "s", fontFamily = Display,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = T.title, color = Ink.onScrim)
+                if (Playback.readyStep.isNotEmpty()) androidx.compose.material3.Text(Playback.readyStep, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim.copy(alpha = 0.7f))
+            }
+        }
     }
 }

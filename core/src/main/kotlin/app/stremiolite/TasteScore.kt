@@ -42,7 +42,7 @@ object TasteScore {
      * Your profile from the survey record [raw] (Taste's), [flavour] giving a title's words when
      * known, and [notForMe]: titles you've marked "not for me" elsewhere.
      */
-    fun build(raw: String?, flavour: (String) -> List<String>?, notForMe: Collection<String> = emptyList()): Profile {
+    fun build(raw: String?, flavour: (String) -> List<String>?, notForMe: Collection<String> = emptyList(), signals: Map<String, Double> = emptyMap()): Profile {
         val p = HashMap<String, Double>()
         val b = HashMap<String, Int>()
         val all = Taste.parse(raw)
@@ -83,6 +83,9 @@ object TasteScore {
             }
         }
         notForMe.forEach { id -> flavour(id)?.forEach { add(p, b, it, -1.0) } }
+        // What you did (Signals): quiet evidence, worth less than an answer, not counted twice for a title you answered about.
+        val answered = watches.mapTo(HashSet()) { it.id }
+        signals.forEach { (id, w) -> if (id !in answered) flavour(id)?.forEach { add(p, b, it, w * 0.6) } }
         return Profile(p, b)
     }
 
