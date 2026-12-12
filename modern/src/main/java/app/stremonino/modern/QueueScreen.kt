@@ -1765,110 +1765,123 @@ private fun RowScope.IconTile(icon: ImageVector, label: String, count: Int, lit:
 
 /** Tonight's pick, on a wide picture, with Play best on it (it opens the title and plays). */
 /**
- * The Basket's banner once you have tiers (design A): one title at a time on a wide picture, turning every
- * 6 s with a slow fade: the picks for now (the part of the day and the day, or the occasion), then the
- * Sample. A small label says what it is ("ROTATION · FRIDAY EVENING · MAINS", "SAMPLE · BECAUSE YOU
- * LIKE …"); no tags. OK (a tap) opens the title on show; Left and Right turn it by hand and stop the
- * turning; Menu (a long press) chooses the occasion; See more opens the lead tier's list.
+ * The Basket's banner once you have tiers: a personal shopper. Not your tier titles back to you, but
+ * what you're most likely keen on next: titles like the ones in your tiers that suit now (the part of
+ * the day, the day, or the occasion), new to you, each with why; and one "whilst you wait" (like
+ * something you're waiting for). One at a time on a wide picture, turning every 6 s. OK (a tap) opens
+ * it; Left and Right turn it by hand; Right past the last lights See more (OK opens the lead tier's
+ * page); Menu (a long press) chooses the occasion.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
     @Suppress("UNUSED_VARIABLE") val lv = Library.version
     @Suppress("UNUSED_VARIABLE") val rv = Routine.version
-    val tv = LocalTv.current
     val now = TiersModel.now()
     val occ = TiersModel.occasion
-    val (lead, picks) = TiersModel.rotation()
-    // The Sample: a title like the lead tier's, new to you (found in the background, kept for this part of the day).
-    val seeds = TiersModel.all().filter { it.tier == lead }
-    val sampleKey = "${now.seed}|$lead|${seeds.size}|${occ.orEmpty()}"
-    var sample by remember(sampleKey) { mutableStateOf(TiersModel.samples[sampleKey]) }
-    LaunchedEffect(sampleKey) {
-        if (sample != null || seeds.isEmpty()) return@LaunchedEffect
-        kotlinx.coroutines.delay(800)
-        val skipFilms = now.part == app.stremiolite.Tiers.MORNING && occ == null && Routine.noMorningFilms
-        val known = TiersModel.all().mapTo(HashSet()) { it.id }
-        ModernPlatform.async({ ListSuggest.find(seeds.map { ListSuggest.Seed(it.id, it.type, it.name) }, known, 6) }) { r ->
-            r.getOrNull()?.firstOrNull { !(skipFilms && it.type == "movie") }?.let { TiersModel.samples[sampleKey] = it; sample = it }
+    val all = TiersModel.all()
+    val order = app.stremiolite.Tiers.order(now.part, occ, Routine.lead(now.part))
+    val lead = order.first()
+    val skipFilms = now.part == app.stremiolite.Tiers.MORNING && occ == null && Routine.noMorningFilms
+    // What it learns from: your tier titles that suit now, the lead tier's first (watched ones too: they say what you like).
+    val seeds = all.filter { app.stremiolite.Tiers.suits(it, now.part, now.weekend, occ) }.sortedBy { order.indexOf(it.tier) }.take(8)
+    val key = "${now.seed}|$lead|${all.size}|${occ.orEmpty()}"
+    var picks by remember(key) { mutableStateOf(TiersModel.shopped[key]) }
+    var wait by remember(key) { mutableStateOf(TiersModel.whilst[key]) }
+    LaunchedEffect(key) {
+        val known = all.mapTo(HashSet()) { it.id } + Library.continuing().map { it.id }
+        if (picks == null && seeds.isNotEmpty()) {
+            kotlinx.coroutines.delay(500)
+            ModernPlatform.async({ ListSuggest.find(seeds.map { ListSuggest.Seed(it.id, it.type, it.name) }, known, 10) }) { r ->
+                val got = r.getOrNull().orEmpty().filter { !(skipFilms && it.type == "movie") }.take(5)
+                TiersModel.shopped[key] = got; picks = got
+            }
+        }
+        // Whilst you wait: one of what you're waiting for (a new season, a film not out to stream), and a title like it.
+        if (wait == null) {
+            val g = WaitingModel.groups(MyQueue.lists())
+            val waiting = (g.seasons + g.stream).filter { it.titleId.ifEmpty { it.id }.startsWith("tt") }
+            val w = waiting.getOrNull(((now.seed % 97).toInt()).coerceAtLeast(0) % waiting.size.coerceAtLeast(1)) ?: return@LaunchedEffect
+            val wid = w.titleId.ifEmpty { w.id }
+            kotlinx.coroutines.delay(900)
+            ModernPlatform.async({ ListSuggest.find(listOf(ListSuggest.Seed(wid, w.type, w.name)), known + wid, 4) }) { r ->
+                r.getOrNull()?.firstOrNull { p -> !(skipFilms && p.type == "movie") && picks?.none { it.id == p.id } != false }?.let { p ->
+                    val v = w.name to p; TiersModel.whilst[key] = v; wait = v
+                }
+            }
         }
     }
     class Slide(val id: String, val type: String, val name: String, val label: String, val line: String)
-    val head = "ROTATION · " + (occ?.let { Routine.name(it) } ?: now.label).uppercase() + " · " + app.stremiolite.Tiers.plural(lead).uppercase()
-    val slides = picks.map { e ->
-        val ep = if (e.type == "movie") "" else Library.info(e.id)?.videoId?.split(':')?.takeIf { it.size >= 3 }
-            ?.let { p -> "S%02dE%02d".format(p[p.size - 2].toIntOrNull() ?: 0, p.last().toIntOrNull() ?: 0) }.orEmpty()
-        Slide(e.id, e.type, e.name, head, app.stremiolite.Tiers.name(e.tier) + if (e.type == "movie") " · film" else if (ep.isNotEmpty()) " · next up $ep" else " · from the start")
-    } + listOfNotNull(sample?.let { s -> Slide(s.id, s.type, s.name, "SAMPLE · " + (if (" · " in s.like) s.like else "because you " + s.like).uppercase(), "Sample · " + if (s.type == "movie") "film" else "show") })
-    var at by remember(sampleKey, picks.size) { mutableStateOf(0) }
+    val head = "PICKED FOR YOU · " + (occ?.let { Routine.name(it) } ?: now.label).uppercase()
+    val slides = picks.orEmpty().map { p -> Slide(p.id, p.type, p.name, head, p.like.replaceFirstChar { it.uppercase() }) } +
+        listOfNotNull(wait?.let { (waitingFor, p) -> Slide(p.id, p.type, p.name, "WHILST YOU WAIT FOR " + waitingFor.uppercase(), p.like.replaceFirstChar { it.uppercase() }) })
+    var at by remember(key) { mutableStateOf(0) }
     var held by remember { mutableStateOf(false) }
     LaunchedEffect(slides.size, held) {
         if (slides.size < 2 || held) return@LaunchedEffect
         while (true) { kotlinx.coroutines.delay(6_000); at = (at + 1) % slides.size }
     }
     var choosing by remember { mutableStateOf(false) }
-    if (choosing) ActionPanel("Rotation", "Who's it for? It leads with what suits, until the next part of the day.",
-        listOfNotNull(if (seeds.isNotEmpty()) Action("See more " + app.stremiolite.Tiers.plural(lead).lowercase()) { Pages.open(TierPage(lead)) } else null) + listOf(app.stremiolite.Tiers.ME, app.stremiolite.Tiers.TOGETHER, app.stremiolite.Tiers.FAMILY).map { o ->
-            Action(Routine.name(o) + if (occ == o) "  ✓" else "", main = occ == o) { TiersModel.occasion = if (occ == o) null else o }
-        } + listOfNotNull(if (occ != null) Action("Back to the time of day") { TiersModel.occasion = null } else null)) { choosing = false }
+    if (choosing) ActionPanel("Picked for you", "Who's it for? It picks for that, until the next part of the day.",
+        listOf(Action("See more like your " + app.stremiolite.Tiers.plural(lead).lowercase()) { Pages.open(TierPage(lead)) }) +
+            listOf(app.stremiolite.Tiers.ME, app.stremiolite.Tiers.TOGETHER, app.stremiolite.Tiers.FAMILY).map { o ->
+                Action(Routine.name(o) + if (occ == o) "  ✓" else "", main = occ == o) { TiersModel.occasion = if (occ == o) null else o }
+            } + listOfNotNull(if (occ != null) Action("Back to the time of day") { TiersModel.occasion = null } else null)) { choosing = false }
     val shape = RoundedCornerShape(16.dp)
     val ring = rememberFocus()
     val s = slides.getOrNull(at.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))
-    // On the stick See more is its own stop: Right from the last title (or from the only one) goes to it, Left comes back.
-    val seeMore = remember { androidx.compose.ui.focus.FocusRequester() }
-    val bannerReq = remember { androidx.compose.ui.focus.FocusRequester() }
-    var onBanner by remember { mutableStateOf(false) }
-    var onMore by remember { mutableStateOf(false) }
-    Box(Modifier.padding(horizontal = pad).fillMaxWidth().height(220.dp).focusRequester(bannerReq)
-        .onFocusChanged { onBanner = it.isFocused }.focusLook(ring, shape).clip(shape).background(Ink.raised)
+    // See more on the stick: Right past the last title lights it (no move of the remote, so nothing scrolls); Left goes back.
+    var moreLit by remember { mutableStateOf(false) }
+    LaunchedEffect(ring.on) { if (!ring.on) moreLit = false }
+    fun openShown() { s?.let { onOpen(Meta(it.id, it.type, it.name, "", "", "", emptyList(), "", poster = Library.poster(it.id))) } }
+    fun press() { if (moreLit) Pages.open(TierPage(lead)) else openShown() }
+    Box(Modifier.padding(horizontal = pad).fillMaxWidth().height(220.dp).focusLook(ring, shape).clip(shape).background(Ink.raised)
         .onPreviewKeyEvent { k ->
             if (k.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            if (onMore) return@onPreviewKeyEvent if (k.key == androidx.compose.ui.input.key.Key.DirectionLeft) { runCatching { bannerReq.requestFocus() }; true } else false
-            if (!onBanner) return@onPreviewKeyEvent false
             when (k.key) {
-                androidx.compose.ui.input.key.Key.DirectionLeft -> if (slides.size < 2) false else { held = true; at = (at - 1 + slides.size) % slides.size; true }
-                androidx.compose.ui.input.key.Key.DirectionRight ->
-                    if (slides.size < 2 || at == slides.size - 1) { if (seeds.isNotEmpty()) { held = true; runCatching { seeMore.requestFocus() }; true } else false }
-                    else { held = true; at = (at + 1) % slides.size; true }
+                androidx.compose.ui.input.key.Key.DirectionLeft -> when {
+                    moreLit -> { moreLit = false; true }
+                    slides.size < 2 -> false
+                    else -> { held = true; at = (at - 1 + slides.size) % slides.size; true }
+                }
+                androidx.compose.ui.input.key.Key.DirectionRight -> when {
+                    moreLit -> true
+                    slides.size < 2 || at == slides.size - 1 -> { held = true; moreLit = true; true }
+                    else -> { held = true; at = (at + 1) % slides.size; true }
+                }
                 else -> false
             }
         }
-        .then(if (tv) Modifier.onMenuKey({ choosing = true }) { s?.let { onOpen(Meta(it.id, it.type, it.name, "", "", "", emptyList(), "", poster = Library.poster(it.id))) } } else Modifier)
-        .combinedClickable(onClick = { s?.let { onOpen(Meta(it.id, it.type, it.name, "", "", "", emptyList(), "", poster = Library.poster(it.id))) } },
-            onLongClick = { choosing = true })) {
-        androidx.compose.animation.Crossfade(s, animationSpec = Motion.fade(900), label = "rotation") { x ->
+        .then(if (LocalTv.current) Modifier.onMenuKey({ choosing = true }) { press() } else Modifier)
+        .combinedClickable(onClick = { press() }, onLongClick = { choosing = true })) {
+        androidx.compose.animation.Crossfade(s, animationSpec = Motion.fade(900), label = "picked") { x ->
             Box(Modifier.fillMaxSize()) {
                 if (x != null) {
                     val wide = if (x.id.startsWith("tt")) "https://images.metahub.space/background/medium/${x.id}/img" else ""
                     if (wide.isNotEmpty()) coil.compose.AsyncImage(model = wide, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     else PosterImage(x.id, x.type, Library.poster(x.id), Modifier.fillMaxSize())
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.3f to Color.Transparent, 1f to Ink.scrim)))
-                    Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.align(Alignment.BottomStart).padding(16.dp).padding(end = 120.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(x.label, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 6.dp, vertical = 2.dp))
                         Text(x.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(x.line, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim, maxLines = 1)
+                        Text(x.line, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                } else Text("Nothing in your tiers suits now. Give more titles a tier (Survey, on a title page).", fontFamily = Body, fontSize = T.meta,
-                    color = Ink.dim, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+                } else Text(if (seeds.isEmpty()) "Nothing in your tiers suits now. Give more titles a tier (Survey, on a title page)." else "Finding what you'd like next…",
+                    fontFamily = Body, fontSize = T.meta, color = Ink.dim, modifier = Modifier.align(Alignment.Center).padding(24.dp))
             }
         }
-        // Which one of how many, and See more (the lead tier's list).
         Row(Modifier.align(Alignment.BottomEnd).padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (slides.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 slides.indices.forEach { i ->
-                    val w by androidx.compose.animation.core.animateDpAsState(if (i == at) 18.dp else 6.dp, Motion.glide(300), label = "dot")
-                    Box(Modifier.width(w).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i == at) Ink.amber else Ink.onScrim.copy(alpha = 0.5f)))
+                    val w by androidx.compose.animation.core.animateDpAsState(if (i == at && !moreLit) 18.dp else 6.dp, Motion.glide(300), label = "dot")
+                    Box(Modifier.width(w).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i == at && !moreLit) Ink.amber else Ink.onScrim.copy(alpha = 0.5f)))
                 }
             }
-            if (seeds.isNotEmpty()) {
-                val moreRing = rememberFocus()
-                Text("See more ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = if (moreRing.on) Ink.onAmber else Ink.amber,
-                    modifier = Modifier.focusRequester(seeMore).onFocusChanged { onMore = it.isFocused }
-                        .focusLook(moreRing, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp))
-                        .background(if (moreRing.on) Ink.amber else Color.Transparent)
-                        .clickable { Pages.open(TierPage(lead)) }.padding(horizontal = 8.dp, vertical = 3.dp))
-            }
+            val lit = moreLit && ring.on
+            Text("See more ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = if (lit) Ink.onAmber else Ink.amber,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (lit) Ink.amber else Color.Transparent)
+                    .clickable { Pages.open(TierPage(lead)) }.padding(horizontal = 8.dp, vertical = 3.dp))
         }
     }
 }

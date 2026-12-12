@@ -226,6 +226,9 @@ class PlayerActivity : ComponentActivity() {
         var places by mutableStateOf<List<Pair<Long, Long>>>(emptyList())
         /** Where it was before a big jump (null: none lately): "back to 1:23:45" for a while, and a mark on the bar. */
         var undo by mutableStateOf<Long?>(null)
+        /** Where this sitting began (a resumed show or film: the spot it picked up from; -1 from the start), and how long it's been playing since. */
+        var from by mutableStateOf(-1L)
+        var watched by mutableStateOf(0L)
         /** A phone's swipe: "volume" or "brightness" while one is being moved, and its level (0 to 1). */
         var swipe by mutableStateOf("")
         var swipeLevel by mutableStateOf(0f)
@@ -291,6 +294,8 @@ class PlayerActivity : ComponentActivity() {
             override fun handleOnBackPressed() { if (ui.panel) ui.panel = false else backToClose() }
         })
         lastTouchPos = r.startAt.coerceAtLeast(0)
+        // Picked up part way (over a minute in): its marker on the bar, and "from 12:03" by the time.
+        ui.from = if (r.startAt > 60_000) r.startAt else -1L
         lastTouchAt = System.currentTimeMillis()
         // An episode's intro, recap and credits (TheIntroDB / IntroDB), looked up if not known yet.
         if (r.videoId.count { it == ':' } >= 2) {
@@ -442,6 +447,7 @@ class PlayerActivity : ComponentActivity() {
 
     private val tickRun = Runnable { tick() }
     private var lastKept = 0L
+    private var lastTick = 0L
     private var nextAt = 0L
     private var nextShut = false
     private val skipShut = HashSet<Long>()
@@ -453,6 +459,9 @@ class PlayerActivity : ComponentActivity() {
         ui.dur = p.duration.takeIf { it > 0 } ?: 0L
         ui.buffered = p.bufferedPosition
         if (now - lastKept > 5_000) { lastKept = now; keepResult() }
+        // This sitting: time actually playing (not paused or loading).
+        if (lastTick > 0 && p.isPlaying) ui.watched += (now - lastTick).coerceAtMost(2_000)
+        lastTick = now
         keys?.let { k -> k.pos = ui.pos; k.hold = ui.loading; if (ui.target == null) { k.focus = -1; lastFocus = -1 } }
         if (ui.choosing && now - ui.lastKey > 12_000) endChoosing(play = false)
         if (ui.visible && ui.playing && ui.target == null && !ui.panel && now - ui.shownAt > 4_000) ui.visible = false
@@ -1365,6 +1374,9 @@ class PlayerActivity : ComponentActivity() {
                     if (shownA > 0f) Column(Modifier.alpha(shownA), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (ui.note.isNotEmpty()) Text(ui.note, fontFamily = Mono, fontSize = T.meta, color = amber)
                         if (tv && !ui.choosing && !ui.playing && ui.target == null) Text("paused", fontFamily = Mono, fontSize = T.meta, color = amber)
+                        // A resumed sitting: where it picked up from, and how long you've watched since.
+                        if (ui.from >= 0 && ui.watched > 30_000) Text("from " + PlayClock.of(ui.from) + "  ·  " + (ui.watched / 60_000) + "m watched",
+                            fontFamily = Mono, fontSize = T.small, color = Color.White.copy(alpha = 0.6f))
                         SeekBar(at, ui.dur, ui.buffered, moving = ui.target != null, amber = amber)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1620,6 +1632,12 @@ class PlayerActivity : ComponentActivity() {
                 if (dur > 0) ui.moments.forEach { m ->
                     Box(Modifier.offset(x = (full * (m.at.toFloat() / dur).coerceIn(0f, 1f) - 3.dp).coerceIn(0.dp, full - 6.dp), y = -(thick / 2 + 7.dp))
                         .size(6.dp).clip(RoundedCornerShape(50)).background(amber))
+                }
+                // Where this sitting picked up: a small mark under the bar.
+                if (ui.from >= 0 && dur > 0) {
+                    val ff = (ui.from.toFloat() / dur).coerceIn(0f, 1f)
+                    Box(Modifier.offset(x = (full * ff - 1.dp).coerceIn(0.dp, full - 2.dp), y = thick / 2 + 3.dp).size(2.dp, 7.dp)
+                        .clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = 0.7f)))
                 }
                 // Where you were: while moving, the spot it's still playing; just after a jump, the spot you left.
                 val was = if (moving) ui.pos else ui.undo

@@ -27,6 +27,9 @@ object TiersModel {
 
     /** Each part of the day's Sample, once found (by the banner's key). */
     val samples = java.util.concurrent.ConcurrentHashMap<String, ListSuggest.Pick>()
+    /** The banner's picks and its "whilst you wait" for each part of the day (by the banner's key). */
+    val shopped = java.util.concurrent.ConcurrentHashMap<String, List<ListSuggest.Pick>>()
+    val whilst = java.util.concurrent.ConcurrentHashMap<String, Pair<String, ListSuggest.Pick>>()
 
     /** The occasion chosen on the Rotation banner, kept until the next part of the day. */
     private var occasionFor by mutableStateOf("")
