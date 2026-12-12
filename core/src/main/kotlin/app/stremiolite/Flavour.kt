@@ -38,10 +38,12 @@ object Flavour {
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("temperature", 0.2))
         var last: String? = null
         for (model in AiSearch.MODELS) {
-            val (code, text) = runCatching {
+            val got = runCatching {
                 Http.sendJson("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent", "POST", body.toString(), 60_000,
                     mapOf("x-goog-api-key" to key.trim()))
-            }.getOrElse { last = it.message; continue }
+            }
+            if (got.isFailure) { last = got.exceptionOrNull()?.message; continue }
+            val (code, text) = got.getOrThrow()
             if (code !in 200..299) { last = "Google answered $code"; if (code == 400 || code == 403) break else continue }
             val out = runCatching {
                 JSONObject(text).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
