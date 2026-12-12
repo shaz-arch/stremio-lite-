@@ -1551,7 +1551,7 @@ internal fun BasketHome(
         }
         // Rotation (once you've given titles a tier): picks from your tiers for now; else the one thing to put on.
         val tiered = TiersModel.all().isNotEmpty()
-        if (tiered) item(key = "rotation") { RotationBanner(pad, onOpen) }
+        if (tiered || Welcome.due() || BespokeModel.lists?.values?.any { it.isNotEmpty() } == true) item(key = "rotation") { RotationBanner(pad, onOpen) }
         else if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
         shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
         // Lists in their hours (Evening Movies at 9pm), once they have something in them.
@@ -1797,7 +1797,7 @@ private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
     val moreLit = lit >= slots.size && slots.isNotEmpty()
     LaunchedEffect(ring.on) { if (!ring.on) lit = 0 }
     fun open(s: Slot) { onOpen(Meta(s.item.id, s.item.type, s.item.name, s.item.year, "", "", emptyList(), "", poster = Library.poster(s.item.id))) }
-    fun press() { if (moreLit) Pages.open(BespokePage) else slots.getOrNull(lit)?.let { open(it) } }
+    fun press() { if (slots.isEmpty()) Pages.open(WelcomePage) else if (moreLit) Pages.open(BespokePage) else slots.getOrNull(lit)?.let { open(it) } }
     val tv = LocalTv.current
     Column(Modifier.padding(horizontal = pad).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1819,8 +1819,11 @@ private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
             .then(if (tv) Modifier.onMenuKey({ choosing = true }) { press() } else Modifier)
             .combinedClickable(onClick = { press() }, onLongClick = { choosing = true })) {
             if (slots.isEmpty()) Box(Modifier.fillMaxSize().clip(shape).background(Ink.raised)) {
-                Text(if (l == null) "Getting to know you…" else "Put a few titles in your playlists (Playlist, on a title page) and Picked for you fills up.",
-                    fontFamily = Body, fontSize = T.meta, color = Ink.dim, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+                Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (l == null) "Getting to know you…" else "Nothing to go on yet", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                    Text("Tell us 3 favourites ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.onAmber,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Ink.amber).padding(horizontal = 18.dp, vertical = 9.dp))
+                }
             } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 @Composable fun Pic(s: Slot, i: Int, big: Boolean, m: Modifier) {
                     val on = ring.on && lit == i

@@ -28,7 +28,9 @@ object Bespoke {
         else -> "Just out and talked about, picked by your taste"
     }
 
-    class Item(val id: String, val type: String, val name: String, val year: String, val list: String, val chance: Int, val sure: Boolean, val why: String?) {
+    class Item(val id: String, val type: String, val name: String, val year: String, val list: String, val chance: Int, val sure: Boolean, val why: String?,
+               /** What it's based on: "you kept it in On repeat", "like Frasier", "trending". */
+               val because: String? = null) {
         /** "84% · dry humour" (or "learning · …" while it's unsure). */
         fun caption(): String = (if (sure) "$chance%" else "learning") + (why?.let { " · $it" } ?: "")
     }

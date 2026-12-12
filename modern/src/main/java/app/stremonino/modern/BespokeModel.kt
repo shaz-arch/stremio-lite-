@@ -42,6 +42,9 @@ object BespokeModel {
         ModernPlatform.async({ build() }) { building = false }
     }
 
+    /** Works them out again now (after the welcome), whatever their age. */
+    fun ensureNow() { builtAt = 0L; ensure() }
+
     /** Which list leads now: Something new on Big night evenings, else Your essentials. */
     fun order(): List<String> {
         val n = TiersModel.now()
@@ -75,23 +78,23 @@ object BespokeModel {
         fun fit(id: String, extra: List<String> = emptyList()) = TasteScore.match(you, Flavour.known(id).orEmpty() + extra)
 
         // Your essentials: tiered (not Tasters) and liked titles, each with what's known about it directly.
-        class Known(val id: String, val type: String, val name: String, var prior: Double = 0.0, var direct: Int = 0)
+        class Known(val id: String, val type: String, val name: String, var prior: Double = 0.0, var direct: Int = 0, var because: String? = null)
         val known = LinkedHashMap<String, Known>()
         fun know(id: String, type: String, name: String) = known.getOrPut(id) { Known(id, type, name) }
         tiers.filter { it.tier != Tiers.TASTER && it.id !in down && TiersModel.playable(it) }.forEach { e ->
-            know(e.id, e.type, e.name).apply { prior += when (e.tier) { Tiers.STAPLE -> 2.0; Tiers.SPECIALITY -> 1.5; else -> 1.0 }; direct += 2 }
+            know(e.id, e.type, e.name).apply { prior += when (e.tier) { Tiers.STAPLE -> 2.0; Tiers.SPECIALITY -> 1.5; else -> 1.0 }; direct += 2; because = "you keep it in " + Tiers.name(e.tier) }
         }
-        taste.filter { it.verdict == Taste.UP && it.id !in down }.forEach { e -> know(e.id, e.type, e.name).apply { prior += 3.0; direct += 3 } }
-        likes.filter { it.verdict == app.stremiolite.Likes.UP && it.id !in down }.forEach { e -> know(e.id, e.type, e.name).apply { prior += 2.0; direct += 2 } }
+        taste.filter { it.verdict == Taste.UP && it.id !in down }.forEach { e -> know(e.id, e.type, e.name).apply { prior += 3.0; direct += 3; if (because == null) because = if ("fav:welcome" in e.answers) "one of your favourites" else "you liked it" } }
+        likes.filter { it.verdict == app.stremiolite.Likes.UP && it.id !in down }.forEach { e -> know(e.id, e.type, e.name).apply { prior += 2.0; direct += 2; if (because == null) because = "you liked it" } }
         // What you did: watched again, or several episodes a day, makes it an essential too.
         runCatching { app.stremiolite.Signals.all() }.getOrDefault(emptyList()).forEach { s ->
             val w = app.stremiolite.Signals.weight(s)
-            if (w >= 1.0 && s.id !in down) know(s.id, s.type, s.name).apply { prior += w; direct += 1 }
+            if (w >= 1.0 && s.id !in down) know(s.id, s.type, s.name).apply { prior += w; direct += 1; if (because == null) because = if (s.rewatch > 0) "you watched it again" else "you binged it" }
         }
         val essentials = known.values.map { k ->
             val m = fit(k.id)
             Bespoke.Item(k.id, k.type, k.name, "", Bespoke.ESSENTIALS, Bespoke.chance(m.score, k.prior, m.backing + k.direct, bias),
-                Bespoke.sure(m.backing + k.direct), m.why)
+                Bespoke.sure(m.backing + k.direct), m.why, k.because)
         }.sortedByDescending { it.chance }.take(15)
         used += known.keys
 
@@ -101,7 +104,7 @@ object BespokeModel {
             val m = fit(p.id)
             val prior = 0.5 + 0.6 * (p.matches - 1)
             Bespoke.Item(p.id, p.type, p.name, p.year, Bespoke.FOR_YOU, Bespoke.chance(m.score, prior, m.backing + p.matches, bias),
-                Bespoke.sure(m.backing + p.matches), m.why ?: p.like)
+                Bespoke.sure(m.backing + p.matches), m.why ?: p.like, p.like.ifEmpty { null })
         }.filter { it.id !in used }.sortedByDescending { it.chance }.take(15)
         used += forYou.map { it.id }
 
@@ -114,10 +117,12 @@ object BespokeModel {
                 val m = fit(f.pick.id, f.genres)
                 if (m.against != null) return@mapNotNull null
                 Bespoke.Item(f.pick.id, f.pick.type, f.pick.name, f.pick.year, Bespoke.NEW, Bespoke.chance(m.score, 0.0, m.backing, bias),
-                    Bespoke.sure(m.backing), m.why ?: f.note)
+                    Bespoke.sure(m.backing), m.why ?: f.note, f.note)
             }.filter { it.chance >= 55 }.sortedByDescending { it.chance }.take(15)
 
         val out = linkedMapOf(Bespoke.ESSENTIALS to essentials, Bespoke.FOR_YOU to forYou, Bespoke.NEW to new)
+        // Described in the background (Gemini, or TMDB keywords), so their chances sharpen.
+        FlavourModel.want((essentials + forYou).map { Flavour.Title(it.id, it.name, it.year, it.type) })
         out.values.flatten().forEach { offered[it.id] = it.chance }
         app.stremiolite.DebugLog.add("Bespoke: ${essentials.size} essentials, ${forYou.size} for you, ${new.size} new (bias " +
             String.format(java.util.Locale.UK, "%.2f", bias) + ")")

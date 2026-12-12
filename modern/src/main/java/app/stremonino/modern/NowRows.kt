@@ -128,10 +128,11 @@ fun CantDecideCard(onOpen: (Meta) -> Unit) {
                 val wild = chosenFirst(ranked(l?.get(app.stremiolite.Bespoke.NEW).orEmpty(), false))
                 val picks = listOfNotNull(safe.getOrNull(round)?.let { "SAFE BET" to it }, guess.getOrNull(round)?.let { "GOOD GUESS" to it }, wild.getOrNull(round)?.let { "WILDCARD" to it })
                 if (round == 0) app.stremiolite.DebugLog.add("Help me choose: $length · $mood · $who → " + picks.joinToString(", ") { it.second.name })
-                Text(if (l == null) "Working it out…" else if (picks.isEmpty()) "Nothing fits that yet. Put a few titles in your playlists (Playlist, on a title page)." else "Try one of these",
+                if (l != null && picks.isEmpty()) Button("Tell us 3 favourites", Modifier.focusRequester(focus), primary = true) { CantDecide.open = false; Pages.open(WelcomePage) }
+                Text(if (l == null) "Working it out…" else if (picks.isEmpty()) "Nothing to go on yet: a minute of favourites gets it started." else "Try one of these",
                     fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
                 picks.forEachIndexed { i, (kind, e) ->
-                    Button(kind.lowercase().replaceFirstChar { it.uppercase() } + "  ·  " + e.name + "  ·  " + e.caption(),
+                    Button(kind.lowercase().replaceFirstChar { it.uppercase() } + "  ·  " + e.name + "  ·  " + e.caption() + (e.because?.let { "  ·  because $it" } ?: ""),
                         Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(focus) else Modifier), primary = i == 0) {
                         CantDecide.open = false
                         onOpen(Meta(e.id, e.type, e.name, e.year, "", "", emptyList(), "", poster = Library.poster(e.id)))

@@ -154,7 +154,7 @@ object FlavourModel {
     private var sent = 0
 
     @Synchronized fun want(titles: List<app.stremiolite.Flavour.Title>) {
-        if (Shared.text("geminiKey").isBlank()) return
+        if (Shared.text("geminiKey").isBlank() && Shared.text("tmdbKey").isBlank()) return
         titles.filter { it.id.startsWith("tt") && app.stremiolite.Flavour.known(it.id) == null }.forEach { waiting.putIfAbsentCompat(it.id, it) }
         kick()
     }
@@ -170,8 +170,12 @@ object FlavourModel {
         busy = true
         val batch = waiting.values.take(25)
         batch.forEach { waiting.remove(it.id) }
-        ModernPlatform.async({ app.stremiolite.Flavour.describe(Shared.text("geminiKey"), batch) }) { r ->
-            app.stremiolite.DebugLog.add("Flavour: ${r.getOrNull() ?: 0} of ${batch.size} described" + (r.exceptionOrNull()?.let { " (" + it.message + ")" } ?: ""))
+        // Gemini when there's a key (richer words), else TMDB's keywords.
+        val gemini = Shared.text("geminiKey")
+        ModernPlatform.async({
+            if (gemini.isNotBlank()) app.stremiolite.Flavour.describe(gemini, batch) else app.stremiolite.Flavour.keywords(Shared.text("tmdbKey"), batch)
+        }) { r ->
+            app.stremiolite.DebugLog.add("Flavour (" + (if (gemini.isNotBlank()) "Gemini" else "TMDB keywords") + "): ${r.getOrNull() ?: 0} of ${batch.size} described" + (r.exceptionOrNull()?.let { " (" + it.message + ")" } ?: ""))
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ synchronized(this) { busy = false }; kick() }, 60_000)
         }
     }

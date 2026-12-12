@@ -15,6 +15,43 @@ object Flavour {
 
     class Title(val id: String, val name: String, val year: String, val type: String)
 
+    /** Keeps [tags] for titles not described yet (e.g. the welcome's titles, known in advance). */
+    fun seed(tags: Map<String, List<String>>) {
+        val changes = LinkedHashMap<String, String?>()
+        tags.forEach { (id, t) -> if (known(id) == null && t.isNotEmpty()) changes[id] = t.joinToString("|") { it.lowercase().replace('|', '/') } }
+        if (changes.isNotEmpty()) Platform.storage.edit(STORE, changes)
+    }
+
+    private val PLAIN = setOf("duringcreditsstinger", "aftercreditsstinger", "woman director", "based on novel or book", "sequel", "remake",
+        "3d", "imax", "anime", "live action", "short film", "independent film", "miniseries", "tv special")
+
+    /**
+     * Without Gemini: TMDB's keywords for each title (with the TMDB key you already have), the plainest
+     * left out, eight at most. How many were described. Blocking.
+     */
+    fun keywords(tmdbKey: String, titles: List<Title>): Int {
+        val changes = LinkedHashMap<String, String?>()
+        titles.filter { it.id.startsWith("tt") && known(it.id) == null }.forEach { t ->
+            runCatching {
+                val f = WhereToWatch.get(tmdbKey, "/find/${t.id}?external_source=imdb_id")
+                val tv = t.type == "series"
+                val hit = f.optJSONArray(if (tv) "tv_results" else "movie_results")?.optJSONObject(0) ?: return@runCatching
+                val k = WhereToWatch.get(tmdbKey, "/" + (if (tv) "tv" else "movie") + "/" + hit.optLong("id") + "/keywords")
+                val a = k.optJSONArray(if (tv) "results" else "keywords") ?: return@runCatching
+                val tags = (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name")?.lowercase()?.trim() }
+                    .filter { it.isNotEmpty() && it !in PLAIN }.take(8)
+                // Genres too, so a title with few keywords still says something.
+                val g = hit.optJSONArray("genre_ids")?.let { ids -> (0 until ids.length()).mapNotNull { TasteScore.genre(ids.optInt(it)) } }.orEmpty()
+                val all = (tags + g).distinct().map { it.replace('|', '/') }
+                if (all.isNotEmpty()) changes[t.id] = all.joinToString("|")
+            }
+        }
+        val keys = Platform.storage.keys(STORE)
+        if (keys.size + changes.size > KEEP) keys.take(keys.size + changes.size - KEEP).forEach { if (it !in changes) changes[it] = null }
+        if (changes.isNotEmpty()) Platform.storage.edit(STORE, changes)
+        return changes.size
+    }
+
     fun known(id: String): List<String>? =
         Platform.storage.get(STORE, id)?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }
 

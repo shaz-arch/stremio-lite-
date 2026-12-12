@@ -122,6 +122,14 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         // Your tiers for now, then Samples like them (once titles have a tier), before the rest.
         @Suppress("UNUSED_VARIABLE") val tv2 = Routine.version
         NowRows.rows().forEach { row -> item(key = row.key) { RowOfPosters(row, tv, pad, marks, onOpen) } }
+        // Nothing to go on yet: an invitation to the welcome (a minute of favourites).
+        if (Welcome.due()) item(key = "welcome") {
+            Column(Modifier.padding(horizontal = pad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Help us get to know you", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                Text("Tell us three favourites and your own lists start making themselves.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
+                Button("Tell us 3 favourites", primary = true) { Pages.open(WelcomePage) }
+            }
+        }
         val kind = if (tv) "" else BrowseFocus.kind
         items(HomeModel.rows.filter { kind.isEmpty() || it.catalog.type == kind }, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
     }
