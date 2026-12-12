@@ -15,8 +15,12 @@ object Signals {
         val id: String, val type: String, val name: String,
         val plays: Int, val finished: Int, val rewatch: Int, val opens: Int,
         val day: Long, val dayCount: Int, val binge: Int, val lastPlay: Long, val furthest: Int,
+        /** Left early but "not tonight" (so it doesn't count against); chosen in this-or-that; passed over there. */
+        val excused: Int = 0, val chosen: Int = 0, val passed: Int = 0,
     ) {
-        fun line() = listOf(type, name.replace('|', '/'), plays, finished, rewatch, opens, day, dayCount, binge, lastPlay, furthest).joinToString("|")
+        fun line() = listOf(type, name.replace('|', '/'), plays, finished, rewatch, opens, day, dayCount, binge, lastPlay, furthest, excused, chosen, passed).joinToString("|")
+        fun copy(excused: Int = this.excused, chosen: Int = this.chosen, passed: Int = this.passed) =
+            Title(id, type, name, plays, finished, rewatch, opens, day, dayCount, binge, lastPlay, furthest, excused, chosen, passed)
     }
 
     private fun parse(id: String, raw: String?): Title? {
@@ -24,7 +28,8 @@ object Signals {
         if (p.size < 11) return null
         fun i(n: Int) = p[n].toIntOrNull() ?: 0
         fun l(n: Int) = p[n].toLongOrNull() ?: 0L
-        return Title(id, p[0], p[1], i(2), i(3), i(4), i(5), l(6), i(7), i(8), l(9), i(10))
+        fun o(n: Int) = p.getOrNull(n)?.toIntOrNull() ?: 0
+        return Title(id, p[0], p[1], i(2), i(3), i(4), i(5), l(6), i(7), i(8), l(9), i(10), o(11), o(12), o(13))
     }
 
     fun of(id: String): Title? = parse(id, Platform.storage.get(STORE, id))
@@ -50,7 +55,7 @@ object Signals {
         val pct = if (dur > 0) (pos * 100 / dur).toInt().coerceIn(0, 100) else 0
         val dayCount = if (t != null && t.day == today) t.dayCount + (if (done) 1 else 0) else (if (done) 1 else 0)
         save(Title(id, type, name, (t?.plays ?: 0) + 1, (t?.finished ?: 0) + (if (done) 1 else 0), (t?.rewatch ?: 0) + (if (again && done) 1 else 0),
-            0, today, dayCount, maxOf(t?.binge ?: 0, dayCount), now, maxOf(t?.furthest ?: 0, if (done) 100 else pct)))
+            0, today, dayCount, maxOf(t?.binge ?: 0, dayCount), now, maxOf(t?.furthest ?: 0, if (done) 100 else pct), t?.excused ?: 0, t?.chosen ?: 0, t?.passed ?: 0))
     }
 
     /** A title page opened (plays reset the count). */
@@ -58,7 +63,20 @@ object Signals {
         if (!id.startsWith("tt")) return
         val t = of(id)
         save(Title(id, type, name, t?.plays ?: 0, t?.finished ?: 0, t?.rewatch ?: 0, (t?.opens ?: 0) + 1,
-            t?.day ?: 0, t?.dayCount ?: 0, t?.binge ?: 0, t?.lastPlay ?: 0, t?.furthest ?: 0))
+            t?.day ?: 0, t?.dayCount ?: 0, t?.binge ?: 0, t?.lastPlay ?: 0, t?.furthest ?: 0, t?.excused ?: 0, t?.chosen ?: 0, t?.passed ?: 0))
+    }
+
+    private fun blank(id: String, type: String, name: String) = Title(id, type, name, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+
+    /** Left early, "not tonight": the leaving doesn't count against it. */
+    fun excuse(id: String, type: String, name: String) { save((of(id) ?: blank(id, type, name)).copy(excused = 1)) }
+
+    /** This or that: [chosen] picked over [passed]. */
+    fun chose(chosen: Triple<String, String, String>, passed: Triple<String, String, String>) {
+        val c = of(chosen.first) ?: blank(chosen.first, chosen.second, chosen.third)
+        save(c.copy(chosen = c.chosen + 1))
+        val p = of(passed.first) ?: blank(passed.first, passed.second, passed.third)
+        save(p.copy(passed = p.passed + 1))
     }
 
     /**
@@ -71,8 +89,10 @@ object Signals {
         if (t.finished > 0) w += 0.6 + 0.2 * (t.finished - 1).coerceAtMost(3)
         if (t.binge >= 3) w += 0.6
         if (t.rewatch > 0) w += 1.0
-        if (t.plays > 0 && t.finished == 0 && t.furthest < 30 && now - t.lastPlay > 14 * DAY) w -= 0.8
+        if (t.plays > 0 && t.finished == 0 && t.furthest < 30 && t.excused == 0 && now - t.lastPlay > 14 * DAY) w -= 0.8
         if (t.plays == 0 && t.opens >= 3) w -= 0.4
+        if (t.chosen > 0) w += 0.4 * t.chosen.coerceAtMost(2)
+        if (t.passed >= 2 && t.chosen == 0) w -= 0.2
         return w
     }
 

@@ -72,6 +72,7 @@ fun CantDecideCard(onOpen: (Meta) -> Unit) {
     var mood by remember { mutableStateOf("") }
     var who by remember { mutableStateOf("") }
     var round by remember { mutableStateOf(0) }
+    var favour by remember { mutableStateOf("") }
     val focus = remember(step, round) { FocusRequester() }
     LaunchedEffect(Unit) { BespokeModel.ensure() }
     val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
@@ -93,6 +94,24 @@ fun CantDecideCard(onOpen: (Meta) -> Unit) {
                 Choices("In the mood for…", Tiers.PICK.map { Tiers.name(it) }, Tiers.PICK.indexOf(lead)) { mood = Tiers.PICK.first { t -> Tiers.name(t) == it }; step = 2 }
             }
             2 -> Choices("Who's watching?", Tiers.OCCASIONS.map { Tiers.whenName(it) }, 0) { who = Tiers.OCCASIONS.first { o -> Tiers.whenName(o) == it }; step = 3 }
+            // This or that: two you haven't seen, one tap (teaches your taste), or skip.
+            3 -> {
+                val l = BespokeModel.lists
+                val a = l?.get(app.stremiolite.Bespoke.FOR_YOU)?.firstOrNull { it.id != favour }
+                val b = l?.get(app.stremiolite.Bespoke.NEW)?.firstOrNull { it.id != a?.id } ?: l?.get(app.stremiolite.Bespoke.FOR_YOU)?.getOrNull(1)
+                if (a == null || b == null) { LaunchedEffect(Unit) { step = 4 } }
+                else {
+                    Text("Quick one: which sounds better tonight?", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                    listOf(a to b, b to a).forEachIndexed { i, (pick, other) ->
+                        Button(pick.name + "  ·  " + pick.caption(), Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(focus) else Modifier), primary = i == 0) {
+                            runCatching { app.stremiolite.Signals.chose(Triple(pick.id, pick.type, pick.name), Triple(other.id, other.type, other.name)) }
+                            app.stremiolite.DebugLog.add("This or that: ${pick.name} over ${other.name}")
+                            favour = pick.id; step = 4
+                        }
+                    }
+                    Button("Skip", kind = Kind.Quiet) { step = 4 }
+                }
+            }
             else -> {
                 val l = BespokeModel.lists
                 fun fits(type: String) = when (length) { "20 minutes" -> type == "series"; else -> true }
@@ -103,8 +122,10 @@ fun CantDecideCard(onOpen: (Meta) -> Unit) {
                             (if (length == "The whole evening" && it.type == "movie") 1 else 0)
                     }.thenByDescending { it.chance })
                 val safe = ranked(BespokeModel.essentialsNow(), true)
-                val guess = ranked(l?.get(app.stremiolite.Bespoke.FOR_YOU).orEmpty(), false)
-                val wild = ranked(l?.get(app.stremiolite.Bespoke.NEW).orEmpty(), false)
+                // What you chose in this or that comes first in its list.
+                fun chosenFirst(x: List<app.stremiolite.Bespoke.Item>) = x.sortedByDescending { it.id == favour }
+                val guess = chosenFirst(ranked(l?.get(app.stremiolite.Bespoke.FOR_YOU).orEmpty(), false))
+                val wild = chosenFirst(ranked(l?.get(app.stremiolite.Bespoke.NEW).orEmpty(), false))
                 val picks = listOfNotNull(safe.getOrNull(round)?.let { "SAFE BET" to it }, guess.getOrNull(round)?.let { "GOOD GUESS" to it }, wild.getOrNull(round)?.let { "WILDCARD" to it })
                 if (round == 0) app.stremiolite.DebugLog.add("Help me choose: $length · $mood · $who → " + picks.joinToString(", ") { it.second.name })
                 Text(if (l == null) "Working it out…" else if (picks.isEmpty()) "Nothing fits that yet. Put a few titles in your playlists (Playlist, on a title page)." else "Try one of these",

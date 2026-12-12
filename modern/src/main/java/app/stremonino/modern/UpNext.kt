@@ -100,10 +100,34 @@ fun AfterWatchBar(tv: Boolean) {
  * Checkout (played, put on a list, followed)? Off Continue watching once you're waiting for a better version?
  */
 object QuickAsk {
-    class Ask(val title: String, val line: String, val yes: String, val no: String, val act: () -> Unit)
+    class Ask(val title: String, val line: String, val yes: String, val no: String, val onNo: (() -> Unit)? = null, val budget: Boolean = false, val act: () -> Unit)
     var now by mutableStateOf<Ask?>(null)
         private set
     fun clear() { now = null }
+
+    /**
+     * You stopped early (a film before 40%, or the first two episodes of a show before half way): "Not
+     * tonight, or not for you?" Not tonight: leaving it doesn't count against it. Not for me: it counts
+     * as not your taste. Within the question budget (AskBudget).
+     */
+    fun dropped(id: String, type: String, name: String, videoId: String, pos: Long, dur: Long) {
+        if (now != null || dur <= 0 || pos < 120_000 || !AskBudget.may()) return
+        val pct = pos * 100 / dur
+        val early = if (type == "movie") pct < 40 else {
+            val p = videoId.split(':')
+            pct < 50 && p.getOrNull(1) == "1" && (p.getOrNull(2)?.toIntOrNull() ?: 9) <= 2
+        }
+        if (!early) return
+        AskBudget.asked()
+        app.stremiolite.DebugLog.add("Asked: not tonight or not for you? ($name, stopped at $pct%)")
+        now = Ask("Not tonight, or not for you?", "You stopped $name early.", "Not tonight", "Not for me", budget = true, onNo = {
+            AskBudget.answered()
+            Account.authKey?.let { k -> app.stremiolite.AccountLibrary.put(k, app.stremiolite.Taste.with(app.stremiolite.AccountLibrary.raw(app.stremiolite.Taste.ID), id, type, name, app.stremiolite.Taste.DOWN, listOf("left:early"))) }
+            Playback.note("$name: not for you, noted")
+        }) {
+            AskBudget.answered(); app.stremiolite.Signals.excuse(id, type, name); Playback.note("$name: another time")
+        }
+    }
 
     /** [id] still in Checkout after you've acted on it: asks whether it can go. */
     fun checkout(id: String, name: String) {
@@ -123,13 +147,13 @@ fun QuickAskBar(tv: Boolean) {
     val a = QuickAsk.now ?: return
     if (Autoplay.next != null || AfterWatch.done != null || Survey.now != null) return
     val focus = remember { FocusRequester() }
-    PopCard(top = false, takesRemote = true, onDismiss = { QuickAsk.clear() }) {
+    PopCard(top = false, takesRemote = true, onDismiss = { if (a.budget) AskBudget.ignored(); QuickAsk.clear() }) {
         LaunchedEffect(a) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } }
         Text(a.title, fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
         Text(a.line, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(a.yes, Modifier.focusRequester(focus), primary = true) { QuickAsk.clear(); a.act() }
-            Button(a.no) { QuickAsk.clear() }
+            Button(a.no) { QuickAsk.clear(); a.onNo?.invoke() }
         }
     }
 }

@@ -1214,6 +1214,19 @@ private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (St
                 LikesModel.set(id, type, name, v); say(if (v == null) "Verdict taken off" else "Not for me: For you won't suggest it")
             }
         }
+        // Its chance for you, and whether that's right: each answer teaches it (and checks its chances).
+        val c = remember(id) { TitleChance.of(id, f?.genres.orEmpty()) }
+        if (c != null) {
+            var said by remember(id) { mutableStateOf("") }
+            Text(c.text.uppercase() + " · RIGHT?", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("right" to "About right", "more" to "More my thing", "less" to "Less my thing").forEach { (k, label) ->
+                    Button(if (said == k) "$label ✓" else label, kind = if (said == k) Kind.Main else Kind.Second) {
+                        if (said.isEmpty()) { said = k; TitleChance.answer(id, type, name, c.chance, k); say("Thanks: it learns from that") }
+                    }
+                }
+            }
+        }
     }
 }
 

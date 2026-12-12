@@ -200,16 +200,29 @@ object PlaylistGuess {
 
 /** A title's chance for you in one line ("81% for you · dry humour"); null until there's a taste to go on. */
 object TitleChance {
-    fun line(id: String, genres: List<String>): String? {
+    class C(val chance: Int, val text: String)
+
+    fun line(id: String, genres: List<String>): String? = of(id, genres)?.text
+
+    /** Your answer to a chance (in Playlist): about right, more my thing, less my thing. */
+    fun answer(id: String, type: String, name: String, said: Int, how: String) {
+        val key = Account.authKey ?: return
+        val verdict = when (how) { "more" -> Taste.UP; "less" -> Taste.DOWN; else -> if (said >= 60) Taste.UP else if (said < 40) Taste.DOWN else Taste.MID }
+        if (how != "right") AccountLibrary.put(key, Taste.with(AccountLibrary.raw(Taste.ID), id, type, name, verdict, listOf("felt:$how")))
+        AccountLibrary.put(key, Bespoke.noted(AccountLibrary.raw(Bespoke.ID), id, type, name, said, verdict))
+        app.stremiolite.DebugLog.add("Bespoke: $name at $said%: you said $how")
+    }
+
+    fun of(id: String, genres: List<String>): C? {
         val you = TasteModel.profile()
         if (you.empty) return null
         val m = TasteScore.match(you, Flavour.known(id).orEmpty() + genres.map { it.lowercase() })
         var prior = 0.0; var direct = 0
         TiersModel.of(id)?.let { if (it.tier in Tiers.PICK) { prior += 1.5; direct += 2 } }
-        when (LikesModel.of(id)) { app.stremiolite.Likes.UP -> { prior += 3.0; direct += 3 }; app.stremiolite.Likes.DOWN -> return "not for you" }
+        when (LikesModel.of(id)) { app.stremiolite.Likes.UP -> { prior += 3.0; direct += 3 }; app.stremiolite.Likes.DOWN -> return C(5, "not for you") }
         val n = m.backing + direct
         val c = Bespoke.chance(m.score, prior, n, Bespoke.bias(AccountLibrary.raw(Bespoke.ID)))
-        if (m.against != null && c < 50) return "$c% for you · not keen on ${m.against}"
-        return (if (Bespoke.sure(n)) "$c% for you" else "learning") + (m.why?.let { " · $it" } ?: "")
+        if (m.against != null && c < 50) return C(c, "$c% for you · not keen on ${m.against}")
+        return C(c, (if (Bespoke.sure(n)) "$c% for you" else "learning") + (m.why?.let { " · $it" } ?: ""))
     }
 }
