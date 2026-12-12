@@ -1558,7 +1558,7 @@ internal fun BasketHome(
         }
         // Rotation (once you've given titles a tier): picks from your tiers for now; else the one thing to put on.
         val tiered = TiersModel.all().isNotEmpty()
-        item(key = "rotation") { RotationBanner(pad, onOpen) }
+        if (pick == null || tiered || ThreadsModel.seeds().isNotEmpty()) item(key = "rotation") { RotationBanner(pad, onOpen) }
         else if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
         shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
         // Lists in their hours (Evening Movies at 9pm), once they have something in them.
