@@ -46,12 +46,59 @@ object ListSuggest {
                 place[p.id] = minOf(place[p.id] ?: Int.MAX_VALUE, i)
             }
         }
+        // How each feels (Gemini, worked out in the background): picks that share the list's flavour come up among equals.
+        val taste = seeds.flatMap { app.stremiolite.Flavour.known(it.id).orEmpty() }.toHashSet()
+        FlavourModel.want(seeds.map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) } +
+            count.values.map { (p, _) -> app.stremiolite.Flavour.Title(p.id, p.name, p.year, p.type) })
         val no = LikesModel.all().filter { it.verdict == app.stremiolite.Likes.DOWN }.mapTo(HashSet()) { it.id }
         return count.values.filter { (p, _) -> p.id !in exclude && p.id !in no && !(p.type == "movie" && Library.info(p.id)?.filmWatched == true) }
             // Most of yours first; among equals, each seed's best, then each seed's second… (a mix, not one seed's list).
-            .sortedWith(compareByDescending<Pair<ForYou.Pick, MutableList<String>>> { it.second.size }.thenBy { place[it.first.id] ?: 0 })
+            .sortedWith(compareByDescending<Pair<ForYou.Pick, MutableList<String>>> { it.second.size }
+                .thenByDescending { app.stremiolite.Flavour.overlap(app.stremiolite.Flavour.known(it.first.id), taste).coerceAtMost(3) }
+                .thenBy { place[it.first.id] ?: 0 })
             .take(max)
             .map { (p, by) -> Pick(p.id, p.type, p.name, p.year, by.size, if (by.size >= 2) "like ${by.size} of yours" else "like ${by.first()}") }
+    }
+}
+
+/**
+ * Flavour in the background (with your Gemini key): titles waiting to be described, sent 25 at a time,
+ * a minute apart, at most six batches an hour, never while you wait for anything.
+ */
+object FlavourModel {
+    private val waiting = java.util.LinkedHashMap<String, app.stremiolite.Flavour.Title>()
+    @Volatile private var busy = false
+    private var hour = 0L
+    private var sent = 0
+
+    @Synchronized fun want(titles: List<app.stremiolite.Flavour.Title>) {
+        if (Shared.text("geminiKey").isBlank()) return
+        titles.filter { it.id.startsWith("tt") && app.stremiolite.Flavour.known(it.id) == null }.forEach { waiting.putIfAbsentCompat(it.id, it) }
+        kick()
+    }
+
+    private fun <K, V> java.util.LinkedHashMap<K, V>.putIfAbsentCompat(k: K, v: V) { if (!containsKey(k)) put(k, v) }
+
+    @Synchronized private fun kick() {
+        if (busy || waiting.isEmpty()) return
+        val now = System.currentTimeMillis() / 3_600_000L
+        if (now != hour) { hour = now; sent = 0 }
+        if (sent >= 6) return
+        sent++
+        busy = true
+        val batch = waiting.values.take(25)
+        batch.forEach { waiting.remove(it.id) }
+        ModernPlatform.async({ app.stremiolite.Flavour.describe(Shared.text("geminiKey"), batch) }) { r ->
+            app.stremiolite.DebugLog.add("Flavour: ${r.getOrNull() ?: 0} of ${batch.size} described" + (r.exceptionOrNull()?.let { " (" + it.message + ")" } ?: ""))
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ synchronized(this) { busy = false }; kick() }, 60_000)
+        }
+    }
+
+    /** Your tiered titles, described first (once, after the app has settled). */
+    fun start() {
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            want(TiersModel.all().map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) })
+        }, 90_000)
     }
 }
 
