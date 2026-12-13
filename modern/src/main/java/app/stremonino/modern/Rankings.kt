@@ -108,12 +108,24 @@ fun ScoreDial(value: Double, onChange: (Double) -> Unit, tv: Boolean, focus: Foc
 
 /** Scoring one title: the dial, then (if something's scored about the same) better, about the same, or worse. */
 @Composable
-fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean, autoFocus: Boolean = true, done: () -> Unit) {
+fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean, autoFocus: Boolean = true, done: (String) -> Unit) {
     val had = remember(id) { RankModel.of(id) }
     var score by remember(id) { mutableStateOf(had?.score ?: 7.0) }
     var comparing by remember(id) { mutableStateOf<Pair<Rankings.Rank, Rankings.Rank>?>(null) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(comparing == null) { if (autoFocus || comparing != null) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } } }
+    // Saved: said so (its score and place) for a moment, then done.
+    var saved by remember(id) { mutableStateOf("") }
+    fun finish() {
+        val me = RankModel.of(id)
+        val place = me?.let { m -> RankModel.all().filter { it.type == m.type }.indexOfFirst { it.id == id } + 1 } ?: 0
+        saved = if (me == null) "Taken off your rankings" else "Saved ✓  ${me.shown} · #$place of your " + (if (me.type == "movie") "films" else "shows")
+    }
+    if (saved.isNotEmpty()) {
+        LaunchedEffect(saved) { kotlinx.coroutines.delay(1400); done(saved) }
+        Text(saved, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.amber)
+        return
+    }
     val c = comparing
     if (c == null) {
         Text("Your score for $name", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
@@ -121,12 +133,12 @@ fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean
             RankModel.score(id, type, name, score, year.ifEmpty { RankModel.yearOf(type, id) })
             val me = RankModel.of(id)
             val n = me?.let { RankModel.neighbour(it) }
-            if (me != null && n != null) comparing = me to n else done()
+            if (me != null && n != null) comparing = me to n else finish()
         }
         ScoreDial(score, { score = it }, tv, focus) { save() }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button("Save", primary = true) { save() }
-            if (had != null) Button("Take it off your rankings", kind = Kind.Quiet) { RankModel.remove(id); done() }
+            if (had != null) Button("Take it off your rankings", kind = Kind.Quiet) { RankModel.remove(id); finish() }
         }
     } else {
         val (me, n) = c
@@ -135,12 +147,12 @@ fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button("Better", Modifier.focusRequester(focus), primary = true) {
                 if (n.score > me.score) RankModel.score(id, type, name, n.score, me.year)
-                RankModel.of(id)?.let { RankModel.place(it, n, true) }; done()
+                RankModel.of(id)?.let { RankModel.place(it, n, true) }; finish()
             }
-            Button("About the same") { if (n.score != me.score) RankModel.score(id, type, name, n.score, me.year); done() }
+            Button("About the same") { if (n.score != me.score) RankModel.score(id, type, name, n.score, me.year); finish() }
             Button("Worse") {
                 if (n.score < me.score) RankModel.score(id, type, name, n.score, me.year)
-                RankModel.of(id)?.let { RankModel.place(it, n, false) }; done()
+                RankModel.of(id)?.let { RankModel.place(it, n, false) }; finish()
             }
         }
     }

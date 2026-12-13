@@ -115,6 +115,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ShoppingBasket
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -1175,6 +1176,17 @@ private fun StreamCard(text: String, detail: String, mark: String, picked: Boole
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
+/** Score: out of 10, in halves (and the chance you'll love it, while it's unscored). */
+@Composable
+private fun ScorePanel(id: String, type: String, name: String, f: Full?, say: (String) -> Unit, close: () -> Unit) {
+    val line = remember(id) { if (RankModel.of(id) == null) TitleChance.line(id, f?.genres.orEmpty(), f?.year.orEmpty()) else null }
+    PanelShell("Score · $name", line ?: "Out of 10, in halves: Left and Right, then OK", close) {
+        ScoreTitle(id, type, name, f?.year?.take(4).orEmpty(), LocalTv.current) { msg -> say(msg); close() }
+    }
+}
+
+@Suppress("unused")
+@Composable
 private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (String) -> Unit, close: () -> Unit) {
     val e = TiersModel.of(id)
     var tier by remember(id) { mutableStateOf(e?.tier) }
@@ -1205,7 +1217,7 @@ private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (St
         }
         // Your score (apart from the plan above): what threads and matches learn from.
         Text("YOUR SCORE", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
-        ScoreTitle(id, type, name, f?.year?.take(4).orEmpty(), LocalTv.current, autoFocus = false) { say("Ranked") }
+        ScoreTitle(id, type, name, f?.year?.take(4).orEmpty(), LocalTv.current, autoFocus = false) { msg -> say(msg) }
         // Its chance for you, and whether that's right: each answer teaches it (and checks its chances).
         val c = remember(id) { TitleChance.of(id, f?.genres.orEmpty()) }
         if (c != null && Extras.on) {
@@ -1382,14 +1394,16 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
             MyQueue.toggleBasket(id, type, name, year)
             note = if (basket) "Taken off Checkout" else "In Checkout: its streams are checked, then you choose where it goes (Basket › Checkout)"
         }
-        RoundAction(Icons.Outlined.BookmarkBorder, if (lists > 0) "On $lists list${if (lists == 1) "" else "s"}" else "Lists", lists > 0, tv, at(2), circle = circle, count = lists, short = "Lists") { open = "lists" }
+        // Lists: your playlists (On repeat, My thing, Big night) and your own lists, together.
+        val inPlaylist = TiersModel.of(id)?.tier in app.stremiolite.Tiers.PICK
+        val onLists = lists + (if (inPlaylist) 1 else 0)
+        RoundAction(Icons.Outlined.BookmarkBorder, if (onLists > 0) "On $onLists list${if (onLists == 1) "" else "s"}" else "Lists", onLists > 0, tv, at(2), circle = circle, count = onLists, short = "Lists") { open = "lists" }
         RoundAction(if (following) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone, if (following) "Following" else "Follow",
             following, tv, at(3), nudge = nudge, circle = circle, short = "Follow") { open = "follow" }
-        // The survey: where it fits (Staple, Speciality, Main, Taster), when, and Like or Not for me.
-        val tierNow = TiersModel.of(id)
-        RoundAction(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.HelpOutline,
-            tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Playlist", tierNow != null, tv, at(4), circle = circle,
-            short = tierNow?.let { app.stremiolite.Tiers.name(it.tier) } ?: "Playlist") { open = "like" }
+        // Your score out of 10 (it ranks it among the rest).
+        val ranked = RankModel.of(id)
+        RoundAction(Icons.Outlined.StarBorder, ranked?.let { "Your ${it.shown}" } ?: "Score", ranked != null, tv, at(4), circle = circle,
+            short = ranked?.let { "Your ${it.shown}" } ?: "Score") { open = "like" }
         RoundAction(Icons.Outlined.MoreHoriz, "More", false, tv, at(5), circle = circle, side = Alignment.End) { open = "more" }
     }
     }
@@ -1465,7 +1479,7 @@ private fun TitleActions(m: Meta, f: Full?, item: LibraryItems.Info?, w: Watch?,
             },
         ) { open = "" }
         "lists" -> ListsPanel(id, type, name, year, { note = it }) { open = "" }
-        "like" -> FitsPanel(id, type, name, f, { note = it }) { open = "" }
+        "like" -> ScorePanel(id, type, name, f, { note = it }) { open = "" }
         "likeOld" -> {
             val v = LikesModel.of(id)
             ActionPanel(
@@ -1521,15 +1535,15 @@ private fun ListsPanel(id: String, type: String, name: String, year: String, say
         val shared = if (Kids.locked()) emptyList() else SharedModel.mine()
         var placed = false
         fun Modifier.firstOne(): Modifier = if (placed) this else { placed = true; this.focusRequester(first) }
-        // Ready-made: the four tiers (one at a time; choosing another moves it there).
-        Text("Ready-made", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+        // Your playlists (one at a time; choosing another moves it there): when you'll watch it, not a verdict.
+        Text("Playlists", fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
         var tierHere by remember(id) { mutableStateOf(TiersModel.of(id)) }
         app.stremiolite.Tiers.PICK.forEach { t ->
             val there = tierHere?.tier == t
             Button(if (there) "✓  ${app.stremiolite.Tiers.plural(t)}" else app.stremiolite.Tiers.plural(t), Modifier.fillMaxWidth().firstOne(), kind = if (there) Kind.Main else Kind.Second) {
                 TiersModel.set(id, type, name, if (there) null else t, tierHere?.whens ?: emptySet())
                 tierHere = TiersModel.of(id)
-                say(if (there) "Off ${app.stremiolite.Tiers.plural(t)}" else "On ${app.stremiolite.Tiers.plural(t)}: in your Rotation")
+                say(if (there) "Off ${app.stremiolite.Tiers.plural(t)}" else "On ${app.stremiolite.Tiers.plural(t)}")
             }
         }
         if (mine.isEmpty() && shared.isEmpty()) Text("Make a list, with this on it.", fontFamily = Body, fontSize = T.label, color = Ink.dim)

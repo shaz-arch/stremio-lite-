@@ -51,9 +51,10 @@ object NowRows {
         ThreadsModel.ensure()
         @Suppress("UNUSED_VARIABLE") val tv = ThreadsModel.version
         val out = ArrayList<PosterRow>()
-        // Threads only: what's connected to what you've shown (no predictions on the posters).
+        // Threads only: what's connected to what you've shown; a title shows in one row only (the first, your highest score).
+        val shown = HashSet<String>()
         ThreadsModel.seeds().forEach { s ->
-            val links = ThreadsModel.of(s)?.takeIf { it.isNotEmpty() } ?: return@forEach
+            val links = ThreadsModel.of(s)?.filter { shown.add(it.id) }?.takeIf { it.isNotEmpty() } ?: return@forEach
             val r = threadRow(s)
             // Our guess at your score under each ("you ~8"), best first; none where there's too little to go on.
             val guesses = links.associate { it.id to Predicted.of(it.id, year = it.year) }

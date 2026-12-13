@@ -450,7 +450,6 @@ object ThreadsModel {
             seeds().filter { it.id != except }.flatMap { app.stremiolite.Threads.known(it.id).orEmpty().map { l -> l.name } }).distinct().take(80)
         return buildString {
             p?.through?.takeIf { it.isNotEmpty() }?.let { append("What runs through what they love: ${it.joinToString(", ")}. ") }
-            ranks.filter { it.score >= 8 }.take(6).takeIf { it.isNotEmpty() }?.let { append("Their top scores: ${it.joinToString(", ") { r -> "${r.name} ${r.shown}/10" }}. ") }
             ranks.filter { it.score < 6 }.take(4).takeIf { it.isNotEmpty() }?.let { append("Not for them: ${it.joinToString(", ") { r -> "${r.name} ${r.shown}/10" }}. ") }
             if (seen.isNotEmpty()) append("Don't suggest any of these (seen or already suggested): ${seen.joinToString("; ")}.")
         }

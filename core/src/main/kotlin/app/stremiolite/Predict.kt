@@ -50,7 +50,7 @@ object Predict {
         val shared = tc.count { t -> k.tags.any { it == t || (t.length >= 5 && (it.contains(t) || t.contains(it))) } }
         val tag = if (tc.isEmpty() || k.tags.isEmpty()) 0.0 else (shared.toDouble() / maxOf(4, minOf(tc.size, k.tags.size))).coerceAtMost(1.0)
         // Meaning fingerprints, when both have one: alike in meaning even with no word in common.
-        val meaning = if (vc != null && k.vec != null) ((Embed.like(vc, k.vec) - 0.55) / 0.33).coerceIn(0.0, 1.0) else -1.0
+        val meaning = if (vc != null && k.vec != null) ((Embed.like(vc, k.vec) - 0.6) / 0.3).coerceIn(0.0, 1.0) else -1.0
         val base = if (meaning >= 0) maxOf(meaning * 0.85, tag * 0.7) else tag * 0.7
         val people = (pc.count { it in k.people } * 0.35).coerceAtMost(0.7)
         val link = if (id in k.linked) 0.4 else 0.0
@@ -62,12 +62,15 @@ object Predict {
         if (known.isEmpty()) return null
         val tc = tags.map { it.lowercase().trim() }.filter { it.isNotEmpty() }.toSet()
         val pc = people.filter { it != "-" }.toSet()
+        // The nearest few only: everything is a little alike, so only the closest three speak (and how close
+        // decides how much), otherwise every guess drifts to your average.
+        val near = known.filter { it.id != id }.map { it to close(tc, pc, vec, it, id) }.sortedByDescending { it.second }.take(3)
+        if (near.isEmpty() || near[0].second < 0.35) return null
         var sum = 0.0; var weight = 0.0
-        known.forEach { k -> if (k.id != id) { val c = close(tc, pc, vec, k, id); val w = c * c; sum += w * k.score; weight += w } }
-        if (weight < 0.12) return null
+        near.forEach { (k, c) -> val w = c * c * c; sum += w * k.score; weight += w }
         val mean = known.map { it.score }.average()
-        val raw = (sum + 0.3 * mean) / (weight + 0.3) + bias
-        return make(raw, weight >= 0.5)
+        val raw = (sum + 0.1 * mean) / (weight + 0.1) + bias
+        return make(raw, near[0].second >= 0.5)
     }
 
     /** A guess at [raw] (its percentage worked out and checked against what happened). */

@@ -90,7 +90,7 @@ fun SurveyBar(tv: Boolean) {
                     follow = !follow
                     if (follow && a.id !in app.stremiolite.Following.onPurpose(rec)) AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, a.id, a.name, app.stremiolite.Following.SEASONS))
                 }
-                ScoreTitle(a.id, a.type, a.name, "", tv) { Survey.clear(); Playback.note("${a.name}: ranked") }
+                ScoreTitle(a.id, a.type, a.name, "", tv) { msg -> Survey.clear(); Playback.note("${a.name}: $msg") }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (Extras.on) Button("Tell us more", kind = Kind.Quiet) { step = "stood" }
                     Button("Skip", kind = Kind.Quiet) { Survey.clear() }
