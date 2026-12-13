@@ -26,8 +26,8 @@ object GroupsModel {
         val key get() = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
         /** What it was asked from: when this changes (a score in it), it's asked again. */
         val sig get() = members.sortedBy { it.id }.joinToString(",") { it.id + "=" + it.score }
-        val from get() = "From " + members.sortedByDescending { it.score }.take(3).joinToString(", ") { it.name } +
-            (if (members.size <= 2) " · score more like these to sharpen it" else "")
+        val from get() = (if (members.size <= 2) "Score more to sharpen · " else "") + "from " +
+            members.sortedByDescending { it.score }.take(3).joinToString(", ") { it.name.replace(Regex("\\s*\\(\\d{4}\\)"), "") }
     }
 
     // ---- when you scored what (for the order) ------------------------------------------------------

@@ -576,9 +576,9 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
         val all = { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) }
         Row(Modifier.padding(horizontal = pad).then(if (tv) Modifier else Modifier.clickable { all() }),
             verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(row.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Text(row.tag, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1)
+            // The row's name always shows in full; the line beside it gives way (cut short) when there's no room.
+            Text(row.title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1)
+            Text(row.tag, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (!tv) Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber, maxLines = 1)
         }
         @Suppress("UNUSED_VARIABLE") val kv = Kids.version

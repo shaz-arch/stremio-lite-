@@ -43,6 +43,21 @@ object NowRows {
         if (have != null && have.tag == g.from) return have
         return PosterRow(addon, app.stremiolite.Addon.Catalog("all", id, g.name, emptyList()), g.name, g.from).also { made[id] = it }
     }
+    @Volatile private var homesFor: Pair<String, Map<String, String>>? = null
+    /** Which group row each title belongs in: the group it's closest to (worked out once per change). */
+    private fun homes(lists: Map<GroupsModel.Row, List<app.stremiolite.Matches.Match>>): Map<String, String> {
+        val sig = lists.entries.joinToString("|") { (g, l) -> g.key + ":" + g.sig + ":" + l.joinToString(",") { it.id } } + "#" + FlavourModel.version
+        homesFor?.let { if (it.first == sig) return it.second }
+        val out = HashMap<String, String>()
+        val ids = lists.values.flatten().map { it.id }.distinct()
+        ids.forEach { id ->
+            val inRows = lists.filter { (_, l) -> l.any { it.id == id } }.keys.toList()
+            out[id] = if (inRows.size == 1) inRows[0].key
+                else inRows.maxByOrNull { g -> Predicted.closeTo(id, g.members.mapTo(HashSet()) { it.id }) ?: -1.0 }!!.key
+        }
+        homesFor = sig to out
+        return out
+    }
     private fun fill(r: PosterRow, items: List<Meta>, captions: Map<String, String>) {
         if (r.items?.map { it.id } != items.map { it.id }) r.items = items
         if (r.captions != captions) r.captions = captions
@@ -64,9 +79,13 @@ object NowRows {
         val groups = if (Shared.text("geminiKey").isNotBlank()) GroupsModel.rows() else emptyList()
         if (groups.isNotEmpty()) {
             val ranked = RankModel.all().mapTo(HashSet()) { it.id }
+            val lists = groups.associateWith { g -> GroupsModel.of(g)?.filter { it.id !in ranked && Library.info(it.id)?.let { i -> i.filmWatched || i.lastWatched > 0 } != true }.orEmpty() }
+            // A title in two groups' rows shows in the one it's closest to (else the first); a row left with fewer than 3 isn't shown.
+            val home = homes(lists)
+            val shown = HashSet<String>()
             groups.forEach { g ->
-                val list = GroupsModel.of(g)?.filter { it.id !in ranked && Library.info(it.id)?.let { i -> i.filmWatched || i.lastWatched > 0 } != true }
-                    ?.takeIf { it.isNotEmpty() } ?: return@forEach
+                val list = lists[g].orEmpty().filter { home[it.id] == g.key }.takeIf { it.size >= 3 } ?: return@forEach
+                list.forEach { shown += it.id }
                 val guesses = list.associate { it.id to Predicted.of(it.id, year = it.year) }
                 val sorted = list.sortedByDescending { guesses[it.id]?.takeIf { x -> x.sure }?.percent ?: it.percent / 2 }
                 fill(groupRow(g), sorted.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
@@ -76,7 +95,8 @@ object NowRows {
             val at = Shared.text("rankedAt")
             RankModel.all().filter { it.score >= 9.0 }.maxByOrNull { r -> at.indexOf(r.id + "=") }?.let { r ->
                 val s = ThreadsModel.seeds().firstOrNull { it.id == r.id } ?: return@let
-                val links = ThreadsModel.of(s)?.takeIf { it.isNotEmpty() } ?: return@let
+                // Only what the group rows don't already show (else it's the same row twice).
+                val links = ThreadsModel.of(s)?.filter { it.id !in shown }?.takeIf { it.size >= 3 } ?: return@let
                 fill(threadRow(s), links.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
                     links.mapNotNull { k -> Predicted.mark(k.id, k.year)?.let { k.id to it } }.toMap())
                 out.add(minOf(1, out.size), threadRow(s))
