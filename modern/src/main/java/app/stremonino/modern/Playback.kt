@@ -500,8 +500,14 @@ object Playback {
     /** Play best's timing, finished when the player opens. */
     private var toPlayer: (() -> Unit)? = null
 
+    /** When this play began and where from (for Your habits: sittings, time to play). */
+    private var sessionAt = 0L
+    private var sessionFrom = -1L
+
     private fun start(s: Stream, w: Watch, startAtAsked: Long) {
         toPlayer?.invoke(); toPlayer = null
+        sessionAt = System.currentTimeMillis(); sessionFrom = startAtAsked
+        runCatching { app.stremiolite.Events.add("play", w.id) }
         // An episode from the start: after its recap and intro, when they're known (You › Playing).
         val opening = if (startAtAsked == 0L && PlaySettings.skipIntros && ':' in w.videoId)
             app.stremiolite.Skips.known(w.videoId)?.let { app.stremiolite.Skips.startAfterOpening(it) } ?: 0L else 0L
@@ -726,7 +732,7 @@ object Playback {
         if (ended) Offline.watched(w.videoId)
         if (o.position != null || o.completed) {
             // What you did, for your taste (quietly): finished, binged, watched again.
-            runCatching { app.stremiolite.ViewLog.add(w.id, w.type, w.videoId, o.position ?: 0, o.duration ?: 0, ended) }
+            runCatching { app.stremiolite.ViewLog.add(w.id, w.type, w.videoId, o.position ?: 0, o.duration ?: 0, ended, sessionFrom, sessionAt) }
             runCatching { app.stremiolite.Signals.played(w.id, w.type, w.name, o.position ?: 0, o.duration ?: 0, ended, w.type == "movie" && Library.info(w.id)?.filmWatched == true) }
             AccountLibrary.recordPlay(
                 Account.authKey, w.id, w.type, w.name, w.videoId,

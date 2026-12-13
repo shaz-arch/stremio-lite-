@@ -47,7 +47,7 @@ object FactsModel {
     private val waiting = java.util.Collections.synchronizedMap(LinkedHashMap<String, String>())
 
     fun want(titles: List<Pair<String, String>>) {
-        titles.forEach { (id, type) -> if (id.startsWith("tt") && app.stremiolite.Facts.known(id) == null) waiting[id] = type }
+        titles.forEach { (id, type) -> if (id.startsWith("tt") && (app.stremiolite.Facts.known(id)?.v ?: 0) < 2) waiting[id] = type }
         go()
     }
 
@@ -79,7 +79,8 @@ object HabitsModel {
         val names = lib.associate { it.id to it.name }
         return app.stremiolite.Habits.sections(log, lib, { names[it] ?: RankModel.of(it)?.name ?: it },
             { app.stremiolite.Kinds.of(it) }, { app.stremiolite.Facts.known(it)?.year?.toIntOrNull() },
-            { id, s -> app.stremiolite.Facts.known(id)?.seasons?.get(s) })
+            { id, s -> app.stremiolite.Facts.known(id)?.seasons?.get(s) }, app.stremiolite.Events.all(),
+            { app.stremiolite.Facts.known(it) }, { RankModel.of(it)?.score })
     }
 
     fun highlights(): List<String> = app.stremiolite.Habits.highlights(sections())
@@ -272,6 +273,7 @@ fun TrendCard(tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
     var at by remember { mutableStateOf(0) }
     LaunchedEffect(lines.size) { if (lines.size < 2) return@LaunchedEffect; while (true) { kotlinx.coroutines.delay(7_000); at = (at + 1) % lines.size } }
     var pick by remember(picks.size) { mutableStateOf(picks.randomOrNull()) }
+    LaunchedEffect(pick?.id) { pick?.let { runCatching { app.stremiolite.Events.offer(listOf(it.id)) } } }
     Column(Modifier.padding(horizontal = pad).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.raised).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val ring = rememberFocus()

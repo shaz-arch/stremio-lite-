@@ -1792,6 +1792,7 @@ private fun billboard(all: Map<WFolder, List<Queue.Item>>): List<Slide> {
     val lines = remember(fv) { runCatching { HabitsModel.highlights() }.getOrDefault(emptyList()) }
     val picks = remember(gv) { runCatching { LabPicks.all() }.getOrDefault(emptyList()) }
     val pick = remember(picks.size) { picks.randomOrNull() }
+    LaunchedEffect(pick?.id) { pick?.let { runCatching { app.stremiolite.Events.offer(listOf(it.id)) } } }
     val trend = remember(lines.size) { lines.randomOrNull() }
     val out = ArrayList<Slide>()
     fun from(f: WFolder, label: String) { all[f].orEmpty().firstOrNull()?.let { i -> out += Slide(i.titleId, i.type, i.name, label, i.line) } }

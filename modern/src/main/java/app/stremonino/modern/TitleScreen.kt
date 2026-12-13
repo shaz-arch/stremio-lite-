@@ -229,7 +229,7 @@ fun TitleScreen(m: Meta, tv: Boolean, close: () -> Unit, openTitle: (Meta) -> Un
     val inEpisodes = tv && (nav.at == Zone.CHIPS || nav.at == Zone.EPISODES || nav.at == Zone.LIKES)
     var episodeMenu by remember(m.id) { mutableStateOf<Video?>(null) }
     var storyCut by remember(m.id) { mutableStateOf(false) }
-    LaunchedEffect(m.id) { TitleTv.storyOpen = false }
+    LaunchedEffect(m.id) { TitleTv.storyOpen = false; runCatching { app.stremiolite.Events.add("title", m.id) } }
     androidx.activity.compose.BackHandler(enabled = tv && TitleTv.storyOpen) { TitleTv.storyOpen = false }
     // Back up to the full top, the remote on Play best (it's hidden while you're in the episodes).
     val toPlay: () -> Unit = {

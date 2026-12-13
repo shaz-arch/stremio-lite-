@@ -78,6 +78,7 @@ object Signals {
      * a little against it; out after playing, or soon, doesn't.
      */
     fun basket(id: String, type: String, name: String, inIt: Boolean, now: Long = System.currentTimeMillis()) {
+        Events.add(if (inIt) "basket+" else "basket-", id, now)
         val t = of(id) ?: blank(id, type, name)
         save(if (inIt) t.copy(basketAt = now)
             else t.copy(basketAt = 0, dropped = t.dropped + (if (t.basketAt > 0 && t.plays == 0 && now - t.basketAt > 14 * DAY) 1 else 0)))

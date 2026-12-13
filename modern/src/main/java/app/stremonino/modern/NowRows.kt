@@ -80,6 +80,7 @@ object NowRows {
             if (r.items?.map { it.id } != items.map { it.id }) {
                 r.items = items.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) }
                 r.captions = items.associate { it.id to Predicted.top10(it) }
+                runCatching { app.stremiolite.Events.offer(items.map { it.id }) }
             }
             r
         }

@@ -123,6 +123,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Opening the app (for Your habits' time to play).
+        runCatching { app.stremiolite.Events.add("open") }
         if (Account.authKey != null) { Library.pull(); Kids.syncIn(); StreamWatch.check() }
         Updates.check()
     }
