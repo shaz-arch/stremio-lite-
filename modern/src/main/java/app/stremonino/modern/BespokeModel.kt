@@ -211,12 +211,14 @@ fun BespokeScreen(tv: Boolean, onOpen: (app.stremiolite.Meta) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            ScreenTop("Stremonino Bespoke", tv, back = { Pages.back() },
+            // Parked: only Your Top 10 (its See all), unless the extras are on.
+            if (Extras.on) ScreenTop("Stremonino Bespoke", tv, back = { Pages.back() },
                 line = "Tell us what you like and why, and these lists get to know you." + (how?.let { " So far it's been $it." } ?: ""))
+            else ScreenTop("Your Top 10", tv, back = { Pages.back() }, line = "New and coming, ranked for you each week. The % is your Taste lab's chance you'll love it, where it's sure.")
         }
         val l = lists
         if (l == null) item { Text("Working it out…", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
-        else listOf(Bespoke.ESSENTIALS, Bespoke.FOR_YOU, Bespoke.NEW).forEach { k ->
+        else (if (Extras.on) listOf(Bespoke.ESSENTIALS, Bespoke.FOR_YOU, Bespoke.NEW) else listOf(Bespoke.NEW)).forEach { k ->
             val items = l[k].orEmpty()
             item(key = k) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -433,7 +435,20 @@ object ThreadsModel {
     private fun knownFor(s: Seed) = if (s.level == Evidence.NOT) app.stremiolite.Threads.knownNot(s.id) else app.stremiolite.Threads.known(s.id)
 
     /** A seed's threads (unseen only), or null while they're being found. */
-    fun of(s: Seed): List<app.stremiolite.Threads.Link>? = knownFor(s)?.filter { !seen(it.id) }
+    fun of(s: Seed): List<app.stremiolite.Threads.Link>? = knownFor(s)?.filter { !seen(it.id) }?.let { links ->
+        // Only what shares something real with it: the same kind, or a genre in common (drama alone doesn't count).
+        // Facts not known yet: kept for now, looked up in the background.
+        val seed = app.stremiolite.Facts.known(s.id)
+        FactsModel.want(listOf(s.id to s.type) + links.map { it.id to it.type })
+        if (seed == null) links else {
+            val kind = app.stremiolite.Kinds.of(s.id)
+            val gs = seed.genres.filter { it != "drama" }.toSet()
+            links.filter { l ->
+                val f = app.stremiolite.Facts.known(l.id) ?: return@filter true
+                app.stremiolite.Kinds.of(l.id) == kind || f.genres.any { it in gs }
+            }
+        }
+    }
 
     /** The thread from something you've shown to [id] ("Like The Gentlemen: …"), if there is one. */
     fun to(id: String): String? = app.stremiolite.Threads.threadTo(id, seeds().filter { it.level != Evidence.NOT }.map { it.id to it.name })

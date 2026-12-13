@@ -1810,11 +1810,13 @@ private fun billboard(all: Map<WFolder, List<Queue.Item>>): List<Slide> {
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Billboard(slides: List<Slide>, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
+    val onTv = LocalTv.current
     var at by remember(slides.size) { mutableStateOf(0) }
     var held by remember { mutableStateOf(false) }
     LaunchedEffect(slides.size, held) {
         if (slides.size < 2 || held) return@LaunchedEffect
-        while (true) { kotlinx.coroutines.delay(6_000); at = (at + 1) % slides.size }
+        // A TV turns it more slowly (each turn decodes a wide picture).
+        while (true) { kotlinx.coroutines.delay(if (onTv) 10_000L else 6_000L); at = (at + 1) % slides.size }
     }
     val shape = RoundedCornerShape(16.dp)
     val ring = rememberFocus()
