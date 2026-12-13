@@ -269,7 +269,7 @@ object TitleChance {
             val same = ranks.filter { it.type == r.type }
             return "Your score ${r.shown} · #${same.indexOfFirst { it.id == id } + 1} of your " + (if (r.type == "movie") "films" else "shows")
         }
-        return Predicted.of(id, genres.map { it.lowercase() }, year)?.takeIf { it.sure }?.let { if (it.percent >= 80) "For you · ${it.percent}%" else "${it.percent}% you'll love it" }
+        return Predicted.of(id, genres.map { it.lowercase() }, year)?.takeIf { it.sure && it.percent >= 60 }?.let { if (it.percent >= 80) "For you · ${it.percent}%" else "${it.percent}% you'll love it" }
     }
 
     /** Your answer to a chance (in Playlist): about right, more my thing, less my thing. */
@@ -444,14 +444,11 @@ object ThreadsModel {
      */
     private fun about(except: String): String {
         val ranks = RankModel.all()
-        val p = ProfileModel.written()
         val seen = (ranks.map { it.name } +
-            AccountLibrary.infos().filter { it.lastWatched > 0 || it.filmWatched }.sortedByDescending { it.lastWatched }.take(40).map { it.name } +
-            seeds().filter { it.id != except }.flatMap { app.stremiolite.Threads.known(it.id).orEmpty().map { l -> l.name } }).distinct().take(80)
+            AccountLibrary.infos().filter { it.lastWatched > 0 || it.filmWatched }.sortedByDescending { it.lastWatched }.take(40).map { it.name })
+            .filter { it != except }.distinct().take(80)
         return buildString {
-            p?.through?.takeIf { it.isNotEmpty() }?.let { append("What runs through what they love: ${it.joinToString(", ")}. ") }
-            ranks.filter { it.score < 6 }.take(4).takeIf { it.isNotEmpty() }?.let { append("Not for them: ${it.joinToString(", ") { r -> "${r.name} ${r.shown}/10" }}. ") }
-            if (seen.isNotEmpty()) append("Don't suggest any of these (seen or already suggested): ${seen.joinToString("; ")}.")
+            if (seen.isNotEmpty()) append("Don't suggest any of these (already seen): ${seen.joinToString("; ")}.")
         }
     }
 

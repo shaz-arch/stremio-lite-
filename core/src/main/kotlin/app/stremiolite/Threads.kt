@@ -19,7 +19,7 @@ object Threads {
     fun known(seedId: String): List<Link>? = runCatching {
         val o = JSONObject(Platform.storage.get(STORE, seedId) ?: return null)
         if (System.currentTimeMillis() - o.optLong("at") > DAYS * 86_400_000L) return null
-        if (o.optInt("v") < 3) return null   // asked an older way: asked again
+        if (o.optInt("v") < 4) return null   // asked an older way: asked again
         val a = o.getJSONArray("links")
         (0 until a.length()).map { i -> a.getJSONObject(i).let { Link(it.optString("id"), it.optString("type"), it.optString("name"), it.optString("year"), it.optString("thread")) } }
     }.getOrNull()
@@ -27,7 +27,7 @@ object Threads {
     private fun keep(seedId: String, links: List<Link>) {
         val a = JSONArray()
         links.forEach { l -> a.put(JSONObject().put("id", l.id).put("type", l.type).put("name", l.name).put("year", l.year).put("thread", l.thread)) }
-        Platform.storage.edit(STORE, mapOf(seedId to JSONObject().put("at", System.currentTimeMillis()).put("v", 3).put("links", a).toString()))
+        Platform.storage.edit(STORE, mapOf(seedId to JSONObject().put("at", System.currentTimeMillis()).put("v", 4).put("links", a).toString()))
     }
 
     /** The thread that links [id] to one of your loved titles, and which: "Same world as The Gentlemen: …". */
@@ -69,8 +69,8 @@ object Threads {
             "the same creator's world, the same themes, the same heart or feel, even across genres (the link a friend who's seen both would make, " +
             "not just the same genre). "
         val prompt = ask + "Every suggestion must connect to \"$name\" itself; " +
-            (if (about.isNotBlank()) "use what's below about the person only to leave things out and to choose between good matches, never as the reason for a pick.\n\nAbout this person: $about\n\n" else "\n\n") +
-            "Make the 8 varied, not all the same kind. Strongly prefer titles from ${thisYear - 4} onwards, including new seasons and ones coming soon. " +
+            (if (about.isNotBlank()) "use what's below about the person only to leave things out, never as the reason for a pick.\n\nAbout this person: $about\n\n" else "\n\n") +
+            "Strongly prefer titles from ${thisYear - 4} onwards, including new seasons and ones coming soon. " +
             "For each, the thread that connects them in at most 10 plain words. Reply with only a JSON array of objects with " +
             "\"title\", \"year\" (first release year) , \"type\" (\"film\" or \"tv\") and \"thread\"."
         val body = JSONObject()

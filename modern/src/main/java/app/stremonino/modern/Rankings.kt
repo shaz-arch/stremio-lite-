@@ -313,7 +313,7 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clickable { onOpen(meta) }) {
                         val g = remember(m.id) { Predicted.of(m.id, year = m.year) }
                         val sure = g?.takeIf { it.sure }
-                        Text(when { sure == null -> "Not enough to go on yet"; sure.percent >= 80 -> "For you · ${sure.percent}%"; else -> "${sure.percent}% you'll love it" },
+                        Text(when { sure == null || sure.percent < 60 -> "Not enough to go on yet"; sure.percent >= 80 -> "For you · ${sure.percent}%"; else -> "${sure.percent}% you'll love it" },
                             fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = if (sure != null && sure.percent >= 80) Ink.amber else Ink.dim)
                         Text(Predicted.named(m.name, m.year), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
                         if (m.thread.isNotEmpty()) Text(m.thread.replaceFirstChar { it.uppercase() }, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
@@ -384,7 +384,7 @@ object Predicted {
         val from = ProfileModel.written()?.modernFrom ?: 0
         val y = year.take(4).toIntOrNull()
         val classic = (rating.toDoubleOrNull() ?: 0.0) >= 7.5
-        if (from > 0 && y != null && y < from && !classic) g = app.stremiolite.Predict.make(g.score - 1.0, g.sure)
+        if (from > 0 && y != null && y < from && !classic) g = app.stremiolite.Predict.lower(g, 1.0)
         runCatching { app.stremiolite.Predict.noted(id, g) }
         return g
     }

@@ -64,14 +64,26 @@ object Predict {
         val pc = people.filter { it != "-" }.toSet()
         // The nearest few only: everything is a little alike, so only the closest three speak (and how close
         // decides how much), otherwise every guess drifts to your average.
-        val near = known.filter { it.id != id }.map { it to close(tc, pc, vec, it, id) }.sortedByDescending { it.second }.take(3)
-        if (near.isEmpty() || near[0].second < 0.35) return null
-        var sum = 0.0; var weight = 0.0
-        near.forEach { (k, c) -> val w = c * c * c; sum += w * k.score; weight += w }
+        val near = known.filter { it.id != id }.map { it to close(tc, pc, vec, it, id) }.filter { it.second >= 0.35 }
+            .sortedByDescending { it.second }.take(4)
+        if (near.isEmpty()) return null
+        // The chance: how much the close ones were loved (8 or more counts fully, 6.5 not at all), the closest counting most.
+        var sum = 0.0; var love = 0.0; var weight = 0.0
+        near.forEach { (k, c) -> val w = c * c; sum += w * k.score; love += w * loved(k.score); weight += w }
         val mean = known.map { it.score }.average()
-        val raw = (sum + 0.1 * mean) / (weight + 0.1) + bias
-        return make(raw, near[0].second >= 0.5)
+        val prior = known.map { loved(it.score) }.average()
+        val raw = (sum + 0.15 * mean) / (weight + 0.15) + bias
+        val p = ((love + 0.3 * prior) / (weight + 0.3) + bias * 0.15).coerceIn(0.01, 0.99)
+        // Sure: one title really close, and a second one fairly close (one alone could be chance).
+        val sure = near[0].second >= 0.6 && near.count { it.second >= 0.45 } >= 2
+        return Guess(Math.round(raw.coerceIn(1.0, 10.0) * 2) / 2.0, sure, corrected((p * 100).toInt().coerceIn(1, 99)))
     }
+
+    private fun loved(s: Double) = ((s - 6.5) / 2.0).coerceIn(0.0, 1.0)
+
+    /** [g] a few [points] lower (made before your era): its chance down with it. */
+    fun lower(g: Guess, points: Double): Guess =
+        Guess(Math.round((g.score - points).coerceIn(1.0, 10.0) * 2) / 2.0, g.sure, (g.percent * (1.0 - 0.4 * points)).toInt().coerceIn(1, 99))
 
     /** A guess at [raw] (its percentage worked out and checked against what happened). */
     fun make(raw: Double, sure: Boolean): Guess {
