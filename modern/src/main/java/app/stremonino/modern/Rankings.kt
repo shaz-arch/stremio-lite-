@@ -329,7 +329,8 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                         val (word, strong) = when { strength >= 0.7 -> "Strong match" to true; strength >= 0.5 -> "Good match" to false; else -> "Loose match" to false }
                         Text(word, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = if (strong) Ink.amber else Ink.dim)
                         val sure = g?.takeIf { it.sure }
-                        if (g != null) Text(when { sure != null && sure.percent >= 80 -> "For you · ${sure.percent}%"; else -> "You'd likely give it ${g.shown.removePrefix("~")}" },
+                        // The same line on every match: your likely score, with For you added when it's confident you'll love it.
+                        if (g != null) Text("You'd likely give it ${g.shown.removePrefix("~")}" + (if (sure != null && sure.percent >= 80) " · For you ${sure.percent}%" else ""),
                             fontFamily = Body, fontSize = T.label, color = if (sure != null && sure.percent >= 80) Ink.amber else Ink.dim)
                         Text(Predicted.named(m.name, m.year), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
                         if (m.thread.isNotEmpty()) Text(m.thread.replaceFirstChar { it.uppercase() }, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
