@@ -1538,6 +1538,7 @@ internal fun BasketHome(
     @Suppress("UNUSED_VARIABLE") val wv = WaitingModel.version
     val g = remember(Library.version, wv, QueueNav.checked) { WaitingModel.groups(MyQueue.lists()) }
     val pick = tonight(all)
+    val board = billboard(all)
     val tap: (WFolder) -> (Queue.Item) -> Unit = { f -> { i -> if (f == WFolder.CHECKOUT) choosing = i else onOpen(metaOfItem(i)) } }
     val hold: (WFolder) -> (Queue.Item) -> Unit = { f -> { i -> acting = f to i } }
     fun LazyListScope.shelf(key: String, title: String, icon: ImageVector, items: List<Queue.Item>, f: WFolder, badge: (Queue.Item) -> String = { badgeFor(f, it) }, open: () -> Unit) {
@@ -1558,7 +1559,6 @@ internal fun BasketHome(
         }
         // Rotation (once you've given titles a tier): picks from your tiers for now; else the one thing to put on.
         // The billboard: Continue first, then the next watch, what's ready and coming back, Checkout, a trend and a pick, turning.
-        val board = billboard(all)
         if (board.isNotEmpty()) item(key = "billboard") { Billboard(board, pad, onOpen) }
         else if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
         shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
