@@ -70,9 +70,12 @@ object RankModel {
     /** Scored the same (or half a point either side) as [r]: the one to compare it with. */
     fun neighbour(r: Rankings.Rank): Rankings.Rank? {
         // Scored about the same: the one most like it (Spider-Man against Fantastic 4, not a sports documentary), else the same kind.
-        val near = all().filter { it.id != r.id && kotlin.math.abs(it.score - r.score) <= 0.5 }
-        val alike = near.map { it to (Predicted.closeTo(r.id, setOf(it.id)) ?: 0.0) }.filter { it.second >= 0.4 }.maxByOrNull { it.second }?.first
-        return alike ?: near.filter { it.type == r.type }.minByOrNull { kotlin.math.abs(it.score - r.score) }
+        // Only against the same kind of title (a biopic against a biopic, not a sports documentary): with
+        // nothing of its kind scored nearby, there's no comparison (the score stands as given).
+        val kind = app.stremiolite.Kinds.of(r.id)?.takeIf { it != "Other" } ?: return null
+        val near = all().filter { it.id != r.id && kotlin.math.abs(it.score - r.score) <= 1.0 && app.stremiolite.Kinds.of(it.id) == kind }
+        return near.map { it to (Predicted.closeTo(r.id, setOf(it.id)) ?: 0.0) }
+            .sortedWith(compareByDescending<Pair<Rankings.Rank, Double>> { it.second }.thenBy { kotlin.math.abs(it.first.score - r.score) }).firstOrNull()?.first
     }
 
     /** Its year, when the details are known. */
