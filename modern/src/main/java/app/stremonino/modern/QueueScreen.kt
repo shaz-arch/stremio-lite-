@@ -1561,6 +1561,8 @@ internal fun BasketHome(
         // The billboard: Continue first, then the next watch, what's ready and coming back, Checkout, a trend and a pick, turning.
         if (board.isNotEmpty()) item(key = "billboard") { Billboard(board, pad, onOpen) }
         else if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
+        // The Taste lab's door: your trends, a pick, and the posters of what you've scored highest.
+        item(key = "trends") { TrendCard(LocalTv.current, pad, onOpen) }
         shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
         // Lists in their hours (Evening Movies at 9pm), once they have something in them.
         nowLists.forEach { e -> listShelf(e, pad, onOpen, now = true) }

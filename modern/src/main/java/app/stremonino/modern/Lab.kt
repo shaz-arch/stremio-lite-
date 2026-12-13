@@ -5,7 +5,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -100,36 +106,81 @@ fun TasteLabScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val highlights = remember(fv) { HabitsModel.highlights() }
     val groups = remember(fv, gv) { GroupsModel.rows() }
     val n = remember { RankModel.all().size }
+    val ranks = remember { RankModel.all().sortedByDescending { it.score } }
+    val mostWatched = remember { AccountLibrary.infos().filter { it.id.startsWith("tt") }.sortedByDescending { it.watchedMs }.take(3).map { it.id to it.type } }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
         contentPadding = PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv)),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item { ScreenTop("Taste lab", tv, back = { Pages.back() }, line = "Experimental. What you watch, counted, and titles matched to your profile and habits. It gets better the more you score.") }
-        item {
-            LabCard("Your habits", highlights.take(3).joinToString("\n").ifEmpty { "What you watch, when, how you binge and finish. Fills in as you watch." }) { Pages.open(HabitsPage) }
+        item { ScreenTop("Taste lab", tv, back = { Pages.back() }, line = "Experimental. Your profile and habits, and titles matched to them. It gets better the more you score.") }
+        // Your top scores, side by side, with their scores.
+        if (ranks.isNotEmpty()) item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ranks.take(5).forEach { r ->
+                    Box(Modifier.weight(1f).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Ink.raised).clickable { onOpen(Meta(r.id, r.type, r.name, r.year, "", "", emptyList(), "", poster = Library.poster(r.id))) }) {
+                        PosterImage(r.id, r.type, Library.poster(r.id), Modifier.fillMaxSize())
+                        Text(r.shown, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.onAmber,
+                            modifier = Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 5.dp, vertical = 1.dp))
+                    }
+                }
+                repeat((5 - ranks.size).coerceAtLeast(0)) { Box(Modifier.weight(1f)) }
+            }
         }
         item {
-            LabCard("Your profile", if (n == 0) "Score what you've watched and your groups appear." else "$n scored · ${groups.size} group" + (if (groups.size == 1) "" else "s") +
-                (if (groups.isNotEmpty()) ": " + groups.joinToString(", ") { it.name } else "")) { Pages.open(ProfilePage) }
+            LabCard("Your profile", if (n == 0) "Score what you've watched and your groups appear." else "$n scored · " +
+                (if (groups.isEmpty()) "your groups appear as titles get looked up" else groups.joinToString(", ") { it.name }),
+                groups.mapNotNull { g -> g.members.maxByOrNull { it.score }?.let { it.id to it.type } }) { Pages.open(ProfilePage) }
         }
-        item { LabCard("Your rankings", "Everything you've scored, best first. Score something you've seen.") { Pages.open(RankingsPage) } }
+        item { LabCard("Your rankings", if (n == 0) "Score something you've seen." else "Everything you've scored, best first. Top: " + ranks.take(3).joinToString(", ") { "${it.name} ${it.shown}" },
+            ranks.take(3).map { it.id to it.type }, ranks.take(3).map { it.shown }) { Pages.open(RankingsPage) } }
+        item {
+            LabCard("Your habits", highlights.take(3).joinToString("\n").ifEmpty { "What you watch, when, how you binge and finish. Fills in as you watch." }, mostWatched) { Pages.open(HabitsPage) }
+        }
         if (groups.isNotEmpty()) {
             item { Text("MATCHES BY GROUP", fontFamily = Mono, fontSize = T.small, color = Ink.amber, modifier = Modifier.padding(top = 6.dp)) }
             items(groups, key = { "m:" + it.name }) { g ->
+                val shown = remember(g.sig, gv) { GroupsModel.of(g)?.take(3)?.map { it.id to it.type } ?: g.members.take(3).map { it.id to it.type } }
                 LabCard(g.name, "From " + g.members.sortedByDescending { it.score }.take(3).joinToString(", ") { it.name } +
-                    (if (g.members.size <= 2) " · score more like these to sharpen it" else "")) { MatchesPage.picked = g.members; Pages.open(MatchesPage) }
+                    (if (g.members.size <= 2) " · score more like these to sharpen it" else ""), shown) { MatchesPage.picked = g.members; Pages.open(MatchesPage) }
             }
         }
-        item { LabCard("Connected to what you loved", "For each title you scored 8 or more: what a friend who'd seen it would suggest.") { Pages.open(ThreadsPage) } }
+        item { LabCard("Connected to what you loved", "For each title you scored 8 or more: what a friend who'd seen it would suggest.",
+            ranks.filter { it.score >= 8 }.take(3).map { it.id to it.type }) { Pages.open(ThreadsPage) } }
+    }
+}
+
+/** Up to three posters fanned out (the first on top), with an optional badge on each ("9.5"). */
+@Composable
+fun PosterFan(items: List<Pair<String, String>>, badges: List<String> = emptyList(), height: Dp = 92.dp) {
+    val shown = items.take(3)
+    if (shown.isEmpty()) return
+    val w = height * (2f / 3f)
+    Box(Modifier.width(w + 26.dp * (shown.size - 1) + 8.dp).height(height + 8.dp)) {
+        shown.indices.reversed().forEach { i ->
+            val (id, type) = shown[i]
+            Box(Modifier.offset(x = 26.dp * i, y = 4.dp).width(w).height(height)
+                .graphicsLayer { rotationZ = (i - (shown.size - 1) / 2f) * 6f }
+                .clip(RoundedCornerShape(8.dp)).background(Ink.raised)) {
+                PosterImage(id, type, Library.poster(id), Modifier.fillMaxSize())
+                badges.getOrNull(i)?.let { b ->
+                    Text(b, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.onAmber,
+                        modifier = Modifier.align(Alignment.TopStart).padding(4.dp).clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 4.dp))
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun LabCard(title: String, line: String, open: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised).clickable { open() }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("$title ›", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-        Text(line, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
+private fun LabCard(title: String, line: String, art: List<Pair<String, String>> = emptyList(), badges: List<String> = emptyList(), open: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised).clickable { open() }.padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("$title ›", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+            Text(line, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        }
+        PosterFan(art, badges)
     }
 }
 
@@ -167,8 +218,8 @@ fun HabitsScreen(tv: Boolean) {
 }
 
 /**
- * Browse's small card above the rows: one of your trends at a time (turning every 7 s), and a pick from
- * the Taste lab with Shuffle for another. Tapping the trend opens Your habits.
+ * The Taste lab's door (on the Basket): your top-scored posters fanned out, one of your trends at a time
+ * (turning every 7 s) and a pick with Shuffle. Tapping it opens the Taste lab.
  */
 @Composable
 fun TrendCard(tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
@@ -177,22 +228,27 @@ fun TrendCard(tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
     @Suppress("UNUSED_VARIABLE") val tv2 = ThreadsModel.version
     val lines = remember(fv) { HabitsModel.highlights() }
     val picks = remember(gv, tv2) { LabPicks.all() }
-    if (lines.isEmpty() && picks.isEmpty()) return
+    val top = remember { RankModel.all().sortedByDescending { it.score }.take(3) }
     var at by remember { mutableStateOf(0) }
     LaunchedEffect(lines.size) { if (lines.size < 2) return@LaunchedEffect; while (true) { kotlinx.coroutines.delay(7_000); at = (at + 1) % lines.size } }
     var pick by remember(picks.size) { mutableStateOf(picks.randomOrNull()) }
-    Column(Modifier.padding(horizontal = pad).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised).padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (lines.isNotEmpty()) Column(Modifier.fillMaxWidth().clickable { Pages.open(HabitsPage) }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("YOUR TRENDS", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
-            androidx.compose.animation.Crossfade(lines[at.coerceIn(0, lines.size - 1)], label = "trend") { l ->
-                Text(l, fontFamily = Body, fontSize = T.label, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.padding(horizontal = pad).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.raised).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth().clickable { Pages.open(TasteLabPage) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("TASTE LAB · EXPERIMENTAL", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+                Text("Your taste, counted ›", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                val l = lines.getOrNull(at.coerceIn(0, (lines.size - 1).coerceAtLeast(0)))
+                androidx.compose.animation.Crossfade(l ?: "Score what you've watched: your profile, groups and habits build from it.", label = "trend") { t ->
+                    Text(t, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
             }
+            PosterFan(top.map { it.id to it.type }, top.map { it.shown }, 104.dp)
         }
         val p = pick
         if (p != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f).clickable { onOpen(p) }) {
-                Text("A PICK FOR YOU · EXPERIMENTAL", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
+                Text("A PICK FOR YOU", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
                 Text(p.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (picks.size > 1) Button("Shuffle", kind = Kind.Quiet) { pick = picks.filter { it.id != p.id }.randomOrNull() ?: p }

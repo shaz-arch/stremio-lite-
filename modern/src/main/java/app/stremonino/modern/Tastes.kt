@@ -58,7 +58,6 @@ fun TastesScreen(tv: Boolean) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("What it's learnt so far", fontFamily = Body, fontSize = T.body, color = Ink.text)
                 ToolChip("Taste lab", on = false) { Pages.open(TasteLabPage) }
-                if (Extras.on) ToolChip("Open Stremonino Bespoke", on = false) { Pages.open(BespokePage) }
                 // The welcome again (three favourites and the this-or-thats): adds to what it knows, takes nothing away.
                 ToolChip("Run the welcome again", on = false) { Pages.open(WelcomePage) }
                 if (Extras.on) ToolChip("Play the Genie", on = false) { Pages.open(GeniePage) }

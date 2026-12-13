@@ -399,6 +399,13 @@ object Predicted {
         of(id, year = year, rating = rating)?.takeIf { it.sure && it.percent >= 80 }?.let { "For you · ${it.percent}%" }
 
     /** A Bespoke list's line under a poster: its place (Your Top 10), the mark if it has one, and why it's new. */
+    /** Your Top 10's line: "1 ▲3 · 84% · in cinemas" (the chance only when the Taste lab is sure). */
+    fun top10(e: app.stremiolite.Bespoke.Item): String {
+        val g = of(e.id, year = e.year)?.takeIf { it.sure && it.percent >= 60 }
+        return listOfNotNull(if (e.rank > 0) e.rank.toString() + (if (e.moved.isNotEmpty()) " ${e.moved}" else "") else null,
+            g?.let { "${it.percent}%" }, e.note.ifEmpty { null }).joinToString(" · ")
+    }
+
     fun caption(e: app.stremiolite.Bespoke.Item): String =
         listOfNotNull(if (e.rank > 0) e.rank.toString() + (if (e.moved.isNotEmpty()) " ${e.moved}" else "") else null,
             mark(e.id, e.year), e.note.ifEmpty { null }).joinToString(" · ")

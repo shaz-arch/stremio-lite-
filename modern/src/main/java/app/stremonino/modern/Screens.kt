@@ -118,8 +118,6 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 }
             }
         }
-        // Your trends and a pick (from the Taste lab), small, above the rows.
-        item(key = "trends") { TrendCard(tv, pad, onOpen) }
         if (going.isNotEmpty()) item(key = "continue") { ContinueRow(going, tv, pad, onOpen) }
         // Your tiers for now, then Samples like them (once titles have a tier), before the rest.
         @Suppress("UNUSED_VARIABLE") val tv2 = Routine.version

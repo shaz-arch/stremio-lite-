@@ -32,7 +32,7 @@ object NowRows {
     private val made = HashMap<String, PosterRow>()
     private fun row(id: String) = made.getOrPut(id) {
         PosterRow(addon, app.stremiolite.Addon.Catalog("all", "bespoke-$id", app.stremiolite.Bespoke.name(id), emptyList()),
-            app.stremiolite.Bespoke.name(id), app.stremiolite.Bespoke.line(id))
+            app.stremiolite.Bespoke.name(id), if (id == app.stremiolite.Bespoke.NEW) "New and coming · % from your Taste lab" else app.stremiolite.Bespoke.line(id))
     }
     private fun threadRow(s: ThreadsModel.Seed) = made.getOrPut("thread-" + s.level + s.id) {
         PosterRow(addon, app.stremiolite.Addon.Catalog("all", "thread-${s.level}-${s.id}", s.heading, emptyList()), s.heading, "")
@@ -68,21 +68,18 @@ object NowRows {
      * loved The Gentlemen"); with the extras on, your essentials and Something for you too.
      */
     fun rows(): List<PosterRow> {
-        // Browse stays fixed rows: the taste and ranking features live in the Taste lab (You). Only the extras add lists here.
-        if (!Extras.on) return emptyList()
+        // Browse stays fixed rows; the one exception, first: Your Top 10 (new and coming, ranked), with the Taste lab's
+        // chance you'll love each where it's sure. The rest of Bespoke is parked.
         BespokeModel.ensure()
-        val out = ArrayList<PosterRow>()
-        // With the extras on: Stremonino Bespoke's lists after them.
-        val l = BespokeModel.lists
-        if (!Extras.on || l == null) return out
-        return out + BespokeModel.order().mapNotNull { k ->
+        val l = BespokeModel.lists ?: return emptyList()
+        return listOf(app.stremiolite.Bespoke.NEW).mapNotNull { k ->
             val items = if (k == app.stremiolite.Bespoke.ESSENTIALS) BespokeModel.essentialsNow() else l[k].orEmpty()
             if (items.isEmpty()) return@mapNotNull null
             val r = row(k)
             // Only when what's in it has changed (this runs while Browse is laid out).
             if (r.items?.map { it.id } != items.map { it.id }) {
                 r.items = items.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) }
-                r.captions = items.associate { it.id to Predicted.caption(it) }
+                r.captions = items.associate { it.id to Predicted.top10(it) }
             }
             r
         }
