@@ -37,6 +37,12 @@ object NowRows {
     private fun threadRow(s: ThreadsModel.Seed) = made.getOrPut("thread-" + s.level + s.id) {
         PosterRow(addon, app.stremiolite.Addon.Catalog("all", "thread-${s.level}-${s.id}", s.heading, emptyList()), s.heading, "")
     }
+    private fun groupRow(g: GroupsModel.Row): PosterRow {
+        val id = "group-" + g.key
+        val have = made[id]
+        if (have != null && have.tag == g.from) return have
+        return PosterRow(addon, app.stremiolite.Addon.Catalog("all", id, g.name, emptyList()), g.name, g.from).also { made[id] = it }
+    }
     private fun fill(r: PosterRow, items: List<Meta>, captions: Map<String, String>) {
         if (r.items?.map { it.id } != items.map { it.id }) r.items = items
         if (r.captions != captions) r.captions = captions
@@ -49,8 +55,34 @@ object NowRows {
     fun rows(): List<PosterRow> {
         if (Extras.on) BespokeModel.ensure()
         ThreadsModel.ensure()
+        GroupsModel.ensure()
         @Suppress("UNUSED_VARIABLE") val tv = ThreadsModel.version
+        @Suppress("UNUSED_VARIABLE") val gv = GroupsModel.version
+        @Suppress("UNUSED_VARIABLE") val fv = FlavourModel.version
         val out = ArrayList<PosterRow>()
+        // With a profile (and a Gemini key): a row for each of your groups, then one "Because you loved" for your newest 9 or more.
+        val groups = if (Shared.text("geminiKey").isNotBlank()) GroupsModel.rows() else emptyList()
+        if (groups.isNotEmpty()) {
+            val ranked = RankModel.all().mapTo(HashSet()) { it.id }
+            groups.forEach { g ->
+                val list = GroupsModel.of(g)?.filter { it.id !in ranked && Library.info(it.id)?.let { i -> i.filmWatched || i.lastWatched > 0 } != true }
+                    ?.takeIf { it.isNotEmpty() } ?: return@forEach
+                val guesses = list.associate { it.id to Predicted.of(it.id, year = it.year) }
+                val sorted = list.sortedByDescending { guesses[it.id]?.takeIf { x -> x.sure }?.percent ?: it.percent / 2 }
+                fill(groupRow(g), sorted.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
+                    list.mapNotNull { k -> Predicted.mark(k.id, k.year)?.let { k.id to it } }.toMap())
+                out += groupRow(g)
+            }
+            val at = Shared.text("rankedAt")
+            RankModel.all().filter { it.score >= 9.0 }.maxByOrNull { r -> at.indexOf(r.id + "=") }?.let { r ->
+                val s = ThreadsModel.seeds().firstOrNull { it.id == r.id } ?: return@let
+                val links = ThreadsModel.of(s)?.takeIf { it.isNotEmpty() } ?: return@let
+                fill(threadRow(s), links.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
+                    links.mapNotNull { k -> Predicted.mark(k.id, k.year)?.let { k.id to it } }.toMap())
+                out.add(minOf(1, out.size), threadRow(s))
+            }
+            if (out.isNotEmpty()) return out
+        }
         // Threads only: what's connected to what you've shown; a title shows in one row only (the first, your highest score).
         ThreadsModel.seeds().forEach { s ->
             val links = ThreadsModel.of(s)?.takeIf { it.isNotEmpty() } ?: return@forEach

@@ -57,6 +57,7 @@ object RankModel {
         LikesModel.set(id, type, name, if (verdict == app.stremiolite.Taste.DOWN) app.stremiolite.Likes.DOWN else null)
         FlavourModel.want(listOf(app.stremiolite.Flavour.Title(id, name, year, type)))
         app.stremiolite.DebugLog.add("Ranked: $name ${Rankings.clamp(score)}")
+        GroupsModel.scored(id)
     }
 
     fun place(r: Rankings.Rank, than: Rankings.Rank, better: Boolean) {
@@ -119,7 +120,8 @@ fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean
     fun finish() {
         val me = RankModel.of(id)
         val place = me?.let { m -> RankModel.all().filter { it.type == m.type }.indexOfFirst { it.id == id } + 1 } ?: 0
-        saved = if (me == null) "Taken off your rankings" else "Saved ✓  ${me.shown} · #$place of your " + (if (me.type == "movie") "films" else "shows")
+        saved = if (me == null) "Taken off your rankings" else "Saved ✓  ${me.shown} · #$place of your " + (if (me.type == "movie") "films" else "shows") +
+            (GroupsModel.groupOf(id)?.let { " · new picks coming for $it" } ?: "")
     }
     if (saved.isNotEmpty()) {
         LaunchedEffect(saved) { kotlinx.coroutines.delay(1400); done(saved) }
