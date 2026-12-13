@@ -131,7 +131,7 @@ object BespokeModel {
         used += known.keys
 
         // Something for you: like your essentials (TMDB), scored for your taste; like several of them counts for more.
-        val seeds = essentials.take(8).map { ListSuggest.Seed(it.id, it.type, it.name) }
+        val seeds = if (Extras.on) essentials.take(8).map { ListSuggest.Seed(it.id, it.type, it.name) } else emptyList()
         val forYou = runCatching { ListSuggest.find(seeds, used + tiers.map { it.id } + down, 30) }.getOrDefault(emptyList()).map { p ->
             val m = fit(p.id)
             val prior = 0.5 + 0.6 * (p.matches - 1)
@@ -149,14 +149,17 @@ object BespokeModel {
         // Your interests (subjects, people) get a new title noticed; your taste decides how much it suits you.
         val interests = InterestsModel.found()
         val hits = HashMap<String, app.stremiolite.Interests.Hit>()
+        // Ranked by the Taste lab (one scoring everywhere): its likely score for you, its chance when it's sure,
+        // how popular it is breaking ties; a title it's sure you won't love (under 30%) is left out.
+        val guesses = HashMap<String, app.stremiolite.Predict.Guess?>()
         val ranked = fresh.filter { it.pick.id.startsWith("tt") && it.pick.id !in down && !(it.pick.type == "movie" && Library.info(it.pick.id)?.filmWatched == true) }
             .mapNotNull { f ->
+                val g = runCatching { Predicted.of(f.pick.id, f.genres.map { it.lowercase() }, f.pick.year) }.getOrNull()
+                if (g != null && g.sure && g.percent < 30) return@mapNotNull null
+                guesses[f.pick.id] = g
                 val m = fit(f.pick.id, f.genres)
-                if (m.against != null && m.score < -1) return@mapNotNull null
-                val h = app.stremiolite.Interests.hit(interests, Flavour.known(f.pick.id).orEmpty(), app.stremiolite.Interests.people(f.pick.id).orEmpty())
-                hits[f.pick.id] = h
-                val c = Bespoke.chance(m.score + h.boost, 0.0, m.backing + (if (h.boost > 0) 2 else 0), bias)
-                Triple(f, m, c + 2.0 * kotlin.math.ln(1.0 + f.popularity))
+                val value = (g?.score ?: 6.5) + (if (g != null && g.sure) g.percent / 100.0 else 0.0) + 0.15 * kotlin.math.ln(1.0 + f.popularity)
+                Triple(f, m, value)
             }.sortedByDescending { it.third }
         val top = ArrayList<Triple<app.stremiolite.ForYou.Fresh, TasteScore.Match, Double>>()
         var comingCount = 0
@@ -167,11 +170,9 @@ object BespokeModel {
         }
         val moved = Top10Moves.moves(top.map { it.first.pick.id })
         val new = top.mapIndexed { i, (f, m, _) ->
-            val h = hits[f.pick.id]
-            val boost = h?.boost ?: 0.0
-            val n = m.backing + (if (boost > 0) 2 else 0)
-            Bespoke.Item(f.pick.id, f.pick.type, f.pick.name, f.pick.year, Bespoke.NEW, Bespoke.chance(m.score + boost, 0.0, n, bias),
-                Bespoke.sure(n), h?.why ?: m.why ?: f.note, h?.why ?: f.note, rank = i + 1, moved = moved[f.pick.id].orEmpty(),
+            val g = guesses[f.pick.id]
+            Bespoke.Item(f.pick.id, f.pick.type, f.pick.name, f.pick.year, Bespoke.NEW, g?.percent ?: 50,
+                g?.sure == true, g?.why?.ifEmpty { null } ?: f.note, f.note, rank = i + 1, moved = moved[f.pick.id].orEmpty(),
                 note = f.note)
         }
 

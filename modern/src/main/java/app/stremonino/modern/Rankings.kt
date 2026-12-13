@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -222,6 +223,7 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     var ver by remember { mutableStateOf(0) }
     val all = remember(ver, lv) { RankModel.all() }
     var sort by remember { mutableStateOf("rank") }   // rank, newest, oldest, theme
+    var view by remember { mutableStateOf("pools") }  // pools (by how much you liked them), groups (by kind), list
     var kind by remember { mutableStateOf("") }       // "", movie, series
     var picking by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(setOf<String>()) }
@@ -265,10 +267,29 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 }
                 if (picking) Text("Pick the titles to match (the ones that are your kind of thing), then Find matches.", fontFamily = Body, fontSize = T.meta, color = Ink.amber)
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("rank" to "By score", "newest" to "Newest", "oldest" to "Oldest", "theme" to "By theme").forEach { (k, l) -> ToolChip(l, on = sort == k) { sort = k } }
+                    listOf("pools" to "How much", "groups" to "By group", "list" to "Full list").forEach { (k, l) -> ToolChip(l, on = view == k) { view = k } }
                     listOf("" to "All", "movie" to "Films", "series" to "Shows").forEach { (k, l) -> ToolChip(l, on = kind == k) { kind = k } }
+                    if (view == "list") listOf("rank" to "By score", "newest" to "Newest", "oldest" to "Oldest", "theme" to "By theme").forEach { (k, l) -> ToolChip(l, on = sort == k) { sort = k } }
                 }
             }
+        }
+        // How you score: the spread as one bar, and how lately compares.
+        if (all.size >= 3) item(key = "spread") { ScoreSpread(all) }
+        if (view != "list") {
+            val pools: List<Triple<String, String, List<Rankings.Rank>>> = if (view == "pools")
+                Bands.ALL.map { b -> Triple(b.name, b.range, shown.filter { it.score >= b.from && it.score < b.to }.sortedByDescending { it.score }) }.filter { it.third.isNotEmpty() }
+            else GroupsModel.rows().map { g -> Triple(g.name, "average " + "%.1f".format(java.util.Locale.UK, g.members.map { it.score }.average()),
+                    g.members.filter { m -> shown.any { it.id == m.id } }.sortedByDescending { it.score }) }.filter { it.third.isNotEmpty() } +
+                listOfNotNull(shown.filter { r -> GroupsModel.rows().none { g -> g.members.any { it.id == r.id } } }.takeIf { it.isNotEmpty() }
+                    ?.let { Triple("Not grouped yet", "looked up soon", it) })
+            pools.forEach { (name, range, list) ->
+                item(key = "p:$view:$name") {
+                    PoolCard(name, range, list, if (view == "groups") KindColour.of(name) else Bands.colour(name), picking, picked, tv) { r ->
+                        if (picking) picked = if (r.id in picked) picked - r.id else picked + r.id else open = r
+                    }
+                }
+            }
+            return@LazyColumn
         }
         groups.forEach { (head, list) ->
             if (head.isNotEmpty()) item(key = "h:$head") { Text(head, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 10.dp)) }
@@ -485,4 +506,87 @@ object Predicted {
 
     /** A name with its year, unless the name already has it ("Scrubs (2026)"). */
     fun named(name: String, year: String) = if (year.isEmpty() || name.contains("($year)")) name else "$name ($year)"
+}
+
+
+/** How much you liked something, in bands: the pools Your rankings shows instead of one long list. */
+object Bands {
+    class Band(val name: String, val range: String, val from: Double, val to: Double)
+    val ALL = listOf(
+        Band("Loved", "9 to 10", 9.0, 11.0), Band("Really liked", "8 to 8.5", 8.0, 9.0), Band("Liked", "7 to 7.5", 7.0, 8.0),
+        Band("Mixed", "6 to 6.5", 6.0, 7.0), Band("Not for me", "under 6", 0.0, 6.0),
+    )
+    fun colour(name: String): androidx.compose.ui.graphics.Color = when (name) {
+        "Loved" -> androidx.compose.ui.graphics.Color(0xFFF5B83D); "Really liked" -> androidx.compose.ui.graphics.Color(0xFFD99A2B)
+        "Liked" -> androidx.compose.ui.graphics.Color(0xFFA8812F); "Mixed" -> androidx.compose.ui.graphics.Color(0xFF7D6B4A)
+        else -> androidx.compose.ui.graphics.Color(0xFF5E5A55)
+    }
+}
+
+/** The spread of your scores as one bar (a part per band), how generous you are, and how lately compares. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ScoreSpread(all: List<Rankings.Rank>) {
+    val counts = Bands.ALL.map { b -> b to all.count { it.score >= b.from && it.score < b.to } }
+    val at = Shared.text("rankedAt").split(';').mapNotNull { e -> val i = e.lastIndexOf('='); if (i <= 0) null else e.substring(0, i) to (e.substring(i + 1).toLongOrNull() ?: 0L) }.toMap()
+    val dated = all.filter { at.containsKey(it.id) }.sortedBy { at[it.id] }
+    val lately = dated.takeLast(5).map { it.score }
+    val before = dated.dropLast(5).map { it.score }
+    val mean = all.map { it.score }.average()
+    Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(Ink.raised).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("HOW YOU SCORE", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+        Row(Modifier.fillMaxWidth().height(14.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(7.dp))) {
+            counts.forEach { (b, n) -> if (n > 0) androidx.compose.foundation.layout.Box(Modifier.weight(n.toFloat()).fillMaxSize().background(Bands.colour(b.name))) }
+        }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            counts.filter { it.second > 0 }.forEach { (b, n) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    androidx.compose.foundation.layout.Box(Modifier.width(8.dp).height(8.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).background(Bands.colour(b.name)))
+                    Text("${b.name} $n", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
+                }
+            }
+        }
+        Text("Average " + "%.1f".format(java.util.Locale.UK, mean) + " · " + when {
+            mean >= 8.0 -> "you score generously: most things you rank, you liked"
+            mean <= 6.5 -> "you're a tough marker"
+            else -> "a spread of likes and not-quites"
+        }, fontFamily = Body, fontSize = T.meta, color = Ink.text)
+        if (lately.size >= 3 && before.size >= 3) {
+            val d = lately.average() - before.average()
+            Text("Lately: your last ${lately.size} average " + "%.1f".format(java.util.Locale.UK, lately.average()) +
+                (if (kotlin.math.abs(d) < 0.3) ", about as usual" else if (d > 0) ", up from " + "%.1f".format(java.util.Locale.UK, before.average()) + " (picking well)"
+                    else ", down from " + "%.1f".format(java.util.Locale.UK, before.average())),
+                fontFamily = Body, fontSize = T.meta, color = Ink.dim)
+        }
+    }
+}
+
+/** A pool: its name, range and count, then its titles as posters in a row, each with its score. */
+@Composable
+private fun PoolCard(name: String, range: String, list: List<Rankings.Rank>, colour: androidx.compose.ui.graphics.Color, picking: Boolean, picked: Set<String>,
+                     tv: Boolean, tap: (Rankings.Rank) -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+        .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(colour.copy(alpha = 0.22f), Ink.raised, Ink.raised))).padding(vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.Box(Modifier.width(10.dp).height(10.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(5.dp)).background(colour))
+            Text(name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+            Text("$range · ${list.size}", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
+        }
+        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(list, key = { it.id }) { r ->
+                val ring = rememberFocus()
+                val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+                Column(Modifier.width(if (tv) 110.dp else 92.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised).clickable { tap(r) }) {
+                        PosterImage(r.id, r.type, Library.poster(r.id), Modifier.fillMaxSize())
+                        Text(if (picking) (if (r.id in picked) "✓" else "○") else r.shown, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.onAmber,
+                            modifier = Modifier.align(Alignment.TopStart).padding(4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).background(if (picking && r.id in picked) Ink.text else Ink.amber).padding(horizontal = 5.dp))
+                    }
+                    Text(r.name, fontFamily = Body, fontSize = T.small, color = Ink.dim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
 }
