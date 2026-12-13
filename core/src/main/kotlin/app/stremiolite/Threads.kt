@@ -19,6 +19,7 @@ object Threads {
     fun known(seedId: String): List<Link>? = runCatching {
         val o = JSONObject(Platform.storage.get(STORE, seedId) ?: return null)
         if (System.currentTimeMillis() - o.optLong("at") > DAYS * 86_400_000L) return null
+        if (o.optInt("v") < 2) return null   // asked before the question knew about you: asked again
         val a = o.getJSONArray("links")
         (0 until a.length()).map { i -> a.getJSONObject(i).let { Link(it.optString("id"), it.optString("type"), it.optString("name"), it.optString("year"), it.optString("thread")) } }
     }.getOrNull()
@@ -26,7 +27,7 @@ object Threads {
     private fun keep(seedId: String, links: List<Link>) {
         val a = JSONArray()
         links.forEach { l -> a.put(JSONObject().put("id", l.id).put("type", l.type).put("name", l.name).put("year", l.year).put("thread", l.thread)) }
-        Platform.storage.edit(STORE, mapOf(seedId to JSONObject().put("at", System.currentTimeMillis()).put("links", a).toString()))
+        Platform.storage.edit(STORE, mapOf(seedId to JSONObject().put("at", System.currentTimeMillis()).put("v", 2).put("links", a).toString()))
     }
 
     /** The thread that links [id] to one of your loved titles, and which: "Same world as The Gentlemen: …". */
