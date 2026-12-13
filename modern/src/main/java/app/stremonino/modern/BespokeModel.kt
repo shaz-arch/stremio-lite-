@@ -262,14 +262,14 @@ object PlaylistGuess {
 object TitleChance {
     class C(val chance: Int, val text: String)
 
-    fun line(id: String, genres: List<String>, year: String = ""): String? {
+    fun line(id: String, genres: List<String>, year: String = "", rating: String = ""): String? {
         // Ranked: your own score and its place, in place of a guess.
         val ranks = app.stremiolite.Rankings.parse(AccountLibrary.raw(app.stremiolite.Rankings.ID))
         ranks.firstOrNull { it.id == id }?.let { r ->
             val same = ranks.filter { it.type == r.type }
             return "Your score ${r.shown} · #${same.indexOfFirst { it.id == id } + 1} of your " + (if (r.type == "movie") "films" else "shows")
         }
-        return Predicted.of(id, genres.map { it.lowercase() }, year)?.takeIf { it.sure && it.percent >= 60 }?.let { if (it.percent >= 80) "For you · ${it.percent}%" else "${it.percent}% you'll love it" }
+        return Predicted.of(id, genres.map { it.lowercase() }, year, rating)?.takeIf { it.sure && it.percent >= 60 }?.let { if (it.percent >= 80) "For you · ${it.percent}%" else "${it.percent}% you'll love it" }
     }
 
     /** Your answer to a chance (in Playlist): about right, more my thing, less my thing. */

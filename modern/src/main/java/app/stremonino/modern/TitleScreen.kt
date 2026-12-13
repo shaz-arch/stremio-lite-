@@ -623,7 +623,7 @@ private fun Heads(
                 @Suppress("UNUSED_VARIABLE") val lv = Library.version
                 LaunchedEffect(m.id) { FlavourModel.now(app.stremiolite.Flavour.Title(m.id.substringBefore(':'), m.name, m.year, m.type)) }
                 val fv = FlavourModel.version
-                val chance = remember(m.id, f != null, lv, fv) { listOfNotNull(TitleChance.line(m.id, f?.genres ?: m.genres, f?.year ?: m.year)?.ifEmpty { null }, ThreadsModel.to(m.id)).joinToString("  ·  ").ifEmpty { null } }
+                val chance = remember(m.id, f != null, lv, fv) { listOfNotNull(TitleChance.line(m.id, f?.genres ?: m.genres, f?.year ?: m.year, f?.rating ?: m.rating)?.ifEmpty { null }, ThreadsModel.to(m.id)).joinToString("  ·  ").ifEmpty { null } }
                 val placed = TiersModel.of(m.id)?.takeIf { it.tier in app.stremiolite.Tiers.PICK }
                 val where = if (placed != null) "In " + app.stremiolite.Tiers.name(placed.tier) +
                         (if (placed.whens.isNotEmpty()) " · " + placed.whens.filter { it in app.stremiolite.Tiers.OCCASIONS }.joinToString(", ") { app.stremiolite.Tiers.whenName(it).lowercase() } else "")
@@ -1177,7 +1177,14 @@ private fun StreamCard(text: String, detail: String, mark: String, picked: Boole
 /** Score: out of 10, in halves (and the chance you'll love it, while it's unscored). */
 @Composable
 private fun ScorePanel(id: String, type: String, name: String, f: Full?, say: (String) -> Unit, close: () -> Unit) {
-    val line = remember(id) { if (RankModel.of(id) == null) TitleChance.line(id, f?.genres.orEmpty(), f?.year.orEmpty()) else null }
+    // Unscored: the chance (when sure) and what it's made of, so you can see why.
+    val line = remember(id) {
+        if (RankModel.of(id) != null) null else {
+            val g = Predicted.of(id, f?.genres.orEmpty().map { it.lowercase() }, f?.year.orEmpty(), f?.rating.orEmpty())
+            val head = TitleChance.line(id, f?.genres.orEmpty(), f?.year.orEmpty(), f?.rating.orEmpty())?.ifEmpty { null } ?: (if (g != null) "Not sure yet" else null)
+            listOfNotNull(head, g?.why?.ifEmpty { null }).joinToString("  ·  ").ifEmpty { null }
+        }
+    }
     PanelShell("Score · $name", line ?: "Out of 10, in halves: Left and Right, then OK", close) {
         ScoreTitle(id, type, name, f?.year?.take(4).orEmpty(), LocalTv.current) { msg -> say(msg); close() }
     }

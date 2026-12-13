@@ -378,13 +378,11 @@ object Predicted {
 
     fun of(id: String, extraTags: List<String> = emptyList(), year: String = "", rating: String = ""): app.stremiolite.Predict.Guess? {
         if (RankModel.of(id) != null) return null
-        var g = app.stremiolite.Predict.guess(id, app.stremiolite.Flavour.known(id).orEmpty() + extraTags,
-            app.stremiolite.Interests.people(id).orEmpty(), known(), app.stremiolite.Predict.bias(), app.stremiolite.Embed.known(id)) ?: return null
-        // Made before the era you go for: a point lower (your profile's observation), unless it's a well-loved classic (7.5 or more).
-        val from = ProfileModel.written()?.modernFrom ?: 0
-        val y = year.take(4).toIntOrNull()
-        val classic = (rating.toDoubleOrNull() ?: 0.0) >= 7.5
-        if (from > 0 && y != null && y < from && !classic) g = app.stremiolite.Predict.lower(g, 1.0)
+        // The composite: taste, connected, people, rating, era (the era as your profile has it).
+        val g = app.stremiolite.Predict.guess(id, app.stremiolite.Flavour.known(id).orEmpty() + extraTags,
+            app.stremiolite.Interests.people(id).orEmpty(), known(), app.stremiolite.Predict.bias(), app.stremiolite.Embed.known(id),
+            year.take(4).toIntOrNull(), app.stremiolite.Predict.merit(id, rating), ProfileModel.written()?.modernFrom ?: 0,
+            { k -> RankModel.of(k)?.name }) ?: return null
         runCatching { app.stremiolite.Predict.noted(id, g) }
         return g
     }

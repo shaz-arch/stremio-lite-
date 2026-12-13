@@ -17,7 +17,9 @@ object Predict {
     class Known(val id: String, val score: Double, val tags: Set<String>, val people: Set<String>, val linked: Set<String>, val vec: FloatArray? = null)
 
     /** The guess: the score you'd give it, and the chance you'll love it (give it 8 or more), 1 to 99. */
-    class Guess(val score: Double, val sure: Boolean, val percent: Int = 50) {
+    class Guess(val score: Double, val sure: Boolean, val percent: Int = 50, val parts: List<Part> = emptyList()) {
+        /** "Taste 9 · Connected to Arcane · Rated 7.8 · New" */
+        val why get() = parts.joinToString(" · ") { it.label }
         val shown get() = "~" + (if (score % 1.0 == 0.0) score.toInt().toString() else score.toString())
     }
 
@@ -57,33 +59,82 @@ object Predict {
         return (base + people + link).coerceAtMost(1.0)
     }
 
-    /** The guess for [id] (its [tags] and [people]) from [known], or null with nothing close enough. */
-    fun guess(id: String, tags: List<String>, people: List<String>, known: List<Known>, bias: Double, vec: FloatArray? = null): Guess? {
+    /** One signal in the composite: its score out of 10, how much it counts, and how it reads ("Connected to Arcane"). */
+    class Part(val key: String, val score: Double, val weight: Double, val label: String)
+
+    /**
+     * The composite guess for [id]: separate signals, each a score out of 10, blended by how much each
+     * counts (learned from how well each one has predicted your scores):
+     *  - taste: how your closest scored titles went (the closest counting most);
+     *  - link: suggested as connected to a title you scored (that title's score);
+     *  - people: cast or creators from titles you scored;
+     *  - merit: what audiences rate it (on your scale);
+     *  - era: new, a well-loved classic, or older.
+     * Sure only when the signals agree and at least one is about you (taste, link or people).
+     * Null when nothing about you points at it.
+     */
+    fun guess(id: String, tags: List<String>, people: List<String>, known: List<Known>, bias: Double, vec: FloatArray? = null,
+              year: Int? = null, rating: Double? = null, modernFrom: Int = 0, nameOf: (String) -> String? = { null }): Guess? {
         if (known.isEmpty()) return null
         val tc = tags.map { it.lowercase().trim() }.filter { it.isNotEmpty() }.toSet()
         val pc = people.filter { it != "-" }.toSet()
-        // The nearest few only: everything is a little alike, so only the closest three speak (and how close
-        // decides how much), otherwise every guess drifts to your average.
+        val mean = known.map { it.score }.average()
+        val titles = known.filter { !it.id.startsWith("group:") && it.id != id }
+        val parts = ArrayList<Part>()
+
         val near = known.filter { it.id != id }.map { it to close(tc, pc, vec, it, id) }.filter { it.second >= 0.35 }
             .sortedByDescending { it.second }.take(4)
-        if (near.isEmpty()) return null
-        // The chance: how much the close ones were loved (8 or more counts fully, 6.5 not at all), the closest counting most.
-        var sum = 0.0; var love = 0.0; var weight = 0.0
-        near.forEach { (k, c) -> val w = c * c; sum += w * k.score; love += w * loved(k.score); weight += w }
-        val mean = known.map { it.score }.average()
-        val prior = known.map { loved(it.score) }.average()
-        val raw = (sum + 0.15 * mean) / (weight + 0.15) + bias
-        val p = ((love + 0.3 * prior) / (weight + 0.3) + bias * 0.15).coerceIn(0.01, 0.99)
-        // Sure: one title really close, and a second one fairly close (one alone could be chance).
-        val sure = near[0].second >= 0.6 && near.count { it.second >= 0.45 } >= 2
-        return Guess(Math.round(raw.coerceIn(1.0, 10.0) * 2) / 2.0, sure, corrected((p * 100).toInt().coerceIn(1, 99)))
+        if (near.isNotEmpty()) {
+            var sum = 0.0; var weight = 0.0
+            near.forEach { (k, c) -> val w = c * c; sum += w * k.score; weight += w }
+            val t = (sum + 0.15 * mean) / (weight + 0.15)
+            parts += Part("taste", t, 1.4 * near[0].second, "Taste ${show(t)}")
+        }
+        titles.filter { id in it.linked }.maxByOrNull { it.score }?.let { k ->
+            parts += Part("link", k.score, 1.2, "Connected to ${nameOf(k.id) ?: "one you scored"}")
+        }
+        if (pc.isNotEmpty()) {
+            val sharing = titles.map { it to pc.count { p -> p in it.people } }.filter { it.second > 0 }
+            if (sharing.isNotEmpty()) {
+                val n = sharing.sumOf { it.second }
+                val s = sharing.sumOf { it.first.score * it.second } / n
+                val top = sharing.maxByOrNull { it.second }!!.first
+                parts += Part("people", s, (0.4 + 0.2 * minOf(3, n)).coerceAtMost(1.0), "People from ${nameOf(top.id) ?: "one you scored"}")
+            }
+        }
+        if (parts.isEmpty()) return null
+        if (rating != null && rating > 0) parts += Part("merit", (mean + (rating - 7.0) * 1.2).coerceIn(1.0, 10.0), 0.6, "Rated " + rating)
+        if (year != null && year > 1900) {
+            val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+            val from = if (modernFrom > 0) modernFrom else thisYear - 8
+            val classic = (rating ?: 0.0) >= 7.5
+            val (s, l) = when { year >= from -> mean + 0.5 to "New"; classic -> mean to "Classic"; else -> mean - 1.5 to "Older" }
+            parts += Part("era", s.coerceIn(1.0, 10.0), 0.35, l)
+        }
+
+        val learned = factors()
+        val ws = parts.map { it.weight * (learned[it.key] ?: 1.0) }
+        val total = parts.indices.sumOf { ws[it] * parts[it].score } / ws.sum() + bias
+        val std = kotlin.math.sqrt(parts.indices.sumOf { ws[it] * (parts[it].score - total) * (parts[it].score - total) } / ws.sum())
+        val personal = parts.any { it.key == "link" } || (near.isNotEmpty() && near[0].second >= 0.5) || parts.any { it.key == "people" && it.weight >= 0.8 }
+        val sure = personal && parts.size >= 3 && std <= 1.3
+        val z = (total - 7.75) / maxOf(0.7, (spread() + std) / 2)
+        val p = 1.0 / (1.0 + kotlin.math.exp(-1.7 * z))
+        return Guess(Math.round(total.coerceIn(1.0, 10.0) * 2) / 2.0, sure, corrected((p * 100).toInt().coerceIn(1, 99)), parts)
     }
 
-    private fun loved(s: Double) = ((s - 6.5) / 2.0).coerceIn(0.0, 1.0)
+    private fun show(d: Double): String { val h = Math.round(d * 2) / 2.0; return if (h % 1.0 == 0.0) h.toInt().toString() else h.toString() }
 
-    /** [g] a few [points] lower (made before your era): its chance down with it. */
-    fun lower(g: Guess, points: Double): Guess =
-        Guess(Math.round((g.score - points).coerceIn(1.0, 10.0) * 2) / 2.0, g.sure, (g.percent * (1.0 - 0.4 * points)).toInt().coerceIn(1, 99))
+    /** How much each signal counts now: from how close it came to your scores (1 until it's been checked 3 times). */
+    private fun factors(): Map<String, Double> = Platform.storage.get(STORE, "~sig").orEmpty().split(',').mapNotNull { e ->
+        val a = e.split(':'); if (a.size != 3) return@mapNotNull null
+        val err = a[1].toDoubleOrNull() ?: return@mapNotNull null; val n = a[2].toIntOrNull() ?: return@mapNotNull null
+        val mae = err / maxOf(1, n)
+        a[0] to (3 * 1.0 + n * (1.2 / (0.4 + mae)).coerceIn(0.3, 2.5)) / (3 + n)
+    }.toMap()
+
+    /** Each signal's checks so far, "name:total miss:count", for the record. */
+    fun signals(): String? = factors().takeIf { it.isNotEmpty() }?.entries?.joinToString(" · ") { "${it.key} ×" + "%.1f".format(java.util.Locale.UK, it.value) }
 
     /** A guess at [raw] (its percentage worked out and checked against what happened). */
     fun make(raw: Double, sure: Boolean): Guess {
@@ -92,17 +143,34 @@ object Predict {
         return Guess(score, sure, pct)
     }
 
+    /** A title's audience rating, kept when seen ([rating] given) so it's there wherever the title shows. */
+    fun merit(id: String, rating: String): Double? {
+        val r = rating.trim().toDoubleOrNull()?.takeIf { it > 0 }
+        if (r != null) { if (Platform.storage.get(STORE, "r:$id") != r.toString()) Platform.storage.edit(STORE, mapOf("r:$id" to r.toString())); return r }
+        return Platform.storage.get(STORE, "r:$id")?.toDoubleOrNull()
+    }
+
     // ---- checking itself --------------------------------------------------------------------------
 
     /** Keeps the latest guess for [id], so ranking it later shows how far off it was. */
     fun noted(id: String, g: Guess) {
         val was = Platform.storage.get(STORE, id)
         val v = g.score.toString() + "|" + g.percent
-        if (was?.substringBeforeLast('|') != v) Platform.storage.edit(STORE, mapOf(id to v + "|" + System.currentTimeMillis()))
+        if (was?.substringBeforeLast('|') != v) Platform.storage.edit(STORE, mapOf(id to v + "|" + System.currentTimeMillis(),
+            "p:$id" to g.parts.joinToString(",") { it.key + ":" + "%.2f".format(java.util.Locale.UK, it.score) }))
     }
 
     /** You ranked [id] [actual]: if it had been guessed, the miss is kept (the newest 30). */
     fun ranked(id: String, actual: Double) {
+        // Each signal checked against what you gave it.
+        Platform.storage.get(STORE, "p:$id")?.takeIf { it.isNotEmpty() }?.let { saved ->
+            val now = LinkedHashMap<String, Pair<Double, Int>>()
+            Platform.storage.get(STORE, "~sig").orEmpty().split(',').forEach { e -> val a = e.split(':')
+                if (a.size == 3) { val err = a[1].toDoubleOrNull(); val n = a[2].toIntOrNull(); if (err != null && n != null) now[a[0]] = err to n } }
+            saved.split(',').forEach { e -> val a = e.split(':'); val sc = a.getOrNull(1)?.toDoubleOrNull()
+                if (a.size == 2 && sc != null) { val (err, n) = now[a[0]] ?: (0.0 to 0); now[a[0]] = (err + abs(sc - actual)) to (n + 1) } }
+            Platform.storage.edit(STORE, mapOf("~sig" to now.entries.joinToString(",") { "${it.key}:" + "%.2f".format(java.util.Locale.UK, it.value.first) + ":${it.value.second}" }, "p:$id" to null))
+        }
         val parts = Platform.storage.get(STORE, id)?.split('|') ?: return
         val g = parts.getOrNull(0)?.toDoubleOrNull() ?: return
         val p = parts.getOrNull(1)?.toIntOrNull()
