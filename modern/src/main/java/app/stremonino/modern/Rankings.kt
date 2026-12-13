@@ -283,6 +283,9 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             app.stremiolite.Matches.find(Shared.text("geminiKey"), Shared.text("tmdbKey"), picks.map { Triple(it.name, it.year, it.shown) }, modern, exclude)
         }) { r ->
             val list = r.getOrNull().orEmpty()
+            val s = picks.sumOf { it.score * it.score } / picks.sumOf { it.score }.coerceAtLeast(0.1)
+            val label = "Matched to " + picks.joinToString(", ") { it.name }
+            list.forEach { Predicted.matched[it.id] = s to label }
             FlavourModel.want(list.map { app.stremiolite.Flavour.Title(it.id, it.name, it.year, it.type) })
             got = list.sortedByDescending { Predicted.of(it.id, year = it.year)?.percent ?: 0 }
         }
@@ -311,9 +314,10 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Poster(meta, tv, caption = "") { onOpen(meta) }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clickable { onOpen(meta) }) {
-                        val g = remember(m.id) { Predicted.of(m.id, year = m.year) }
+                        // Worked out again as each title gets described (its words and fingerprint arrive a little later).
+                        val g = remember(m.id, FlavourModel.version) { Predicted.of(m.id, year = m.year) }
                         val sure = g?.takeIf { it.sure }
-                        Text(when { sure == null || sure.percent < 60 -> "Not enough to go on yet"; sure.percent >= 80 -> "For you · ${sure.percent}%"; else -> "${sure.percent}% you'll love it" },
+                        Text(when { sure == null -> "Not enough to go on yet"; sure.percent < 60 -> "Could go either way"; sure.percent >= 80 -> "For you · ${sure.percent}%"; else -> "${sure.percent}% you'll love it" },
                             fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = if (sure != null && sure.percent >= 80) Ink.amber else Ink.dim)
                         Text(Predicted.named(m.name, m.year), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
                         if (m.thread.isNotEmpty()) Text(m.thread.replaceFirstChar { it.uppercase() }, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
@@ -331,6 +335,9 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
  * titles suggested as connected to it. Worked out again at most every few seconds.
  */
 object Predicted {
+    /** Titles Gemini matched to titles you picked (Matches): their scores together (the higher counting more), and what they were matched to. */
+    val matched = java.util.concurrent.ConcurrentHashMap<String, Pair<Double, String>>()
+
     @Volatile private var cached: Pair<Long, List<app.stremiolite.Predict.Known>>? = null
 
     private fun known(): List<app.stremiolite.Predict.Known> {
@@ -382,7 +389,7 @@ object Predicted {
         val g = app.stremiolite.Predict.guess(id, app.stremiolite.Flavour.known(id).orEmpty() + extraTags,
             app.stremiolite.Interests.people(id).orEmpty(), known(), app.stremiolite.Predict.bias(), app.stremiolite.Embed.known(id),
             year.take(4).toIntOrNull(), app.stremiolite.Predict.merit(id, rating), ProfileModel.written()?.modernFrom ?: 0,
-            { k -> RankModel.of(k)?.name }) ?: return null
+            { k -> RankModel.of(k)?.name }, matched[id]) ?: return null
         runCatching { app.stremiolite.Predict.noted(id, g) }
         return g
     }

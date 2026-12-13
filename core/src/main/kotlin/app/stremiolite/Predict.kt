@@ -74,7 +74,8 @@ object Predict {
      * Null when nothing about you points at it.
      */
     fun guess(id: String, tags: List<String>, people: List<String>, known: List<Known>, bias: Double, vec: FloatArray? = null,
-              year: Int? = null, rating: Double? = null, modernFrom: Int = 0, nameOf: (String) -> String? = { null }): Guess? {
+              year: Int? = null, rating: Double? = null, modernFrom: Int = 0, nameOf: (String) -> String? = { null },
+              matched: Pair<Double, String>? = null): Guess? {
         if (known.isEmpty()) return null
         val tc = tags.map { it.lowercase().trim() }.filter { it.isNotEmpty() }.toSet()
         val pc = people.filter { it != "-" }.toSet()
@@ -92,6 +93,11 @@ object Predict {
         }
         titles.filter { id in it.linked }.maxByOrNull { it.score }?.let { k ->
             parts += Part("link", k.score, 1.2, "Connected to ${nameOf(k.id) ?: "one you scored"}")
+        }
+        // Found by Gemini as a match for titles you picked: connected to them, at their scores.
+        if (matched != null && parts.none { it.key == "link" && it.score >= matched.first }) {
+            parts.removeAll { it.key == "link" }
+            parts += Part("link", matched.first, 1.0, matched.second)
         }
         if (pc.isNotEmpty()) {
             val sharing = titles.map { it to pc.count { p -> p in it.people } }.filter { it.second > 0 }
