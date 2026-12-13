@@ -148,6 +148,7 @@ fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean
 /** Your rankings: everything you've scored, best first; sorted or grouped your way; matches from a few of them. */
 object RankingsPage : Page()
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     @Suppress("UNUSED_VARIABLE") val lv = Library.version
