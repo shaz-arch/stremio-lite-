@@ -370,7 +370,7 @@ object Predicted {
             val linked = (app.stremiolite.Threads.known(t.first).orEmpty() + app.stremiolite.Threads.knownNot(t.first).orEmpty()).mapTo(HashSet()) { it.id }
             app.stremiolite.Predict.Known(t.first, s, app.stremiolite.Flavour.known(t.first).orEmpty().map { it.lowercase() }.toSet(),
                 app.stremiolite.Interests.people(t.first).orEmpty().toSet(), linked, app.stremiolite.Embed.known(t.first))
-        } + groups(ranks)
+        }
         cached = System.currentTimeMillis() to k
         return k
     }

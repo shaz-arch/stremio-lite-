@@ -1557,15 +1557,11 @@ internal fun BasketHome(
             }
         }
         // Rotation (once you've given titles a tier): picks from your tiers for now; else the one thing to put on.
-        val tiered = TiersModel.all().isNotEmpty()
-        if (pick == null || tiered || ThreadsModel.seeds().isNotEmpty()) item(key = "rotation") { RotationBanner(pad, onOpen) }
+        // The billboard: Continue first, then the next watch, what's ready and coming back, Checkout, a trend and a pick, turning.
+        val board = billboard(all)
+        if (board.isNotEmpty()) item(key = "billboard") { Billboard(board, pad, onOpen) }
         else if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
         shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
-        // Your profile: written from your rankings (and them under it).
-        item(key = "rankings") {
-            val n = remember(Library.version) { RankModel.all().size }
-            Row(Modifier.padding(horizontal = pad)) { Button(if (n == 0) "Your profile ›  start by ranking what you've watched" else "Your profile ›  $n ranked") { Pages.open(ProfilePage) } }
-        }
         // Lists in their hours (Evening Movies at 9pm), once they have something in them.
         nowLists.forEach { e -> listShelf(e, pad, onOpen, now = true) }
 
@@ -1783,18 +1779,33 @@ private fun RowScope.IconTile(icon: ImageVector, label: String, count: Int, lit:
  * Right past the last lights See more (above it, outside the banner, so nothing moves), OK opens what's
  * shown or Connected to what you watch.
  */
+/** One slide of the Basket's billboard: a title (picture, name, line) or, with no id, a line of text (a trend). */
+class Slide(val id: String, val type: String, val name: String, val label: String, val line: String, val open: (() -> Unit)? = null)
+
+/** The billboard's slides, in order: the first of Continue, Next watch, Ready, Waiting and Checkout, then a trend and a pick. */
+@Composable
+private fun billboard(all: Map<WFolder, List<Queue.Item>>): List<Slide> {
+    @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
+    @Suppress("UNUSED_VARIABLE") val gv = GroupsModel.version
+    val lines = remember(fv) { runCatching { HabitsModel.highlights() }.getOrDefault(emptyList()) }
+    val picks = remember(gv) { runCatching { LabPicks.all() }.getOrDefault(emptyList()) }
+    val pick = remember(picks.size) { picks.randomOrNull() }
+    val trend = remember(lines.size) { lines.randomOrNull() }
+    val out = ArrayList<Slide>()
+    fun from(f: WFolder, label: String) { all[f].orEmpty().firstOrNull()?.let { i -> out += Slide(i.titleId, i.type, i.name, label, i.line) } }
+    from(WFolder.CONTINUE, "CONTINUE WATCHING")
+    from(WFolder.NEXT, "NEXT WATCH")
+    from(WFolder.READY, "READY TO WATCH")
+    from(WFolder.WAITING, "COMING BACK")
+    from(WFolder.CHECKOUT, "IN CHECKOUT")
+    if (trend != null) out += Slide("", "", trend.substringAfter(": ").substringBefore(" ("), "YOUR TRENDS", trend.substringBefore(": ")) { Pages.open(HabitsPage) }
+    if (pick != null) out += Slide(pick.id, pick.type, pick.name, "A PICK FOR YOU", "Experimental, from your Taste lab")
+    return out.distinctBy { it.id.ifEmpty { it.label } }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
-    @Suppress("UNUSED_VARIABLE") val lv = Library.version
-    @Suppress("UNUSED_VARIABLE") val tv2 = ThreadsModel.version
-    LaunchedEffect(Unit) { ThreadsModel.ensure() }
-    class Slide(val id: String, val type: String, val name: String, val label: String, val line: String)
-    val slides = remember(tv2, lv) {
-        ThreadsModel.seeds().mapNotNull { s ->
-            ThreadsModel.of(s)?.firstOrNull()?.let { k -> Slide(k.id, k.type, k.name, s.label, k.thread.replaceFirstChar { it.uppercase() }) }
-        }.distinctBy { it.id }
-    }
+private fun Billboard(slides: List<Slide>, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
     var at by remember(slides.size) { mutableStateOf(0) }
     var held by remember { mutableStateOf(false) }
     LaunchedEffect(slides.size, held) {
@@ -1806,15 +1817,15 @@ private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
     val s = slides.getOrNull(at.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))
     var moreLit by remember { mutableStateOf(false) }
     LaunchedEffect(ring.on) { if (!ring.on) moreLit = false }
-    fun openShown() { s?.let { onOpen(Meta(it.id, it.type, it.name, "", "", "", emptyList(), "", poster = Library.poster(it.id))) } }
-    fun press() { if (moreLit || s == null) Pages.open(ThreadsPage) else openShown() }
+    fun openShown() { s?.let { x -> x.open?.invoke() ?: onOpen(Meta(x.id, x.type, x.name, "", "", "", emptyList(), "", poster = Library.poster(x.id))) } }
+    fun press() { if (moreLit || s == null) Pages.open(TasteLabPage) else openShown() }
     Column(Modifier.padding(horizontal = pad).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("PICKED FOR YOU", fontFamily = Mono, fontSize = T.small, color = Ink.amber, modifier = Modifier.weight(1f))
+            Text("ON THE BILLBOARD", fontFamily = Mono, fontSize = T.small, color = Ink.amber, modifier = Modifier.weight(1f))
             val litMore = moreLit && ring.on
-            Text("See more ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = if (litMore) Ink.onAmber else Ink.amber,
+            Text("Taste lab ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = if (litMore) Ink.onAmber else Ink.amber,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (litMore) Ink.amber else Color.Transparent)
-                    .clickable { Pages.open(ThreadsPage) }.padding(horizontal = 8.dp, vertical = 3.dp))
+                    .clickable { Pages.open(TasteLabPage) }.padding(horizontal = 8.dp, vertical = 3.dp))
         }
         Box(Modifier.fillMaxWidth().height(200.dp).focusLook(ring, shape).clip(shape).background(Ink.raised)
             .onPreviewKeyEvent { k ->
@@ -1833,10 +1844,17 @@ private fun RotationBanner(pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> U
                     else -> false
                 }
             }
-            .combinedClickable(onClick = { press() }, onLongClick = { Pages.open(ThreadsPage) })) {
+            .combinedClickable(onClick = { press() }, onLongClick = { Pages.open(TasteLabPage) })) {
             androidx.compose.animation.Crossfade(s, animationSpec = Motion.fade(900), label = "picked") { x ->
                 Box(Modifier.fillMaxSize()) {
-                    if (x != null) {
+                    if (x != null && x.id.isEmpty()) {
+                        // A trend: words on the card.
+                        Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(x.label, fontFamily = Mono, fontSize = T.small, color = Ink.onAmber, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 6.dp, vertical = 2.dp))
+                            Text(x.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(x.line, fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else if (x != null) {
                         val wide = if (x.id.startsWith("tt")) "https://images.metahub.space/background/medium/${x.id}/img" else ""
                         if (wide.isNotEmpty()) coil.compose.AsyncImage(model = wide, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         else PosterImage(x.id, x.type, Library.poster(x.id), Modifier.fillMaxSize())

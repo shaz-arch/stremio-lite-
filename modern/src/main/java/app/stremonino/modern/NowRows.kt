@@ -68,52 +68,10 @@ object NowRows {
      * loved The Gentlemen"); with the extras on, your essentials and Something for you too.
      */
     fun rows(): List<PosterRow> {
-        if (Extras.on) BespokeModel.ensure()
-        ThreadsModel.ensure()
-        GroupsModel.ensure()
-        @Suppress("UNUSED_VARIABLE") val tv = ThreadsModel.version
-        @Suppress("UNUSED_VARIABLE") val gv = GroupsModel.version
-        @Suppress("UNUSED_VARIABLE") val fv = FlavourModel.version
+        // Browse stays fixed rows: the taste and ranking features live in the Taste lab (You). Only the extras add lists here.
+        if (!Extras.on) return emptyList()
+        BespokeModel.ensure()
         val out = ArrayList<PosterRow>()
-        // With a profile (and a Gemini key): a row for each of your groups, then one "Because you loved" for your newest 9 or more.
-        val groups = if (Shared.text("geminiKey").isNotBlank()) GroupsModel.rows() else emptyList()
-        if (groups.isNotEmpty()) {
-            val ranked = RankModel.all().mapTo(HashSet()) { it.id }
-            val lists = groups.associateWith { g -> GroupsModel.of(g)?.filter { it.id !in ranked && Library.info(it.id)?.let { i -> i.filmWatched || i.lastWatched > 0 } != true }.orEmpty() }
-            // A title in two groups' rows shows in the one it's closest to (else the first); a row left with fewer than 3 isn't shown.
-            val home = homes(lists)
-            val shown = HashSet<String>()
-            groups.forEach { g ->
-                val list = lists[g].orEmpty().filter { home[it.id] == g.key }.takeIf { it.size >= 3 } ?: return@forEach
-                list.forEach { shown += it.id }
-                val guesses = list.associate { it.id to Predicted.of(it.id, year = it.year) }
-                val sorted = list.sortedByDescending { guesses[it.id]?.takeIf { x -> x.sure }?.percent ?: it.percent / 2 }
-                fill(groupRow(g), sorted.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
-                    list.mapNotNull { k -> Predicted.mark(k.id, k.year)?.let { k.id to it } }.toMap())
-                out += groupRow(g)
-            }
-            val at = Shared.text("rankedAt")
-            RankModel.all().filter { it.score >= 9.0 }.maxByOrNull { r -> at.indexOf(r.id + "=") }?.let { r ->
-                val s = ThreadsModel.seeds().firstOrNull { it.id == r.id } ?: return@let
-                // Only what the group rows don't already show (else it's the same row twice).
-                val links = ThreadsModel.of(s)?.filter { it.id !in shown }?.takeIf { it.size >= 3 } ?: return@let
-                fill(threadRow(s), links.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
-                    links.mapNotNull { k -> Predicted.mark(k.id, k.year)?.let { k.id to it } }.toMap())
-                out.add(minOf(1, out.size), threadRow(s))
-            }
-            if (out.isNotEmpty()) return out
-        }
-        // Threads only: what's connected to what you've shown; a title shows in one row only (the first, your highest score).
-        ThreadsModel.seeds().forEach { s ->
-            val links = ThreadsModel.of(s)?.takeIf { it.isNotEmpty() } ?: return@forEach
-            val r = threadRow(s)
-            // Our guess at your score under each ("you ~8"), best first; none where there's too little to go on.
-            val guesses = links.associate { it.id to Predicted.of(it.id, year = it.year) }
-            val sorted = links.sortedByDescending { guesses[it.id]?.takeIf { g -> g.sure }?.percent ?: 0 }
-            fill(r, sorted.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
-                links.mapNotNull { k -> Predicted.mark(k.id, k.year)?.let { k.id to it } }.toMap())
-            out += r
-        }
         // With the extras on: Stremonino Bespoke's lists after them.
         val l = BespokeModel.lists
         if (!Extras.on || l == null) return out

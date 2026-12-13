@@ -70,6 +70,7 @@ object ProfilePage : Page()
 @Composable
 fun ProfileScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     @Suppress("UNUSED_VARIABLE") val pv = ProfileModel.version
+    @Suppress("UNUSED_VARIABLE") val fv0 = FactsModel.version
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val p = remember(pv) { ProfileModel.written() }
@@ -110,21 +111,24 @@ fun ProfileScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                     fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
             }
         }
+        // Your groups: fixed kinds (Superhero, Animation, Sports documentaries…), from what you've scored.
+        val kinds = GroupsModel.rows()
+        if (kinds.isNotEmpty()) {
+            item { Text("YOUR GROUPS", fontFamily = Mono, fontSize = T.small, color = Ink.amber, modifier = Modifier.padding(top = 6.dp)) }
+            items(kinds, key = { "k:" + it.name }) { g ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(g.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                    Text(g.line + "  Your average: " + "%.1f".format(java.util.Locale.UK, g.members.map { it.score }.average()), fontFamily = Body, fontSize = T.meta, color = Ink.dim)
+                    Text(g.members.sortedByDescending { it.score }.joinToString(" · ") { "${it.name} ${it.shown}" }, fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+                    Button("More like this") { MatchesPage.picked = g.members; Pages.open(MatchesPage) }
+                }
+            }
+        }
         if (p != null) {
             if (p.through.isNotEmpty()) item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("WHAT RUNS THROUGH IT", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
                     Text(p.through.joinToString(" · "), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-                }
-            }
-            item { Text("YOUR GROUPS", fontFamily = Mono, fontSize = T.small, color = Ink.amber, modifier = Modifier.padding(top = 6.dp)) }
-            items(p.groups, key = { "g:" + it.name }) { g ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(g.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-                    Text(g.line, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
-                    if (g.titles.isNotEmpty()) Text(g.titles.joinToString(" · "), fontFamily = Mono, fontSize = T.small, color = Ink.amber)
-                    val members = ranks.filter { r -> g.titles.any { app.stremiolite.Profile.same(it, r.name) } }
-                    if (members.isNotEmpty()) Button("More like this") { MatchesPage.picked = members; Pages.open(MatchesPage) }
                 }
             }
             if (p.noticed.isNotEmpty()) item {

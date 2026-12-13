@@ -118,6 +118,8 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 }
             }
         }
+        // Your trends and a pick (from the Taste lab), small, above the rows.
+        item(key = "trends") { TrendCard(tv, pad, onOpen) }
         if (going.isNotEmpty()) item(key = "continue") { ContinueRow(going, tv, pad, onOpen) }
         // Your tiers for now, then Samples like them (once titles have a tier), before the rest.
         @Suppress("UNUSED_VARIABLE") val tv2 = Routine.version
@@ -602,8 +604,8 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
             ) {
                 items(metas, key = { it.id }) { m ->
                     // No names under the posters (Stremio's): the TV's band says it, and posters carry their own titles.
-                    // The chance you'll love it, wherever it shows (once the title's described).
-                    val guess = remember(m.id, fv) { if (m.id.startsWith("tt")) Predicted.mark(m.id, m.year, m.rating) else null }
+                    // No predictions on Browse's posters (they live in the Taste lab).
+                    val guess: String? = null
                     Poster(m, tv, caption = row.captions[m.id] ?: guess ?: "", mark = marks[m.id] ?: "", showName = false,
                         modifier = if (tv) Modifier
                             .spotItem(spot, m.id, first = m.id == first, screen = "browse", key = "browse:" + row.key) else Modifier,

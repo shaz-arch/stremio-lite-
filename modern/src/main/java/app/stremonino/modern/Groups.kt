@@ -48,19 +48,13 @@ object GroupsModel {
 
     fun rows(): List<Row> {
         cached?.let { if (System.currentTimeMillis() - it.first < 5_000) return it.second }
-        val p = ProfileModel.written() ?: return emptyList()
         val ranks = RankModel.all()
-        val groups = p.groups.map { g -> g to ranks.filter { r -> g.titles.any { app.stremiolite.Profile.same(it, r.name) } }.toMutableList() }
-        // Scored since the profile was written: into the group it's closest to (fairly close only).
-        val placed = groups.flatMap { it.second }.mapTo(HashSet()) { it.id }
-        ranks.filter { it.id !in placed }.forEach { r ->
-            groups.filter { it.second.isNotEmpty() }
-                .mapNotNull { gm -> Predicted.closeTo(r.id, gm.second.mapTo(HashSet()) { it.id })?.let { gm to it } }
-                .maxByOrNull { it.second }?.takeIf { it.second >= 0.55 }?.first?.second?.add(r)
-        }
+        FactsModel.want(ranks.map { it.id to it.type })
+        // Fixed kinds (from TMDB's genres and keywords): the same title is always in the same group.
+        val groups = ranks.mapNotNull { r -> app.stremiolite.Kinds.of(r.id)?.takeIf { it != "Other" }?.let { it to r } }.groupBy({ it.first }, { it.second })
         val at = scoredAt(); val now = System.currentTimeMillis()
         fun lately(r: Row) = r.members.maxOf { at[it.id] ?: 0L }.let { if (now - it < DAYS * 86_400_000L) it else 0L }
-        val out = groups.filter { it.second.isNotEmpty() }.map { (g, m) -> Row(g.name, g.line, m) }
+        val out = groups.map { (k, m) -> Row(k, app.stremiolite.Kinds.LINES[k].orEmpty(), m) }
             .sortedWith(compareByDescending<Row> { lately(it) }.thenByDescending { r -> r.members.map { it.score }.average() })
         cached = now to out
         return out

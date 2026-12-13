@@ -243,6 +243,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             toggle("Follow shows I start", Shared.flag("autoFollow"), tv) { Shared.putFlag("autoFollow", !Shared.flag("autoFollow")); Shared.send(); ver++ }
             line("Routine", "what comes first in the Rotation ›", tv) { Pages.open(RoutinePage) }
             line("Your tastes", "a minute's survey for your suggestions ›", tv) { Pages.open(TastesPage) }
+            line("Taste lab", "experimental: your habits, profile, rankings and matches ›", tv) { Pages.open(TasteLabPage) }
             line("Sleep timer", (if (Sleep.on) Sleep.summary() else "off") + " ›", tv) { Pages.open(SleepPage) }
             if (!tv) line("Downloads", "quality, Wi-Fi ›", tv) { Pages.open(DownloadPage.Settings) }
         },

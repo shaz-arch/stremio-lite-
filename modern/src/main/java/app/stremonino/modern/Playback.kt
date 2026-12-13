@@ -726,6 +726,7 @@ object Playback {
         if (ended) Offline.watched(w.videoId)
         if (o.position != null || o.completed) {
             // What you did, for your taste (quietly): finished, binged, watched again.
+            runCatching { app.stremiolite.ViewLog.add(w.id, w.type, w.videoId, o.position ?: 0, o.duration ?: 0, ended) }
             runCatching { app.stremiolite.Signals.played(w.id, w.type, w.name, o.position ?: 0, o.duration ?: 0, ended, w.type == "movie" && Library.info(w.id)?.filmWatched == true) }
             AccountLibrary.recordPlay(
                 Account.authKey, w.id, w.type, w.name, w.videoId,
