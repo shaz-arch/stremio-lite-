@@ -116,11 +116,12 @@ fun ProfileScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         if (kinds.isNotEmpty()) {
             item { Text("YOUR GROUPS", fontFamily = Mono, fontSize = T.small, color = Ink.amber, modifier = Modifier.padding(top = 6.dp)) }
             items(kinds, key = { "k:" + it.name }) { g ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val kc = KindColour.of(g.name)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(kc.copy(alpha = 0.28f), Ink.raised, Ink.raised))).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(g.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
                     Text(g.line + "  Your average: " + "%.1f".format(java.util.Locale.UK, g.members.map { it.score }.average()), fontFamily = Body, fontSize = T.meta, color = Ink.dim)
                     Text(g.members.sortedByDescending { it.score }.joinToString(" · ") { "${it.name} ${it.shown}" }, fontFamily = Mono, fontSize = T.small, color = Ink.amber)
-                    Button("More like this") { MatchesPage.picked = g.members; Pages.open(MatchesPage) }
+                    Button("More like this") { MatchesPage.picked = g.members; MatchesPage.group = g.name; Pages.open(MatchesPage) }
                 }
             }
         }

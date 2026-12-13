@@ -91,6 +91,8 @@ object Pages {
     fun back() {
         if (stack.isEmpty()) return
         PageMotion.forward = false
+        // Back that closes a page isn't asking for the menu: the remote goes back to what opened it.
+        RailAsk.at = 0L
         val gone = stack.removeAt(stack.lastIndex)
         FocusSpots.returnTo = gone.openedAt; gone.openedAt = null
         FocusSpots.returns++

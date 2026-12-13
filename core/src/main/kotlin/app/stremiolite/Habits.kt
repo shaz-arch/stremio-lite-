@@ -125,6 +125,26 @@ object Habits {
         return out
     }
 
+    /** Plays by part of the day: Mornings, Afternoons, Evenings, Late nights (in that order). */
+    fun dayParts(log: List<ViewLog.Play>): List<Pair<String, Int>> {
+        val cal = Calendar.getInstance()
+        val n = IntArray(4)
+        log.forEach { p -> cal.timeInMillis = p.at; val h = cal.get(Calendar.HOUR_OF_DAY); n[when (h) { in 5..11 -> 0; in 12..16 -> 1; in 17..21 -> 2; else -> 3 }]++ }
+        return listOf("Mornings" to n[0], "Afternoons" to n[1], "Evenings" to n[2], "Late nights" to n[3])
+    }
+
+    /** Seasons finished and started (of those whose size is known). */
+    fun seasons(log: List<ViewLog.Play>, seasonSize: (String, Int) -> Int?): Pair<Int, Int> {
+        var started = 0; var finished = 0
+        log.filter { it.type == "series" && it.done && it.season != null }.groupBy { it.id to it.season!! }.forEach { (k, ps) ->
+            val size = seasonSize(k.first, k.second) ?: return@forEach
+            if (size <= 0) return@forEach
+            started++
+            if (ps.map { it.episode }.distinct().size >= size) finished++
+        }
+        return finished to started
+    }
+
     /** Short lines for Browse's card ("Most binged lately: The Bear, 6 episodes in a day"). */
     fun highlights(sections: List<Section>): List<String> = sections.flatMap { s ->
         s.stats.filter { it.value.isNotEmpty() && it.value != "Not enough yet" && it.label != "Then" }.map { st ->

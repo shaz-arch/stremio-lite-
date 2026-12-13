@@ -276,11 +276,12 @@ private fun RankSomething(tv: Boolean, done: () -> Unit) {
 }
 
 /** Matches from the rankings you picked: what they have in common, found by Gemini, each with how well it matches. */
-object MatchesPage : Page() { var picked: List<Rankings.Rank> = emptyList() }
+object MatchesPage : Page() { var picked: List<Rankings.Rank> = emptyList(); var group: String? = null }
 
 @Composable
 fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val picks = remember { MatchesPage.picked }
+    val group = remember { MatchesPage.group.also { MatchesPage.group = null } }
     var modern by remember { mutableStateOf(true) }
     var got by remember(modern) { mutableStateOf<List<app.stremiolite.Matches.Match>?>(null) }
     LaunchedEffect(modern) {
@@ -303,7 +304,9 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ScreenTop("Matches", tv, back = { Pages.back() }, line = "For " + picks.joinToString(", ") { "${it.name} (${it.shown})" })
+                ScreenTop(group ?: "Matches", tv, back = { Pages.back() }, line = "For " + picks.joinToString(", ") { "${it.name} (${it.shown})" })
+                // A group's page: the backdrop of your top-scored title in it, in the group's colour.
+                if (group != null) picks.maxByOrNull { it.score }?.let { top -> GroupBackdrop(group, top.id, top.type, picks.size) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ToolChip("Modern only", on = modern) { modern = true }
                     ToolChip("Any era", on = !modern) { modern = false }

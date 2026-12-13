@@ -2,6 +2,7 @@ package app.stremonino.modern
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +83,23 @@ object HabitsModel {
     }
 
     fun highlights(): List<String> = app.stremiolite.Habits.highlights(sections())
+
+    fun dayParts() = app.stremiolite.Habits.dayParts(app.stremiolite.ViewLog.all())
+    fun seasons() = app.stremiolite.Habits.seasons(app.stremiolite.ViewLog.all()) { id, s -> app.stremiolite.Facts.known(id)?.seasons?.get(s) }
+
+    class Year(val topId: String, val headline: String, val line: String)
+    /** This year so far: hours, the kind you watched most, and the title you spent longest on (for its picture). */
+    fun year(): Year? {
+        val start = java.util.Calendar.getInstance().apply { set(java.util.Calendar.DAY_OF_YEAR, 1); set(java.util.Calendar.HOUR_OF_DAY, 0) }.timeInMillis
+        val l = lib().filter { it.watched && it.last >= start && it.id.startsWith("tt") }
+        if (l.isEmpty()) return null
+        val hours = (l.sumOf { it.ms } / 3_600_000.0).toInt()
+        val kind = l.mapNotNull { app.stremiolite.Kinds.of(it.id) }.filter { it != "Other" }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+        val top = l.maxByOrNull { it.ms }!!
+        val films = l.count { it.type == "movie" }; val shows = l.count { it.type == "series" }
+        return Year(top.id, "$hours hours" + (kind?.let { " · mostly ${it.lowercase()}" } ?: ""),
+            "$films film" + (if (films == 1) "" else "s") + " · $shows show" + (if (shows == 1) "" else "s") + " · most of all ${top.name}")
+    }
 }
 
 /** A pick from the Taste lab: your groups' matches and what's connected to what you loved, unseen and unscored. */
@@ -114,11 +133,13 @@ fun TasteLabScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { ScreenTop("Taste lab", tv, back = { Pages.back() }, line = "Experimental. Your profile and habits, and titles matched to them. It gets better the more you score.") }
+        item { YourYear { Pages.open(HabitsPage) } }
         // Your top scores, side by side, with their scores.
         if (ranks.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ranks.take(5).forEach { r ->
-                    Box(Modifier.weight(1f).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Ink.raised).clickable { onOpen(Meta(r.id, r.type, r.name, r.year, "", "", emptyList(), "", poster = Library.poster(r.id))) }) {
+                    val ring = rememberFocus()
+                    Box(Modifier.weight(1f).aspectRatio(2f / 3f).focusLook(ring, RoundedCornerShape(10.dp), grow = true).clip(RoundedCornerShape(10.dp)).background(Ink.raised).clickable { onOpen(Meta(r.id, r.type, r.name, r.year, "", "", emptyList(), "", poster = Library.poster(r.id))) }) {
                         PosterImage(r.id, r.type, Library.poster(r.id), Modifier.fillMaxSize())
                         Text(r.shown, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.onAmber,
                             modifier = Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 5.dp, vertical = 1.dp))
@@ -142,7 +163,7 @@ fun TasteLabScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             items(groups, key = { "m:" + it.name }) { g ->
                 val shown = remember(g.sig, gv) { GroupsModel.of(g)?.take(3)?.map { it.id to it.type } ?: g.members.take(3).map { it.id to it.type } }
                 LabCard(g.name, "From " + g.members.sortedByDescending { it.score }.take(3).joinToString(", ") { it.name } +
-                    (if (g.members.size <= 2) " · score more like these to sharpen it" else ""), shown) { MatchesPage.picked = g.members; Pages.open(MatchesPage) }
+                    (if (g.members.size <= 2) " · score more like these to sharpen it" else ""), shown, colour = KindColour.of(g.name)) { MatchesPage.picked = g.members; MatchesPage.group = g.name; Pages.open(MatchesPage) }
             }
         }
         item { LabCard("Connected to what you loved", "For each title you scored 8 or more: what a friend who'd seen it would suggest.",
@@ -173,11 +194,20 @@ fun PosterFan(items: List<Pair<String, String>>, badges: List<String> = emptyLis
 }
 
 @Composable
-private fun LabCard(title: String, line: String, art: List<Pair<String, String>> = emptyList(), badges: List<String> = emptyList(), open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised).clickable { open() }.padding(16.dp),
+private fun LabCard(title: String, line: String, art: List<Pair<String, String>> = emptyList(), badges: List<String> = emptyList(),
+                    colour: Color? = null, open: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val ring = rememberFocus()
+    Row(Modifier.fillMaxWidth().focusLook(ring, shape).clip(shape)
+        .background(if (colour != null) androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(colour.copy(alpha = 0.28f), Ink.raised, Ink.raised))
+            else androidx.compose.ui.graphics.SolidColor(Ink.raised))
+        .clickable { open() }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("$title ›", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (colour != null) Box(Modifier.width(10.dp).height(10.dp).clip(RoundedCornerShape(5.dp)).background(colour))
+                Text("$title ›", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+            }
             Text(line, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
         PosterFan(art, badges)
@@ -199,6 +229,16 @@ fun HabitsScreen(tv: Boolean) {
             ScreenTop("Your habits", tv, back = { Pages.back() }, line = if (since == null) "From your library for now. Times, binges and finishing fill in from your next plays on this device."
                 else "Counted from your library and everything played on this device since " +
                     java.text.SimpleDateFormat("d MMM", java.util.Locale.UK).format(java.util.Date(since)) + ".")
+        }
+        item { YourYear() }
+        item {
+            val parts = remember { HabitsModel.dayParts() }
+            val (fin, started) = remember(fv) { HabitsModel.seasons() }
+            if (parts.sumOf { it.second } > 0 || started > 0) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (parts.sumOf { it.second } > 0) { Text("WHEN YOU WATCH", fontFamily = Mono, fontSize = T.small, color = Ink.amber); WhenBar(parts) }
+                FinishRing(fin, started)
+            }
         }
         sections.forEach { s ->
             item(key = s.title) {
@@ -234,7 +274,8 @@ fun TrendCard(tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
     var pick by remember(picks.size) { mutableStateOf(picks.randomOrNull()) }
     Column(Modifier.padding(horizontal = pad).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.raised).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth().clickable { Pages.open(TasteLabPage) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val ring = rememberFocus()
+        Row(Modifier.fillMaxWidth().focusLook(ring, RoundedCornerShape(10.dp)).clip(RoundedCornerShape(10.dp)).clickable { Pages.open(TasteLabPage) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("TASTE LAB · EXPERIMENTAL", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
                 Text("Your taste, counted ›", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
@@ -247,11 +288,104 @@ fun TrendCard(tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
         }
         val p = pick
         if (p != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f).clickable { onOpen(p) }) {
+            val pr = rememberFocus()
+            Column(Modifier.weight(1f).focusLook(pr, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp)).clickable { onOpen(p) }.padding(4.dp)) {
                 Text("A PICK FOR YOU", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
                 Text(p.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (picks.size > 1) Button("Shuffle", kind = Kind.Quiet) { pick = picks.filter { it.id != p.id }.randomOrNull() ?: p }
+        }
+    }
+}
+
+
+/** Each group's own colour, the same everywhere it shows. */
+object KindColour {
+    private val MAP = mapOf(
+        "Superhero" to Color(0xFFE5484D), "Animation" to Color(0xFF9B6CF0), "Sports documentaries" to Color(0xFF46A758),
+        "Documentaries" to Color(0xFF12A594), "Reality TV" to Color(0xFFD6409F), "Crime & mystery" to Color(0xFFB8455A),
+        "Comedy" to Color(0xFFF5A524), "Sci-fi & fantasy" to Color(0xFF3E8EF0), "Thrillers & horror" to Color(0xFF6E6ADE),
+        "Action & adventure" to Color(0xFFEF6C2E), "Drama" to Color(0xFF8B8D98),
+    )
+    fun of(kind: String): Color = MAP[kind] ?: Color(0xFF8B8D98)
+}
+
+/** A group's page header: the wide picture of your top-scored title in it, the group's name in its colour. */
+@Composable
+fun GroupBackdrop(group: String, id: String, type: String, count: Int) {
+    val c = KindColour.of(group)
+    Box(Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(16.dp)).background(Ink.raised)) {
+        if (id.startsWith("tt")) coil.compose.AsyncImage(model = "https://images.metahub.space/background/medium/$id/img", contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else PosterImage(id, type, Library.poster(id), Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.2f to Color.Transparent, 1f to c.copy(alpha = 0.85f))))
+        Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(group.uppercase(), fontFamily = Mono, fontSize = T.small, color = Color.White)
+            Text("Matched to your $count", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Color.White)
+        }
+    }
+}
+
+/** Your year: the wide picture of what you watched most, one headline across it ("51 hours · mostly Crime & mystery"). */
+@Composable
+fun YourYear(open: (() -> Unit)? = null) {
+    @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
+    val y = remember(fv) { HabitsModel.year() } ?: return
+    val shape = RoundedCornerShape(16.dp)
+    val ring = rememberFocus()
+    Box(Modifier.fillMaxWidth().height(190.dp).focusLook(ring, shape).clip(shape).background(Ink.raised)
+        .then(if (open != null) Modifier.clickable { open() } else Modifier.focusable())) {
+        coil.compose.AsyncImage(model = "https://images.metahub.space/background/medium/${y.topId}/img", contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.15f to Color.Transparent, 1f to Ink.scrim)))
+        Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("YOUR YEAR", fontFamily = Mono, fontSize = T.small, color = Ink.onAmber,
+                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 6.dp, vertical = 2.dp))
+            Text(y.headline, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.onScrim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(y.line, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** When you watch, as one bar in four parts (Mornings, Afternoons, Evenings, Late nights). */
+@Composable
+fun WhenBar(parts: List<Pair<String, Int>>) {
+    val total = parts.sumOf { it.second }
+    if (total == 0) return
+    val colours = listOf(Color(0xFFF5C26B), Color(0xFFEF8A3C), Color(0xFFB8455A), Color(0xFF5B5BD6))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))) {
+            parts.forEachIndexed { i, (_, n) -> if (n > 0) Box(Modifier.weight(n.toFloat()).fillMaxSize().background(colours[i])) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            parts.forEachIndexed { i, (name, n) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(Modifier.width(8.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(colours[i]))
+                    Text("$name ${n * 100 / total}%", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
+                }
+            }
+        }
+    }
+}
+
+/** Seasons finished, as a ring with the share in the middle. */
+@Composable
+fun FinishRing(finished: Int, started: Int) {
+    if (started == 0) return
+    val share = finished.toFloat() / started
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.width(76.dp).height(76.dp), contentAlignment = Alignment.Center) {
+            val track = Ink.ground; val amber = Ink.amber
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 9.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawArc(track, 0f, 360f, false, style = stroke)
+                drawArc(amber, -90f, 360f * share, false, style = stroke)
+            }
+            Text("${(share * 100).toInt()}%", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
+        }
+        Column {
+            Text("Seasons finished", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
+            Text("$finished of $started", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
         }
     }
 }
