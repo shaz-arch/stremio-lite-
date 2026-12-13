@@ -300,8 +300,9 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                     Poster(meta, tv, caption = "") { onOpen(meta) }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clickable { onOpen(meta) }) {
                         val g = remember(m.id) { Predicted.of(m.id, year = m.year) }
-                        Text(if (g != null) "${g.percent}% you'll love it" else "Not enough to go on yet", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title,
-                            color = if (g != null) Ink.amber else Ink.dim)
+                        val sure = g?.takeIf { it.sure }
+                        Text(when { sure == null -> "Not enough to go on yet"; sure.percent >= 80 -> "For you · ${sure.percent}%"; else -> "${sure.percent}% you'll love it" },
+                            fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = if (sure != null && sure.percent >= 80) Ink.amber else Ink.dim)
                         Text(Predicted.named(m.name, m.year), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
                         if (m.thread.isNotEmpty()) Text(m.thread.replaceFirstChar { it.uppercase() }, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
                         if (!MyQueue.inBasket(m.id)) Button("Put it in my Basket") { MyQueue.toggleBasket(m.id, m.type, m.name, m.year) }
@@ -351,14 +352,27 @@ object Predicted {
     }
 
     /** The guess for [id] ("~8"), or null with nothing close enough to go on; kept, so a later ranking checks it. */
-    fun of(id: String, extraTags: List<String> = emptyList(), year: String = ""): app.stremiolite.Predict.Guess? {
+    /**
+     * The mark: "For you · 88%" on a title we're confident you'll love (80% or more, with real evidence
+     * behind it); nothing otherwise, so a weak guess never reads as "you won't like this".
+     */
+    fun mark(id: String, year: String = "", rating: String = ""): String? =
+        of(id, year = year, rating = rating)?.takeIf { it.sure && it.percent >= 80 }?.let { "For you · ${it.percent}%" }
+
+    /** A Bespoke list's line under a poster: its place (Your Top 10), the mark if it has one, and why it's new. */
+    fun caption(e: app.stremiolite.Bespoke.Item): String =
+        listOfNotNull(if (e.rank > 0) e.rank.toString() + (if (e.moved.isNotEmpty()) " ${e.moved}" else "") else null,
+            mark(e.id, e.year), e.note.ifEmpty { null }).joinToString(" · ")
+
+    fun of(id: String, extraTags: List<String> = emptyList(), year: String = "", rating: String = ""): app.stremiolite.Predict.Guess? {
         if (RankModel.of(id) != null) return null
         var g = app.stremiolite.Predict.guess(id, app.stremiolite.Flavour.known(id).orEmpty() + extraTags,
             app.stremiolite.Interests.people(id).orEmpty(), known(), app.stremiolite.Predict.bias(), app.stremiolite.Embed.known(id)) ?: return null
-        // Made before the era you go for: a point lower (your profile's observation).
+        // Made before the era you go for: a point lower (your profile's observation), unless it's a well-loved classic (7.5 or more).
         val from = ProfileModel.written()?.modernFrom ?: 0
         val y = year.take(4).toIntOrNull()
-        if (from > 0 && y != null && y < from) g = app.stremiolite.Predict.make(g.score - 1.0, g.sure)
+        val classic = (rating.toDoubleOrNull() ?: 0.0) >= 7.5
+        if (from > 0 && y != null && y < from && !classic) g = app.stremiolite.Predict.make(g.score - 1.0, g.sure)
         runCatching { app.stremiolite.Predict.noted(id, g) }
         return g
     }

@@ -14,7 +14,7 @@ object Profile {
     const val ID = "stremiolite:profile"
 
     class Group(val name: String, val line: String, val titles: List<String>, val markers: List<String>)
-    class Written(val groups: List<Group>, val through: List<String>, val noticed: List<String>, val modernFrom: Int, val from: String, val at: Long)
+    class Written(val groups: List<Group>, val through: List<String>, val noticed: List<String>, val modernFrom: Int, val from: String, val at: Long, val v: Int = 1)
 
     private fun strings(a: JSONArray?) = a?.let { x -> (0 until x.length()).mapNotNull { x.optString(it).takeIf { s -> s.isNotBlank() } } }.orEmpty()
 
@@ -23,7 +23,7 @@ object Profile {
         val g = o.optJSONArray("groups") ?: JSONArray()
         Written((0 until g.length()).mapNotNull { g.optJSONObject(it) }.map {
             Group(it.optString("name"), it.optString("line"), strings(it.optJSONArray("titles")), strings(it.optJSONArray("markers")).map { m -> m.lowercase() })
-        }, strings(o.optJSONArray("through")), strings(o.optJSONArray("noticed")), o.optInt("modernFrom", 0), o.optString("from"), o.optLong("at"))
+        }, strings(o.optJSONArray("through")), strings(o.optJSONArray("noticed")), o.optInt("modernFrom", 0), o.optString("from"), o.optLong("at"), o.optInt("v", 1))
     }.getOrNull()
 
     /** The rankings a profile is written from, as "id=score,…", to tell when they've changed. */
@@ -44,15 +44,17 @@ object Profile {
     /** Blocking: writes the profile from [ranks] with [gemini]; the account record to keep, or null if Gemini didn't answer. */
     fun write(gemini: String, base: String?, ranks: List<Rankings.Rank>): JSONObject? {
         if (gemini.isBlank() || ranks.size < 3) return null
-        val list = ranks.joinToString("\n") { r -> "- ${r.name}" + (if (r.year.isNotBlank()) " (${r.year})" else "") + ", " + (if (r.type == "movie") "film" else "TV") + ": ${r.shown}/10" }
+        val list = ranks.joinToString("\n") { r -> "- ${r.name}" + (if (r.year.isNotBlank() && !r.name.contains("(${r.year})")) " (${r.year})" else "") + ", " + (if (r.type == "movie") "film" else "TV") + ": ${r.shown}/10" }
         val prompt = "Here is what someone has watched and how they ranked it out of 10:\n$list\n\n" +
-            "Write their viewing profile the way a sharp film analyst would, warm and specific, in plain British English. " +
+            "Write their viewing profile, speaking to them as \"you\", in plain, simple British English, the way a friend who knows films would sum them up " +
+            "so they could explain their own taste to someone else. No flowery or fancy words. " +
             "Use the scores: high ones are what they love, low ones what didn't work. Reply with only a JSON object with:\n" +
-            "\"groups\": 3 to 6 groups the titles fall into by what really links them (not just genre), each with \"name\" (short and evocative), " +
-            "\"line\" (one sentence on what links them and why it suits this person), \"titles\" (the titles from the list in it, as written above, a title may be in two), " +
+            "\"groups\": 3 to 6 groups the titles fall into by what really links them (not just genre), each with \"name\" (2 or 3 plain words, " +
+            "like \"Grown-up animation\" or \"Big-screen adrenaline\"), \"line\" (under 12 words on what links them, like \"serious, high-stakes stories told in bold, stylised animation\"), " +
+            "\"titles\" (the titles from the list in it, as written above, a title may be in two), " +
             "and \"markers\" (6 to 8 lowercase words or short phrases for the themes, feel and subjects a new title would need to share to belong);\n" +
-            "\"through\": 2 to 4 short phrases for what runs through everything they love;\n" +
-            "\"noticed\": 2 to 4 short, plain observations about how they watch (for example whether they go for modern or older titles, what they avoid);\n" +
+            "\"through\": 2 to 4 phrases of 2 to 4 plain words each for what runs through everything you love;\n" +
+            "\"noticed\": 2 to 4 short, plain observations about how you watch, each under 14 words (for example whether you go for modern or older titles);\n" +
             "\"modernFrom\": the year from which titles suit them if they clearly prefer modern-made titles, else 0."
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
@@ -69,7 +71,7 @@ object Profile {
             }.getOrNull() ?: continue
             val o = runCatching { JSONObject(out.trim().removePrefix("```json").removeSuffix("```").trim()) }.getOrNull() ?: continue
             if (o.optJSONArray("groups") == null) continue
-            o.put("from", signature(ranks)).put("at", System.currentTimeMillis())
+            o.put("from", signature(ranks)).put("at", System.currentTimeMillis()).put("v", 2)
             DebugLog.add("Profile: written from ${ranks.size} rankings (${o.optJSONArray("groups")?.length() ?: 0} groups)")
             return record(base, o)
         }

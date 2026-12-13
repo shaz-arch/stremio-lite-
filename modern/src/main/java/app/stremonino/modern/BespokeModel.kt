@@ -227,7 +227,7 @@ fun BespokeScreen(tv: Boolean, onOpen: (app.stremiolite.Meta) -> Unit) {
                     else LazyRow(horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 10.dp)) {
                         items(items, key = { it.id }) { s ->
                             val m = app.stremiolite.Meta(s.id, s.type, s.name, s.year, "", "", emptyList(), "", poster = Library.poster(s.id))
-                            Poster(m, tv, caption = s.caption()) { onOpen(m) }
+                            Poster(m, tv, caption = Predicted.caption(s)) { onOpen(m) }
                         }
                     }
                 }
@@ -269,7 +269,7 @@ object TitleChance {
             val same = ranks.filter { it.type == r.type }
             return "Your score ${r.shown} · #${same.indexOfFirst { it.id == id } + 1} of your " + (if (r.type == "movie") "films" else "shows")
         }
-        return Predicted.of(id, genres.map { it.lowercase() }, year)?.let { "${it.percent}% you'll love it" }
+        return Predicted.of(id, genres.map { it.lowercase() }, year)?.takeIf { it.sure }?.let { if (it.percent >= 80) "For you · ${it.percent}%" else "${it.percent}% you'll love it" }
     }
 
     /** Your answer to a chance (in Playlist): about right, more my thing, less my thing. */
@@ -500,7 +500,7 @@ fun ThreadsScreen(tv: Boolean, onOpen: (app.stremiolite.Meta) -> Unit) {
                     else LazyRow(horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 10.dp)) {
                         items(links, key = { it.id }) { k ->
                             val m = app.stremiolite.Meta(k.id, k.type, k.name, k.year, "", "", emptyList(), "", poster = Library.poster(k.id))
-                            Poster(m, tv, caption = Predicted.of(k.id, year = k.year)?.let { "${it.percent}%" } ?: "") { onOpen(m) }
+                            Poster(m, tv, caption = Predicted.mark(k.id, k.year) ?: "") { onOpen(m) }
                         }
                     }
                 }

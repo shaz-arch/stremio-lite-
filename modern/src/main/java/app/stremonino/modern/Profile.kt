@@ -39,6 +39,8 @@ object ProfileModel {
         val ranks = RankModel.all()
         if (ranks.size < 3) return false
         val w = written() ?: return true
+        // Written the old, wordier way: written again, plainly.
+        if (w.v < 2) return true
         return Profile.changes(w.from, Profile.signature(ranks)) >= 3
     }
 
@@ -84,7 +86,7 @@ fun ProfileScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             ScreenTop("Your profile", tv, back = { Pages.back() }, line = when {
                 ranks.size < 3 -> "Rank three or more titles you've watched and your profile is written from them."
                 busy -> "Writing your profile from ${ranks.size} rankings…"
-                p == null && gemini.isBlank() -> "Your profile is written with Gemini: add a Gemini key in You › Settings."
+                p == null && gemini.isBlank() -> "The words your favourites share (with a Gemini key it's written out in full)."
                 failed -> "Gemini didn't answer. Try again in a moment."
                 p == null -> "Not written yet."
                 else -> "Written from ${ranks.size} rankings" + (app.stremiolite.Predict.record()?.let { " · my $it" } ?: "")
@@ -94,6 +96,18 @@ fun ProfileScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button("Your rankings ›", primary = ranks.size < 3) { Pages.open(RankingsPage) }
                 if (ranks.size >= 3 && gemini.isNotBlank() && !busy) Button(if (p == null) "Write it" else "Write it again", kind = Kind.Quiet) { write() }
+            }
+        }
+        // Without Gemini: the words that come up most across what you've scored 8 or more.
+        if (p == null && gemini.isBlank() && ranks.size >= 3) item {
+            val words = remember(pv) {
+                ranks.filter { it.score >= 8 }.flatMap { app.stremiolite.Flavour.known(it.id).orEmpty().map { t -> t.lowercase() }.distinct() }
+                    .groupingBy { it }.eachCount().filter { it.value >= 2 }.entries.sortedByDescending { it.value }.take(6).map { it.key }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("WHAT RUNS THROUGH IT", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+                Text(if (words.isEmpty()) "Rank a few more you love and the words they share show here." else words.joinToString(" · "),
+                    fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
             }
         }
         if (p != null) {

@@ -57,9 +57,9 @@ object NowRows {
             val r = threadRow(s)
             // Our guess at your score under each ("you ~8"), best first; none where there's too little to go on.
             val guesses = links.associate { it.id to Predicted.of(it.id, year = it.year) }
-            val sorted = links.sortedByDescending { guesses[it.id]?.score ?: 0.0 }
+            val sorted = links.sortedByDescending { guesses[it.id]?.takeIf { g -> g.sure }?.percent ?: 0 }
             fill(r, sorted.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
-                guesses.mapNotNull { (id, g) -> g?.let { id to "${it.percent}%" } }.toMap())
+                links.mapNotNull { k -> Predicted.mark(k.id, k.year)?.let { k.id to it } }.toMap())
             out += r
         }
         // With the extras on: Stremonino Bespoke's lists after them.
@@ -72,7 +72,7 @@ object NowRows {
             // Only when what's in it has changed (this runs while Browse is laid out).
             if (r.items?.map { it.id } != items.map { it.id }) {
                 r.items = items.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) }
-                r.captions = items.associate { it.id to it.caption() }
+                r.captions = items.associate { it.id to Predicted.caption(it) }
             }
             r
         }

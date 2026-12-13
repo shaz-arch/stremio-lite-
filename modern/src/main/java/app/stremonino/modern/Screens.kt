@@ -603,7 +603,7 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
                 items(metas, key = { it.id }) { m ->
                     // No names under the posters (Stremio's): the TV's band says it, and posters carry their own titles.
                     // The chance you'll love it, wherever it shows (once the title's described).
-                    val guess = remember(m.id, fv) { if (m.id.startsWith("tt")) Predicted.of(m.id, year = m.year)?.let { "${it.percent}%" } else null }
+                    val guess = remember(m.id, fv) { if (m.id.startsWith("tt")) Predicted.mark(m.id, m.year, m.rating) else null }
                     Poster(m, tv, caption = row.captions[m.id] ?: guess ?: "", mark = marks[m.id] ?: "", showName = false,
                         modifier = if (tv) Modifier
                             .spotItem(spot, m.id, first = m.id == first, screen = "browse", key = "browse:" + row.key) else Modifier,
