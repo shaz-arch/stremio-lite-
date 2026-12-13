@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -68,6 +69,17 @@ object RankModel {
     fun remove(id: String) { Account.authKey?.let { AccountLibrary.put(it, Rankings.remove(AccountLibrary.raw(Rankings.ID), id)) } }
 
     /** Scored the same (or half a point either side) as [r]: the one to compare it with. */
+    /**
+     * For the open question ("Which did you enjoy more?"): a title of another kind scored about the same,
+     * not one this title has been asked against before. Null when there's none.
+     */
+    fun other(r: Rankings.Rank): Rankings.Rank? {
+        val kind = app.stremiolite.Kinds.of(r.id)
+        val asked = app.stremiolite.Events.all().filter { it.kind == "prefer" && r.id in it.id }.map { it.id }.toSet()
+        return all().filter { it.id != r.id && kotlin.math.abs(it.score - r.score) <= 1.0 && app.stremiolite.Kinds.of(it.id) != kind &&
+            asked.none { a -> it.id in a } }.minByOrNull { kotlin.math.abs(it.score - r.score) }
+    }
+
     fun neighbour(r: Rankings.Rank): Rankings.Rank? {
         // Scored about the same: the one most like it (Spider-Man against Fantastic 4, not a sports documentary), else the same kind.
         // Only against the same kind of title (a biopic against a biopic, not a sports documentary): with
@@ -120,6 +132,8 @@ fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean
     val had = remember(id) { RankModel.of(id) }
     var score by remember(id) { mutableStateOf(had?.score ?: 7.0) }
     var comparing by remember(id) { mutableStateOf<Pair<Rankings.Rank, Rankings.Rank>?>(null) }
+    // Comparing across kinds: the open question (which did you enjoy more), noted as feedback, scores left alone.
+    var openAsk by remember(id) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(comparing == null) { if (autoFocus || comparing != null) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } } }
     // Saved: said so (its score and place) for a moment, then done.
@@ -142,12 +156,43 @@ fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean
             RankModel.score(id, type, name, score, year.ifEmpty { RankModel.yearOf(type, id) })
             val me = RankModel.of(id)
             val n = me?.let { RankModel.neighbour(it) }
-            if (me != null && n != null) comparing = me to n else finish()
+            val o = if (n == null) me?.let { RankModel.other(it) } else null
+            if (me != null && n != null) comparing = me to n
+            else if (me != null && o != null) { openAsk = true; comparing = me to o }
+            else finish()
         }
         ScoreDial(score, { score = it }, tv, focus) { save() }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button("Save", primary = true) { save() }
             if (had != null) Button("Take it off your rankings", kind = Kind.Quiet) { RankModel.remove(id); finish() }
+        }
+    } else if (openAsk) {
+        val (me, n) = c
+        fun pick(winner: String?) {
+            runCatching { app.stremiolite.Events.add("prefer", if (winner == null) "${me.id}=${n.id}" else if (winner == me.id) "${me.id}>${n.id}" else "${n.id}>${me.id}") }
+            // Scored the same: the one you enjoyed more goes above.
+            if (winner != null && me.score == n.score) RankModel.of(id)?.let { RankModel.place(it, n, winner == me.id) }
+            finish()
+        }
+        Text("Which did you enjoy more?", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        Text("Two different kinds, both scored about the same: it helps tell what you go for.", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(me, n).forEachIndexed { i, t ->
+                val ring = rememberFocus()
+                val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                Column(Modifier.weight(1f).then(if (i == 0) Modifier.focusRequester(focus) else Modifier).focusLook(ring, shape, grow = true).clip(shape)
+                    .background(Ink.raised).clickable { pick(t.id) }.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))) {
+                        PosterImage(t.id, t.type, Library.poster(t.id), Modifier.fillMaxSize())
+                    }
+                    Text(t.name, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.text, maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button("About the same") { pick(null) }
+            Button("Skip", kind = Kind.Quiet) { finish() }
         }
     } else {
         val (me, n) = c

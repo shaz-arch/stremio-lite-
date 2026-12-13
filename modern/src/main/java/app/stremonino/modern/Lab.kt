@@ -133,13 +133,31 @@ object Habit {
     /** For a title of a kind you finish more (or less) than usual: a score for the composite and its line ("You finish 80% of crime"). */
     fun finishing(id: String): Pair<Double, String>? {
         val kind = app.stremiolite.Kinds.of(id)?.takeIf { it != "Other" } ?: return null
-        val all = rates()
-        val (f, s) = all[kind]?.takeIf { it.second >= 3 } ?: return null
-        val total = all.values.sumOf { it.second }; val done = all.values.sumOf { it.first }
-        if (total < 6) return null
-        val r = f.toDouble() / s; val overall = done.toDouble() / total
         val mean = RankModel.all().map { it.score }.takeIf { it.isNotEmpty() }?.average() ?: 7.5
-        return (mean + ((r - overall) * 4).coerceIn(-1.5, 1.5)) to "You finish ${(r * 100).toInt()}% of ${kind.lowercase()}"
+        var shift = 0.0; val lines = ArrayList<String>()
+        // How you finish it, against everything.
+        val all = rates()
+        val total = all.values.sumOf { it.second }; val done = all.values.sumOf { it.first }
+        all[kind]?.takeIf { it.second >= 3 && total >= 6 }?.let { (f, s) ->
+            val r = f.toDouble() / s
+            shift += ((r - done.toDouble() / total) * 4).coerceIn(-1.5, 1.5); lines += "You finish ${(r * 100).toInt()}% of ${kind.lowercase()}"
+        }
+        // Which you enjoy more, when asked against other kinds.
+        prefs()[kind]?.takeIf { it.second >= 2 }?.let { (w, n) ->
+            shift += ((w.toDouble() / n - 0.5) * 2).coerceIn(-1.0, 1.0); lines += "picked over other kinds $w of $n"
+        }
+        if (lines.isEmpty()) return null
+        return (mean + shift.coerceIn(-2.0, 2.0)) to lines.joinToString(", ")
+    }
+
+    @Volatile private var prefsAt = 0L
+    @Volatile private var prefsKept: Map<String, Pair<Int, Int>> = emptyMap()
+    private fun prefs(): Map<String, Pair<Int, Int>> {
+        if (System.currentTimeMillis() - prefsAt > 30_000) {
+            prefsKept = app.stremiolite.Habits.kindPrefs(app.stremiolite.Events.all()) { app.stremiolite.Kinds.of(it) }
+            prefsAt = System.currentTimeMillis()
+        }
+        return prefsKept
     }
 
     /** What fits now: the kind you usually watch at this hour, and your usual sitting today (minutes). */

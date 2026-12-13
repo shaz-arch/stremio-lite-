@@ -127,6 +127,13 @@ object Habits {
                 .takeIf { it.isNotEmpty() }?.let { p -> Stat("People you keep watching", p.joinToString(" · ") { "${it.key} (${it.value})" }) },
         ))
 
+        // ---- Which you enjoy more: the open question after a score, counted by kind.
+        val prefer = kindPrefs(events, kindOf)
+        if (prefer.isNotEmpty()) out += Section("Which you enjoy more", listOf(
+            Stat("Picked over other kinds", prefer.entries.sortedByDescending { it.value.first.toDouble() / it.value.second }.take(4)
+                .joinToString(" · ") { "${it.key} ${it.value.first} of ${it.value.second}" }, "when asked which of two you enjoyed more"),
+        ))
+
         // ---- Your score against everyone's
         val vs = watched.mapNotNull { t -> val me = scoreOf(t.id); val them = fact(t.id)?.vote; if (me != null && them != null && them > 0) Triple(t, me, them) else null }
         if (vs.size >= 3) {
@@ -341,6 +348,19 @@ object Habits {
             }
         }
         return out
+    }
+
+    /** Each kind's (picked, asked) in "which did you enjoy more" (ties left out). */
+    fun kindPrefs(events: List<Events.Event>, kindOf: (String) -> String?): Map<String, Pair<Int, Int>> {
+        val m = HashMap<String, Pair<Int, Int>>()
+        events.filter { it.kind == "prefer" && '>' in it.id }.forEach { e ->
+            val (w, l) = e.id.split('>').let { it[0] to it.getOrElse(1) { "" } }
+            val kw = kindOf(w); val kl = kindOf(l)
+            if (kw == null || kl == null || kw == kl) return@forEach
+            m[kw] = (m[kw]?.first ?: 0) + 1 to (m[kw]?.second ?: 0) + 1
+            m[kl] = (m[kl]?.first ?: 0) to (m[kl]?.second ?: 0) + 1
+        }
+        return m
     }
 
     /** How often you finish each kind: (finished, started), seasons and films together. */
