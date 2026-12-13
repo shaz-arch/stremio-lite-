@@ -103,3 +103,55 @@ object Threads {
         return emptyList()
     }
 }
+
+/**
+ * Matches: titles that match what a few of your ranked titles have in common (the cast and crew, the
+ * themes, the style), each with how well it matches (0 to 100) and the thread. [modern]: only from the
+ * last eight years or so (no Godfather Part III for a Godfather fan). Gemini finds them; matched to real
+ * titles with TMDB. Not kept (each choice of titles is its own question).
+ */
+object Matches {
+    class Match(val id: String, val type: String, val name: String, val year: String, val percent: Int, val thread: String)
+
+    fun find(gemini: String, tmdb: String, picks: List<Triple<String, String, String>>, modern: Boolean, exclude: Set<String>): List<Match> {
+        if (gemini.isBlank() || picks.isEmpty()) return emptyList()
+        val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val list = picks.joinToString("\n") { (name, year, score) -> "- $name" + (if (year.isNotBlank()) " ($year)" else "") + ": $score/10" }
+        val prompt = "Someone ranked these out of 10:\n$list\n\nSuggest 12 films or TV shows they probably haven't seen that match what these have in common " +
+            "(the people in front of and behind the camera, the themes, the style and feel), weighting the higher scores more. " +
+            (if (modern) "Only titles from ${thisYear - 8} onwards, including ones coming soon; no sequels or remakes of the titles listed. " else "Any era, but no sequels of the titles listed. ") +
+            "For each give \"title\", \"year\" (first release year), \"type\" (\"film\" or \"tv\"), \"match\" (0 to 100: how well it matches their taste, be honest) " +
+            "and \"thread\" (what connects it, at most 10 plain words). Reply with only a JSON array."
+        val body = org.json.JSONObject()
+            .put("contents", org.json.JSONArray().put(org.json.JSONObject().put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", prompt)))))
+            .put("generationConfig", org.json.JSONObject().put("responseMimeType", "application/json").put("temperature", 0.4))
+        for (model in AiSearch.MODELS) {
+            val got = runCatching {
+                Http.sendJson("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent", "POST", body.toString(), 60_000,
+                    mapOf("x-goog-api-key" to gemini.trim()))
+            }.getOrNull() ?: continue
+            val (code, text) = got
+            if (code !in 200..299) { if (code == 400 || code == 403) break else continue }
+            val out = runCatching {
+                org.json.JSONObject(text).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+            }.getOrNull() ?: continue
+            val a = runCatching { org.json.JSONArray(out.trim().removePrefix("```json").removeSuffix("```").trim()) }.getOrNull() ?: continue
+            val res = ArrayList<Match>()
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val t = o.optString("title")
+                if (t.isBlank()) continue
+                val y = o.optString("year").take(4)
+                val tv = o.optString("type").lowercase().startsWith("tv")
+                val hit = ForYou.search(tmdb, t, 6).firstOrNull { p ->
+                    (p.type == "series") == tv && (y.isEmpty() || p.year.isEmpty() || kotlin.math.abs((p.year.toIntOrNull() ?: 0) - (y.toIntOrNull() ?: 0)) <= 1)
+                } ?: continue
+                if (hit.id in exclude || !hit.id.startsWith("tt")) continue
+                res += Match(hit.id, hit.type, hit.name, hit.year, o.optInt("match", 0).coerceIn(0, 100), o.optString("thread").trim().removeSuffix("."))
+            }
+            DebugLog.add("Matches: " + picks.joinToString(", ") { it.first } + " → " + res.joinToString(", ") { "${it.name} ${it.percent}%" })
+            return res.distinctBy { it.id }.sortedByDescending { it.percent }
+        }
+        return emptyList()
+    }
+}

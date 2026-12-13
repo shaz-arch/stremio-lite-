@@ -269,6 +269,8 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is WelcomePage -> WelcomeScreen(tv) { openTitle(it) }
                 is GeniePage -> GenieScreen(tv, { openTitle(it) })
                 is ThreadsPage -> ThreadsScreen(tv) { openTitle(it) }
+                is RankingsPage -> RankingsScreen(tv) { openTitle(it) }
+                is MatchesPage -> MatchesScreen(tv) { openTitle(it) }
                 else -> {}
             }
     } }

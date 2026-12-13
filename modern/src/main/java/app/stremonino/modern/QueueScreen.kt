@@ -1561,6 +1561,11 @@ internal fun BasketHome(
         if (pick == null || tiered || ThreadsModel.seeds().isNotEmpty()) item(key = "rotation") { RotationBanner(pad, onOpen) }
         else if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
         shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
+        // Your rankings: your own scores, and matches from them.
+        item(key = "rankings") {
+            val n = remember(Library.version) { RankModel.all().size }
+            Row(Modifier.padding(horizontal = pad)) { Button(if (n == 0) "Your rankings ›  score what you've watched" else "Your rankings ›  $n ranked") { Pages.open(RankingsPage) } }
+        }
         // Lists in their hours (Evening Movies at 9pm), once they have something in them.
         nowLists.forEach { e -> listShelf(e, pad, onOpen, now = true) }
 

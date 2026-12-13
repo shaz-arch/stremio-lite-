@@ -1201,21 +1201,9 @@ private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (St
             }
             Button("Take it out of ${app.stremiolite.Tiers.name(tier!!)}", Modifier.fillMaxWidth(), kind = Kind.Quiet) { tier = null; whens = emptySet(); save(null, emptySet()); say("Out of your playlists") }
         }
-        // The verdict, apart from the plan above: Loved it, It was fine, Not for me (what threads learn from).
-        val tasteNow = remember(id) { app.stremiolite.Taste.parse(AccountLibrary.raw(app.stremiolite.Taste.ID)).lastOrNull { it.id == id }?.verdict }
-        var v by remember(id) { mutableStateOf(tasteNow ?: when (LikesModel.of(id)) { app.stremiolite.Likes.UP -> app.stremiolite.Taste.UP; app.stremiolite.Likes.DOWN -> app.stremiolite.Taste.DOWN; else -> null }) }
-        Text("HOW WAS IT?", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(app.stremiolite.Taste.UP to "Loved it", app.stremiolite.Taste.MID to "It was fine", app.stremiolite.Taste.DOWN to "Not for me").forEach { (k, label) ->
-                Button(if (v == k) "$label ✓" else label, kind = if (v == k) Kind.Main else Kind.Second) {
-                    v = k
-                    Account.authKey?.let { key -> AccountLibrary.put(key, app.stremiolite.Taste.with(AccountLibrary.raw(app.stremiolite.Taste.ID), id, type, name, k, listOf("said:panel"))) }
-                    // Not for me also keeps it out of suggestions; the others take that off.
-                    LikesModel.set(id, type, name, if (k == app.stremiolite.Taste.DOWN) app.stremiolite.Likes.DOWN else null)
-                    say(when (k) { app.stremiolite.Taste.UP -> "Loved: what's connected to it comes up"; app.stremiolite.Taste.MID -> "Fine: noted"; else -> "Not for me: its world may still come up, with a different feel" })
-                }
-            }
-        }
+        // Your score (apart from the plan above): what threads and matches learn from.
+        Text("YOUR SCORE", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
+        ScoreTitle(id, type, name, f?.year?.take(4).orEmpty(), LocalTv.current, autoFocus = false) { say("Ranked") }
         // Its chance for you, and whether that's right: each answer teaches it (and checks its chances).
         val c = remember(id) { TitleChance.of(id, f?.genres.orEmpty()) }
         if (c != null && Extras.on) {

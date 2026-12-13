@@ -83,21 +83,14 @@ fun SurveyBar(tv: Boolean) {
         Text("YOU WATCHED · ${a.name.uppercase()}", fontFamily = Mono, fontSize = T.small, color = Ink.amber, maxLines = 1)
         when (step) {
             "keep" -> {
-                // The verdict, and for a show: follow it for more (the clearest "I want more of this").
+                // Your score out of 10 (it ranks it among the rest), and for a show: follow it for more.
                 val rec = remember(a) { WaitingModel.record() }
                 var follow by remember(a) { mutableStateOf(a.type == "series" && a.id in app.stremiolite.Following.onPurpose(rec)) }
-                fun done(v: String, note: String) {
-                    if (a.type == "series" && follow && a.id !in app.stremiolite.Following.onPurpose(rec))
-                        AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, a.id, a.name, app.stremiolite.Following.SEASONS))
-                    Survey.save(a, emptyList(), emptyList(), null, emptyList(), said = v); Survey.clear(); Playback.note(note)
+                if (a.type == "series") ToolChip(if (follow) "Follow next season ✓" else "Follow next season", on = follow) {
+                    follow = !follow
+                    if (follow && a.id !in app.stremiolite.Following.onPurpose(rec)) AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, a.id, a.name, app.stremiolite.Following.SEASONS))
                 }
-                Text("How was it?", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button("Loved it", Modifier.focusRequester(focus), primary = true) { done(Taste.UP, "${a.name}: loved") }
-                    Button("It was fine") { done(Taste.MID, "${a.name}: fine") }
-                    Button("Not for me") { step = "not" }
-                }
-                if (a.type == "series") ToolChip(if (follow) "Follow next season ✓" else "Follow next season", on = follow) { follow = !follow }
+                ScoreTitle(a.id, a.type, a.name, "", tv) { Survey.clear(); Playback.note("${a.name}: ranked") }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (Extras.on) Button("Tell us more", kind = Kind.Quiet) { step = "stood" }
                     Button("Skip", kind = Kind.Quiet) { Survey.clear() }

@@ -43,6 +43,8 @@ object InterestsModel {
         val w = LinkedHashMap<String, app.stremiolite.Interests.Liked>()
         fun add(id: String, name: String, weight: Double) { val o = w[id]; if (o == null || o.weight < weight) w[id] = app.stremiolite.Interests.Liked(id, name, weight) }
         Taste.parse(AccountLibrary.raw(Taste.ID)).filter { it.verdict == Taste.UP && it.id != Taste.YOU }.forEach { add(it.id, it.name, 3.0) }
+        // Your rankings, by score (a 9.5 counts most; under 6 not at all).
+        app.stremiolite.Rankings.parse(AccountLibrary.raw(app.stremiolite.Rankings.ID)).filter { it.score >= 6.0 }.forEach { add(it.id, it.name, ((it.score - 5) / 1.5).coerceAtMost(3.4)) }
         TiersModel.all().filter { it.tier in Tiers.PICK }.forEach { add(it.id, it.name, 1.0) }
         runCatching { LikesModel.all() }.getOrDefault(emptyList()).filter { it.verdict == app.stremiolite.Likes.UP }.forEach { add(it.id, it.name, 2.0) }
         runCatching { app.stremiolite.Basket.parse(AccountLibrary.raw(app.stremiolite.Basket.ID)) }.getOrDefault(emptyList()).forEach { add(it.id, it.name, 1.0) }
@@ -260,7 +262,15 @@ object PlaylistGuess {
 object TitleChance {
     class C(val chance: Int, val text: String)
 
-    fun line(id: String, genres: List<String>): String? = of(id, genres)?.text
+    fun line(id: String, genres: List<String>): String? {
+        // Ranked: your own score and its place, in place of a guess.
+        val ranks = app.stremiolite.Rankings.parse(AccountLibrary.raw(app.stremiolite.Rankings.ID))
+        ranks.firstOrNull { it.id == id }?.let { r ->
+            val same = ranks.filter { it.type == r.type }
+            return "Your score ${r.shown} · #${same.indexOfFirst { it.id == id } + 1} of your " + (if (r.type == "movie") "films" else "shows")
+        }
+        return of(id, genres)?.text
+    }
 
     /** Your answer to a chance (in Playlist): about right, more my thing, less my thing. */
     fun answer(id: String, type: String, name: String, said: Int, how: String) {
@@ -365,9 +375,14 @@ object Evidence {
         val taste = Taste.parse(AccountLibrary.raw(Taste.ID)).filter { it.id != Taste.YOU }.asReversed()
         val likes = runCatching { LikesModel.all() }.getOrDefault(emptyList()).asReversed()
         val not = (taste.filter { it.verdict == Taste.DOWN }.map { it.id } + likes.filter { it.verdict == app.stremiolite.Likes.DOWN }.map { it.id }).toHashSet()
+        // Your rankings come first and decide: 8 and up loved, 6 to 7.5 into, under 6 not (best first).
+        val ranks = app.stremiolite.Rankings.parse(AccountLibrary.raw(app.stremiolite.Rankings.ID))
+        val ranked = ranks.mapTo(HashSet()) { it.id }
+        not.removeAll(ranked); ranks.filter { it.score < 6.0 }.forEach { not += it.id }
         val out = LinkedHashMap<String, Title>()
+        ranks.forEach { r -> if (r.id.startsWith("tt")) out[r.id] = Title(r.id, r.type, r.name, app.stremiolite.Rankings.level(r.score)) }
         fun add(id: String, type: String, name: String, level: String) {
-            if (!id.startsWith("tt")) return
+            if (!id.startsWith("tt") || id in ranked) return
             if (level != NOT && id in not) return
             val had = out[id]
             if (had == null || (had.level == INTO && level == LOVED)) out[id] = Title(id, type, name, level)
