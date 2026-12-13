@@ -50,6 +50,7 @@ object RankModel {
      */
     fun score(id: String, type: String, name: String, score: Double, year: String = "") {
         val key = Account.authKey ?: return
+        runCatching { app.stremiolite.Predict.ranked(id, Rankings.clamp(score)) }
         AccountLibrary.put(key, Rankings.set(AccountLibrary.raw(Rankings.ID), id, type, name, score, year))
         val verdict = when (Rankings.level(Rankings.clamp(score))) { "loved" -> app.stremiolite.Taste.UP; "into" -> app.stremiolite.Taste.MID; else -> app.stremiolite.Taste.DOWN }
         AccountLibrary.put(key, app.stremiolite.Taste.with(AccountLibrary.raw(app.stremiolite.Taste.ID), id, type, name, verdict, listOf("score:" + Rankings.clamp(score))))
@@ -161,7 +162,7 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     var open by remember { mutableStateOf<Rankings.Rank?>(null) }
     var adding by remember { mutableStateOf(false) }
     open?.let { r ->
-        PanelShell("${r.name}" + (if (r.year.isNotEmpty()) " (${r.year})" else ""), "Your score ${r.shown}", { open = null }) {
+        PanelShell(Predicted.named(r.name, r.year), "Your score ${r.shown}", { open = null }) {
             ScoreTitle(r.id, r.type, r.name, r.year, tv) { open = null; ver++ }
             Button("Open the title", Modifier.fillMaxWidth(), kind = Kind.Quiet) { open = null; onOpen(Meta(r.id, r.type, r.name, r.year, "", "", emptyList(), "", poster = Library.poster(r.id))) }
         }
@@ -187,7 +188,7 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ScreenTop("Your rankings", tv, back = { Pages.back() },
                     line = if (all.isEmpty()) "Score what you've watched, out of 10. It's your own record, and what you rank highly is what Stremonino looks for more of."
-                    else "${all.size} ranked · " + all.count { it.score >= 8 } + " at 8 or more")
+                    else "${all.size} ranked · " + all.count { it.score >= 8 } + " at 8 or more" + (app.stremiolite.Predict.record()?.let { " · my $it" } ?: ""))
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button("Rank something you've seen", primary = all.isEmpty()) { adding = true }
                     if (all.size >= 2) Button(if (picking) "Find matches (${picked.size})" else "Find matches", primary = picking && picked.isNotEmpty()) {
@@ -208,7 +209,7 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             items(list, key = { head + it.id }) { r ->
                 val place = all.filter { it.type == r.type }.indexOfFirst { it.id == r.id } + 1
                 val on = r.id in picked
-                Button((if (picking) (if (on) "✓  " else "○  ") else "#$place  ") + r.name + (if (r.year.isNotEmpty()) " (${r.year})" else "") + "   " + r.shown,
+                Button((if (picking) (if (on) "✓  " else "○  ") else "#$place  ") + Predicted.named(r.name, r.year) + "   " + r.shown,
                     Modifier.fillMaxWidth(), primary = on) {
                     if (picking) picked = if (on) picked - r.id else picked + r.id else open = r
                 }
@@ -268,7 +269,11 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         val exclude = RankModel.all().mapTo(HashSet()) { it.id } + AccountLibrary.infos().filter { it.lastWatched > 0 || it.filmWatched }.map { it.id }
         ModernPlatform.async({
             app.stremiolite.Matches.find(Shared.text("geminiKey"), Shared.text("tmdbKey"), picks.map { Triple(it.name, it.year, it.shown) }, modern, exclude)
-        }) { r -> got = r.getOrNull().orEmpty() }
+        }) { r ->
+            val list = r.getOrNull().orEmpty()
+            FlavourModel.want(list.map { app.stremiolite.Flavour.Title(it.id, it.name, it.year, it.type) })
+            got = list.sortedByDescending { Predicted.of(it.id)?.score ?: 0.0 }
+        }
     }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -294,8 +299,10 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Poster(meta, tv, caption = "") { onOpen(meta) }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clickable { onOpen(meta) }) {
-                        Text("${m.percent}% match", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.amber)
-                        Text(m.name + (if (m.year.isNotEmpty()) " (${m.year})" else ""), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
+                        val g = remember(m.id) { Predicted.of(m.id) }
+                        Text(if (g != null) "You'd give it ${g.shown}" else "Not enough to guess yet", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title,
+                            color = if (g != null) Ink.amber else Ink.dim)
+                        Text(Predicted.named(m.name, m.year), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
                         if (m.thread.isNotEmpty()) Text(m.thread.replaceFirstChar { it.uppercase() }, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
                         if (!MyQueue.inBasket(m.id)) Button("Put it in my Basket") { MyQueue.toggleBasket(m.id, m.type, m.name, m.year) }
                     }
@@ -303,4 +310,39 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             }
         }
     }
+}
+
+/**
+ * Our predicted score for a title (core [Predict]), from your rankings (or, with none yet, what you've
+ * shown: loved as 8.5, into as 7, not for you as 4), each with its descriptive words, people and the
+ * titles suggested as connected to it. Worked out again at most every few seconds.
+ */
+object Predicted {
+    @Volatile private var cached: Pair<Long, List<app.stremiolite.Predict.Known>>? = null
+
+    private fun known(): List<app.stremiolite.Predict.Known> {
+        cached?.let { if (System.currentTimeMillis() - it.first < 5_000) return it.second }
+        val ranks = RankModel.all()
+        val base: List<Pair<Triple<String, String, String>, Double>> = if (ranks.isNotEmpty()) ranks.map { Triple(it.id, it.type, it.name) to it.score }
+            else Evidence.all().map { Triple(it.id, it.type, it.name) to when (it.level) { Evidence.LOVED -> 8.5; Evidence.INTO -> 7.0; else -> 4.0 } }
+        val k = base.map { (t, s) ->
+            val linked = (app.stremiolite.Threads.known(t.first).orEmpty() + app.stremiolite.Threads.knownNot(t.first).orEmpty()).mapTo(HashSet()) { it.id }
+            app.stremiolite.Predict.Known(t.first, s, app.stremiolite.Flavour.known(t.first).orEmpty().map { it.lowercase() }.toSet(),
+                app.stremiolite.Interests.people(t.first).orEmpty().toSet(), linked)
+        }
+        cached = System.currentTimeMillis() to k
+        return k
+    }
+
+    /** The guess for [id] ("~8"), or null with nothing close enough to go on; kept, so a later ranking checks it. */
+    fun of(id: String, extraTags: List<String> = emptyList()): app.stremiolite.Predict.Guess? {
+        if (RankModel.of(id) != null) return null
+        val g = app.stremiolite.Predict.guess(id, app.stremiolite.Flavour.known(id).orEmpty() + extraTags,
+            app.stremiolite.Interests.people(id).orEmpty(), known(), app.stremiolite.Predict.bias()) ?: return null
+        runCatching { app.stremiolite.Predict.noted(id, g) }
+        return g
+    }
+
+    /** A name with its year, unless the name already has it ("Scrubs (2026)"). */
+    fun named(name: String, year: String) = if (year.isEmpty() || name.contains("($year)")) name else "$name ($year)"
 }

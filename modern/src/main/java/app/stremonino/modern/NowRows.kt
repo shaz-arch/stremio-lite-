@@ -35,10 +35,11 @@ object NowRows {
             app.stremiolite.Bespoke.name(id), app.stremiolite.Bespoke.line(id))
     }
     private fun threadRow(s: ThreadsModel.Seed) = made.getOrPut("thread-" + s.level + s.id) {
-        PosterRow(addon, app.stremiolite.Addon.Catalog("all", "thread-${s.level}-${s.id}", s.heading, emptyList()), s.heading, s.line)
+        PosterRow(addon, app.stremiolite.Addon.Catalog("all", "thread-${s.level}-${s.id}", s.heading, emptyList()), s.heading, "")
     }
     private fun fill(r: PosterRow, items: List<Meta>, captions: Map<String, String>) {
-        if (r.items?.map { it.id } != items.map { it.id }) { r.items = items; r.captions = captions }
+        if (r.items?.map { it.id } != items.map { it.id }) r.items = items
+        if (r.captions != captions) r.captions = captions
     }
 
     /**
@@ -54,7 +55,11 @@ object NowRows {
         ThreadsModel.seeds().forEach { s ->
             val links = ThreadsModel.of(s)?.takeIf { it.isNotEmpty() } ?: return@forEach
             val r = threadRow(s)
-            fill(r, links.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) }, emptyMap())
+            // Our guess at your score under each ("you ~8"), best first; none where there's too little to go on.
+            val guesses = links.associate { it.id to Predicted.of(it.id) }
+            val sorted = links.sortedByDescending { guesses[it.id]?.score ?: 0.0 }
+            fill(r, sorted.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
+                guesses.mapNotNull { (id, g) -> g?.let { id to "you ${it.shown}" } }.toMap())
             out += r
         }
         // With the extras on: Stremonino Bespoke's lists after them.

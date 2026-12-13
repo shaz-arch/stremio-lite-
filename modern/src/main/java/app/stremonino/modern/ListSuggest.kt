@@ -194,7 +194,8 @@ object FlavourModel {
             val liked = app.stremiolite.Taste.parse(app.stremiolite.AccountLibrary.raw(app.stremiolite.Taste.ID)).filter { it.verdict == app.stremiolite.Taste.UP }
             want(TiersModel.all().map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) } +
                 basket.map { app.stremiolite.Flavour.Title(it.id, it.name, it.year, it.type) } +
-                liked.map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) })
+                liked.map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) } +
+                RankModel.all().map { app.stremiolite.Flavour.Title(it.id, it.name, it.year, it.type) })
         }, 90_000)
     }
 }

@@ -269,7 +269,7 @@ object TitleChance {
             val same = ranks.filter { it.type == r.type }
             return "Your score ${r.shown} · #${same.indexOfFirst { it.id == id } + 1} of your " + (if (r.type == "movie") "films" else "shows")
         }
-        return of(id, genres)?.text
+        return Predicted.of(id, genres.map { it.lowercase() })?.let { "You'd give it ${it.shown}" }
     }
 
     /** Your answer to a chance (in Playlist): about right, more my thing, less my thing. */
