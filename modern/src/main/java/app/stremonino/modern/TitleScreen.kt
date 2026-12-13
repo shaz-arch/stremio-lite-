@@ -1174,8 +1174,6 @@ private fun StreamCard(text: String, detail: String, mark: String, picked: Boole
  * Where it fits: the four tiers (the suggested one marked, with why), the optional whens, and Like or
  * Not for me (until the after-watch survey takes their place). Each press counts at once.
  */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
 /** Score: out of 10, in halves (and the chance you'll love it, while it's unscored). */
 @Composable
 private fun ScorePanel(id: String, type: String, name: String, f: Full?, say: (String) -> Unit, close: () -> Unit) {
@@ -1186,6 +1184,7 @@ private fun ScorePanel(id: String, type: String, name: String, f: Full?, say: (S
 }
 
 @Suppress("unused")
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun FitsPanel(id: String, type: String, name: String, f: Full?, say: (String) -> Unit, close: () -> Unit) {
     val e = TiersModel.of(id)
