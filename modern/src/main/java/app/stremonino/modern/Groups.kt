@@ -50,8 +50,7 @@ object GroupsModel {
         cached?.let { if (System.currentTimeMillis() - it.first < 5_000) return it.second }
         val p = ProfileModel.written() ?: return emptyList()
         val ranks = RankModel.all()
-        fun plain(s: String) = s.lowercase().replace(Regex("\\s*\\(\\d{4}\\)"), "").trim()
-        val groups = p.groups.map { g -> g to ranks.filter { r -> g.titles.any { plain(it) == plain(r.name) } }.toMutableList() }
+        val groups = p.groups.map { g -> g to ranks.filter { r -> g.titles.any { app.stremiolite.Profile.same(it, r.name) } }.toMutableList() }
         // Scored since the profile was written: into the group it's closest to (fairly close only).
         val placed = groups.flatMap { it.second }.mapTo(HashSet()) { it.id }
         ranks.filter { it.id !in placed }.forEach { r ->

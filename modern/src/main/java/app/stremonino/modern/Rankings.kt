@@ -68,8 +68,12 @@ object RankModel {
     fun remove(id: String) { Account.authKey?.let { AccountLibrary.put(it, Rankings.remove(AccountLibrary.raw(Rankings.ID), id)) } }
 
     /** Scored the same (or half a point either side) as [r]: the one to compare it with. */
-    fun neighbour(r: Rankings.Rank): Rankings.Rank? =
-        all().filter { it.id != r.id && it.type == r.type && kotlin.math.abs(it.score - r.score) <= 0.5 }.minByOrNull { kotlin.math.abs(it.score - r.score) }
+    fun neighbour(r: Rankings.Rank): Rankings.Rank? {
+        // Scored about the same: the one most like it (Spider-Man against Fantastic 4, not a sports documentary), else the same kind.
+        val near = all().filter { it.id != r.id && kotlin.math.abs(it.score - r.score) <= 0.5 }
+        val alike = near.map { it to (Predicted.closeTo(r.id, setOf(it.id)) ?: 0.0) }.filter { it.second >= 0.4 }.maxByOrNull { it.second }?.first
+        return alike ?: near.filter { it.type == r.type }.minByOrNull { kotlin.math.abs(it.score - r.score) }
+    }
 
     /** Its year, when the details are known. */
     fun yearOf(type: String, id: String): String = runCatching { app.stremiolite.TitleDetails.known(type, id.substringBefore(':'))?.year?.take(4) }.getOrNull().orEmpty()
@@ -376,9 +380,8 @@ object Predicted {
      */
     private fun groups(ranks: List<app.stremiolite.Rankings.Rank>): List<app.stremiolite.Predict.Known> {
         val p = ProfileModel.written() ?: return emptyList()
-        fun plain(s: String) = s.lowercase().replace(Regex("\\s*\\(\\d{4}\\)"), "").trim()
         return p.groups.mapNotNull { g ->
-            val members = ranks.filter { r -> g.titles.any { plain(it) == plain(r.name) } }
+            val members = ranks.filter { r -> g.titles.any { app.stremiolite.Profile.same(it, r.name) } }
             if (members.isEmpty() || g.markers.isEmpty()) return@mapNotNull null
             val linked = members.flatMap { app.stremiolite.Threads.known(it.id).orEmpty() }.mapTo(HashSet()) { it.id }
             app.stremiolite.Predict.Known("group:" + g.name, members.map { it.score }.average(), g.markers.toSet(), emptySet(), linked,

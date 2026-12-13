@@ -40,7 +40,7 @@ object ProfileModel {
         if (ranks.size < 3) return false
         val w = written() ?: return true
         // Written the old, wordier way: written again, plainly.
-        if (w.v < 3) return true
+        if (w.v < 4) return true
         return Profile.changes(w.from, Profile.signature(ranks)) >= 3
     }
 
@@ -123,7 +123,7 @@ fun ProfileScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                     Text(g.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
                     Text(g.line, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
                     if (g.titles.isNotEmpty()) Text(g.titles.joinToString(" · "), fontFamily = Mono, fontSize = T.small, color = Ink.amber)
-                    val members = ranks.filter { r -> g.titles.any { it.lowercase().replace(Regex("\\s*\\(\\d{4}\\)"), "").trim() == r.name.lowercase().replace(Regex("\\s*\\(\\d{4}\\)"), "").trim() } }
+                    val members = ranks.filter { r -> g.titles.any { app.stremiolite.Profile.same(it, r.name) } }
                     if (members.isNotEmpty()) Button("More like this") { MatchesPage.picked = members; Pages.open(MatchesPage) }
                 }
             }
