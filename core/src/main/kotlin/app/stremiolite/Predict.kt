@@ -48,6 +48,10 @@ object Predict {
 
     private fun band(p: Int) = when { p >= 85 -> 3; p >= 70 -> 2; p >= 50 -> 1; else -> 0 }
 
+    /** How close [id] (its [tags], [people], fingerprint [vec]) is to [k], 0 to 1. */
+    fun closeness(id: String, tags: List<String>, people: List<String>, vec: FloatArray?, k: Known): Double =
+        close(tags.map { it.lowercase().trim() }.filter { it.isNotEmpty() }.toSet(), people.filter { it != "-" }.toSet(), vec, k, id)
+
     private fun close(tc: Set<String>, pc: Set<String>, vc: FloatArray?, k: Known, id: String): Double {
         val shared = tc.count { t -> k.tags.any { it == t || (t.length >= 5 && (it.contains(t) || t.contains(it))) } }
         val tag = if (tc.isEmpty() || k.tags.isEmpty()) 0.0 else (shared.toDouble() / maxOf(4, minOf(tc.size, k.tags.size))).coerceAtMost(1.0)

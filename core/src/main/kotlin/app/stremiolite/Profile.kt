@@ -49,8 +49,9 @@ object Profile {
             "Write their viewing profile, speaking to them as \"you\", in plain, simple British English, the way a friend who knows films would sum them up " +
             "so they could explain their own taste to someone else. No flowery or fancy words. " +
             "Use the scores: high ones are what they love, low ones what didn't work. Reply with only a JSON object with:\n" +
-            "\"groups\": 3 to 6 groups the titles fall into by what really links them (not just genre), each with \"name\" (2 or 3 plain words, " +
-            "like \"Grown-up animation\" or \"Big-screen adrenaline\"), \"line\" (under 12 words on what links them, like \"serious, high-stakes stories told in bold, stylised animation\"), " +
+            "\"groups\": 3 to 6 groups the titles fall into by what they plainly are: the subject and the kind of show or film first " +
+            "(like \"Sports documentaries\", \"Grown-up animation\", \"Reality TV\", \"Crime dramas\"), so anyone would agree at a glance which group a title is in; " +
+            "never group by an abstract theme that cuts across different kinds of title. Each with \"name\" (2 or 3 plain words), \"line\" (under 12 words on what links them, like \"serious, high-stakes stories told in bold, stylised animation\"), " +
             "\"titles\" (the titles from the list in it, as written above, a title may be in two), " +
             "and \"markers\" (6 to 8 lowercase words or short phrases for the themes, feel and subjects a new title would need to share to belong);\n" +
             "\"through\": 2 to 4 phrases of 2 to 4 plain words each for what runs through everything you love;\n" +
@@ -71,7 +72,7 @@ object Profile {
             }.getOrNull() ?: continue
             val o = runCatching { JSONObject(out.trim().removePrefix("```json").removeSuffix("```").trim()) }.getOrNull() ?: continue
             if (o.optJSONArray("groups") == null) continue
-            o.put("from", signature(ranks)).put("at", System.currentTimeMillis()).put("v", 2)
+            o.put("from", signature(ranks)).put("at", System.currentTimeMillis()).put("v", 3)
             DebugLog.add("Profile: written from ${ranks.size} rankings (${o.optJSONArray("groups")?.length() ?: 0} groups)")
             return record(base, o)
         }

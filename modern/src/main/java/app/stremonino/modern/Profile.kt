@@ -40,7 +40,7 @@ object ProfileModel {
         if (ranks.size < 3) return false
         val w = written() ?: return true
         // Written the old, wordier way: written again, plainly.
-        if (w.v < 2) return true
+        if (w.v < 3) return true
         return Profile.changes(w.from, Profile.signature(ranks)) >= 3
     }
 
