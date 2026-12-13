@@ -159,20 +159,30 @@ object FlavourModel {
     var version by androidx.compose.runtime.mutableIntStateOf(0)
         private set
 
+    /** What a title's meaning fingerprint is made from: its name, year, kind, tags and (when known) description. */
+    fun fingerprintOf(t: app.stremiolite.Flavour.Title): app.stremiolite.Embed.Title {
+        val about = runCatching { app.stremiolite.TitleDetails.known(t.type, t.id)?.description }.getOrNull().orEmpty()
+        return app.stremiolite.Embed.Title(t.id, app.stremiolite.Embed.text(t.name, t.year, t.type, app.stremiolite.Flavour.known(t.id).orEmpty(), about))
+    }
+
     /** One title described straight away (a title page you've just opened), ahead of the queue. */
     fun now(t: app.stremiolite.Flavour.Title) {
-        if (!t.id.startsWith("tt") || (app.stremiolite.Flavour.known(t.id) != null && app.stremiolite.Interests.people(t.id) != null)) return
+        if (!t.id.startsWith("tt") || (app.stremiolite.Flavour.known(t.id) != null && app.stremiolite.Interests.people(t.id) != null &&
+                (Shared.text("geminiKey").isBlank() || app.stremiolite.Embed.known(t.id) != null))) return
         val gemini = Shared.text("geminiKey"); val tmdb = Shared.text("tmdbKey")
         if (gemini.isBlank() && tmdb.isBlank()) return
         ModernPlatform.async({
             if (tmdb.isNotBlank()) runCatching { app.stremiolite.Interests.fetch(tmdb, listOf(t)) }
             if (app.stremiolite.Flavour.known(t.id) == null) { if (gemini.isNotBlank()) app.stremiolite.Flavour.describe(gemini, listOf(t)) else app.stremiolite.Flavour.keywords(tmdb, listOf(t)) }
+            if (gemini.isNotBlank()) runCatching { app.stremiolite.Embed.fetch(gemini, listOf(fingerprintOf(t))) }
         }) { version++ }
     }
 
     @Synchronized fun want(titles: List<app.stremiolite.Flavour.Title>) {
         if (Shared.text("geminiKey").isBlank() && Shared.text("tmdbKey").isBlank()) return
-        titles.filter { it.id.startsWith("tt") && (app.stremiolite.Flavour.known(it.id) == null || app.stremiolite.Interests.people(it.id) == null) }
+        val fingerprints = Shared.text("geminiKey").isNotBlank()
+        titles.filter { it.id.startsWith("tt") && (app.stremiolite.Flavour.known(it.id) == null || app.stremiolite.Interests.people(it.id) == null ||
+            (fingerprints && app.stremiolite.Embed.known(it.id) == null)) }
             .forEach { waiting.putIfAbsentCompat(it.id, it) }
         kick()
     }
@@ -194,7 +204,10 @@ object FlavourModel {
         ModernPlatform.async({
             // Who's in them too (for your interests in people), with the TMDB key.
             if (tmdb.isNotBlank()) runCatching { app.stremiolite.Interests.fetch(tmdb, batch) }
-            if (gemini.isNotBlank()) app.stremiolite.Flavour.describe(gemini, batch) else app.stremiolite.Flavour.keywords(tmdb, batch)
+            val n = if (gemini.isNotBlank()) app.stremiolite.Flavour.describe(gemini, batch.filter { app.stremiolite.Flavour.known(it.id) == null })
+                else app.stremiolite.Flavour.keywords(tmdb, batch)
+            if (gemini.isNotBlank()) runCatching { app.stremiolite.Embed.fetch(gemini, batch.map { fingerprintOf(it) }) }
+            n
         }) { r ->
             app.stremiolite.DebugLog.add("Flavour (" + (if (gemini.isNotBlank()) "Gemini" else "TMDB keywords") + "): ${r.getOrNull() ?: 0} of ${batch.size} described" + (r.exceptionOrNull()?.let { " (" + it.message + ")" } ?: ""))
             version++

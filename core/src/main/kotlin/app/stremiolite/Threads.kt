@@ -45,10 +45,10 @@ object Threads {
      * [not]: you tried it and it wasn't for you, but its world may still be: titles in the same world
      * (creator, subject, setting) with a different feel ("Not MobLand, but…"). Kept apart from the others.
      */
-    fun find(gemini: String, tmdb: String, id: String, type: String, name: String, year: String, not: Boolean = false): List<Link> {
+    fun find(gemini: String, tmdb: String, id: String, type: String, name: String, year: String, not: Boolean = false, about: String = ""): List<Link> {
         val key = (if (not) "not:" else "") + id
         known(key)?.let { return it }
-        val links = if (gemini.isNotBlank()) ask(gemini, tmdb, type, name, year, not) else if (not) emptyList() else
+        val links = if (gemini.isNotBlank()) ask(gemini, tmdb, type, name, year, not, about) else if (not) emptyList() else
             ForYou.like(tmdb, ForYou.Seed(id, type, name), 8).map { Link(it.id, it.type, it.name, it.year, "") }
         val clean = links.filter { it.id.startsWith("tt") && it.id != id }.distinctBy { it.id }
         if (clean.isNotEmpty()) keep(key, clean)
@@ -57,7 +57,8 @@ object Threads {
 
     fun knownNot(id: String) = known("not:$id")
 
-    private fun ask(gemini: String, tmdb: String, type: String, name: String, year: String, not: Boolean): List<Link> {
+    /** [about]: what's known of the person (their profile, top and bottom scores, what to leave out), so the picks are theirs. */
+    private fun ask(gemini: String, tmdb: String, type: String, name: String, year: String, not: Boolean, about: String): List<Link> {
         val what = if (type == "movie") "film" else "TV show"
         val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val named = "the $what \"$name\"" + (if (year.isNotBlank()) " ($year)" else "")
@@ -66,7 +67,8 @@ object Threads {
         else "Someone loved $named. Suggest 8 films or TV shows they would love for the same deeper reason: " +
             "the same creator's world, the same themes, the same heart or feel, even across genres (the link a friend who's seen both would make, " +
             "not just the same genre). "
-        val prompt = ask + "Strongly prefer titles from ${thisYear - 4} onwards, including new seasons and ones coming soon. " +
+        val prompt = ask + (if (about.isNotBlank()) "\n\nAbout this person: $about\n\n" else "") +
+            "Make the 8 varied, not all the same kind. Strongly prefer titles from ${thisYear - 4} onwards, including new seasons and ones coming soon. " +
             "For each, the thread that connects them in at most 10 plain words. Reply with only a JSON array of objects with " +
             "\"title\", \"year\" (first release year) , \"type\" (\"film\" or \"tv\") and \"thread\"."
         val body = JSONObject()

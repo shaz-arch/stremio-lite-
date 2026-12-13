@@ -14,7 +14,7 @@ object Predict {
     private const val STORE = "predicted"
 
     /** One of your ranked titles, as the guess sees it. */
-    class Known(val id: String, val score: Double, val tags: Set<String>, val people: Set<String>, val linked: Set<String>)
+    class Known(val id: String, val score: Double, val tags: Set<String>, val people: Set<String>, val linked: Set<String>, val vec: FloatArray? = null)
 
     /** The guess: the score you'd give it, and the chance you'll love it (give it 8 or more), 1 to 99. */
     class Guess(val score: Double, val sure: Boolean, val percent: Int = 50) {
@@ -46,21 +46,24 @@ object Predict {
 
     private fun band(p: Int) = when { p >= 85 -> 3; p >= 70 -> 2; p >= 50 -> 1; else -> 0 }
 
-    private fun close(tc: Set<String>, pc: Set<String>, k: Known, id: String): Double {
+    private fun close(tc: Set<String>, pc: Set<String>, vc: FloatArray?, k: Known, id: String): Double {
         val shared = tc.count { t -> k.tags.any { it == t || (t.length >= 5 && (it.contains(t) || t.contains(it))) } }
         val tag = if (tc.isEmpty() || k.tags.isEmpty()) 0.0 else (shared.toDouble() / maxOf(4, minOf(tc.size, k.tags.size))).coerceAtMost(1.0)
+        // Meaning fingerprints, when both have one: alike in meaning even with no word in common.
+        val meaning = if (vc != null && k.vec != null) ((Embed.like(vc, k.vec) - 0.55) / 0.33).coerceIn(0.0, 1.0) else -1.0
+        val base = if (meaning >= 0) maxOf(meaning * 0.85, tag * 0.7) else tag * 0.7
         val people = (pc.count { it in k.people } * 0.35).coerceAtMost(0.7)
         val link = if (id in k.linked) 0.4 else 0.0
-        return (tag * 0.7 + people + link).coerceAtMost(1.0)
+        return (base + people + link).coerceAtMost(1.0)
     }
 
     /** The guess for [id] (its [tags] and [people]) from [known], or null with nothing close enough. */
-    fun guess(id: String, tags: List<String>, people: List<String>, known: List<Known>, bias: Double): Guess? {
+    fun guess(id: String, tags: List<String>, people: List<String>, known: List<Known>, bias: Double, vec: FloatArray? = null): Guess? {
         if (known.isEmpty()) return null
         val tc = tags.map { it.lowercase().trim() }.filter { it.isNotEmpty() }.toSet()
         val pc = people.filter { it != "-" }.toSet()
         var sum = 0.0; var weight = 0.0
-        known.forEach { k -> if (k.id != id) { val c = close(tc, pc, k, id); val w = c * c; sum += w * k.score; weight += w } }
+        known.forEach { k -> if (k.id != id) { val c = close(tc, pc, vec, k, id); val w = c * c; sum += w * k.score; weight += w } }
         if (weight < 0.12) return null
         val mean = known.map { it.score }.average()
         val raw = (sum + 0.3 * mean) / (weight + 0.3) + bias

@@ -438,6 +438,24 @@ object ThreadsModel {
     /** The thread from something you've shown to [id] ("Like The Gentlemen: …"), if there is one. */
     fun to(id: String): String? = app.stremiolite.Threads.threadTo(id, seeds().filter { it.level != Evidence.NOT }.map { it.id to it.name })
 
+    /**
+     * What Gemini is told about you with each question: what runs through what you love (your profile),
+     * your top and bottom scores, and what not to suggest (ranked, watched, already in another row).
+     */
+    private fun about(except: String): String {
+        val ranks = RankModel.all()
+        val p = ProfileModel.written()
+        val seen = (ranks.map { it.name } +
+            AccountLibrary.infos().filter { it.lastWatched > 0 || it.filmWatched }.sortedByDescending { it.lastWatched }.take(40).map { it.name } +
+            seeds().filter { it.id != except }.flatMap { app.stremiolite.Threads.known(it.id).orEmpty().map { l -> l.name } }).distinct().take(80)
+        return buildString {
+            p?.through?.takeIf { it.isNotEmpty() }?.let { append("What runs through what they love: ${it.joinToString(", ")}. ") }
+            ranks.filter { it.score >= 8 }.take(6).takeIf { it.isNotEmpty() }?.let { append("Their top scores: ${it.joinToString(", ") { r -> "${r.name} ${r.shown}/10" }}. ") }
+            ranks.filter { it.score < 6 }.take(4).takeIf { it.isNotEmpty() }?.let { append("Not for them: ${it.joinToString(", ") { r -> "${r.name} ${r.shown}/10" }}. ") }
+            if (seen.isNotEmpty()) append("Don't suggest any of these (seen or already suggested): ${seen.joinToString("; ")}.")
+        }
+    }
+
     /** Finds the threads not found yet, one title at a time. */
     fun ensure() {
         if (busy) return
@@ -445,7 +463,9 @@ object ThreadsModel {
         if (tmdb.isBlank()) return
         val todo = seeds().firstOrNull { knownFor(it) == null && (it.level + it.id) !in tried } ?: return
         busy = true; tried += todo.level + todo.id
-        ModernPlatform.async({ app.stremiolite.Threads.find(gemini, tmdb, todo.id, todo.type, todo.name, "", not = todo.level == Evidence.NOT) }) { r ->
+        val about = about(todo.id)
+        val year = RankModel.of(todo.id)?.year.orEmpty()
+        ModernPlatform.async({ app.stremiolite.Threads.find(gemini, tmdb, todo.id, todo.type, todo.name, year, not = todo.level == Evidence.NOT, about = about) }) { r ->
             busy = false
             r.getOrNull()?.let { links -> FlavourModel.want(links.map { Flavour.Title(it.id, it.name, it.year, it.type) }) }
             version++

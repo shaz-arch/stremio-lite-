@@ -328,7 +328,7 @@ object Predicted {
         val k = base.map { (t, s) ->
             val linked = (app.stremiolite.Threads.known(t.first).orEmpty() + app.stremiolite.Threads.knownNot(t.first).orEmpty()).mapTo(HashSet()) { it.id }
             app.stremiolite.Predict.Known(t.first, s, app.stremiolite.Flavour.known(t.first).orEmpty().map { it.lowercase() }.toSet(),
-                app.stremiolite.Interests.people(t.first).orEmpty().toSet(), linked)
+                app.stremiolite.Interests.people(t.first).orEmpty().toSet(), linked, app.stremiolite.Embed.known(t.first))
         } + groups(ranks)
         cached = System.currentTimeMillis() to k
         return k
@@ -345,7 +345,8 @@ object Predicted {
             val members = ranks.filter { r -> g.titles.any { plain(it) == plain(r.name) } }
             if (members.isEmpty() || g.markers.isEmpty()) return@mapNotNull null
             val linked = members.flatMap { app.stremiolite.Threads.known(it.id).orEmpty() }.mapTo(HashSet()) { it.id }
-            app.stremiolite.Predict.Known("group:" + g.name, members.map { it.score }.average(), g.markers.toSet(), emptySet(), linked)
+            app.stremiolite.Predict.Known("group:" + g.name, members.map { it.score }.average(), g.markers.toSet(), emptySet(), linked,
+                app.stremiolite.Embed.mean(members.mapNotNull { app.stremiolite.Embed.known(it.id) }))
         }
     }
 
@@ -353,7 +354,7 @@ object Predicted {
     fun of(id: String, extraTags: List<String> = emptyList(), year: String = ""): app.stremiolite.Predict.Guess? {
         if (RankModel.of(id) != null) return null
         var g = app.stremiolite.Predict.guess(id, app.stremiolite.Flavour.known(id).orEmpty() + extraTags,
-            app.stremiolite.Interests.people(id).orEmpty(), known(), app.stremiolite.Predict.bias()) ?: return null
+            app.stremiolite.Interests.people(id).orEmpty(), known(), app.stremiolite.Predict.bias(), app.stremiolite.Embed.known(id)) ?: return null
         // Made before the era you go for: a point lower (your profile's observation).
         val from = ProfileModel.written()?.modernFrom ?: 0
         val y = year.take(4).toIntOrNull()
