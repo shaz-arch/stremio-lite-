@@ -72,6 +72,23 @@ object HabitsModel {
         app.stremiolite.Habits.Library(i.id, i.type, i.name, i.filmWatched || (i.type == "series" && i.lastWatched > 0), maxOf(i.timesWatched, i.flaggedWatched), i.watchedMs, i.lastWatched)
     }
 
+    // Worked out in the background (it reads the logs and every title's facts) and kept a minute: the
+    // Basket and the lab only read what's kept, so opening them never waits for it.
+    var kept by androidx.compose.runtime.mutableStateOf<List<app.stremiolite.Habits.Section>>(emptyList())
+        private set
+    var keptLines by androidx.compose.runtime.mutableStateOf<List<String>>(emptyList())
+        private set
+    @Volatile private var keptAt = 0L
+    @Volatile private var working = false
+    fun refresh(force: Boolean = false) {
+        if (working || (!force && System.currentTimeMillis() - keptAt < 60_000)) return
+        working = true
+        ModernPlatform.async({ val s = sections(); s to app.stremiolite.Habits.highlights(s) }) { r ->
+            working = false; keptAt = System.currentTimeMillis()
+            r.getOrNull()?.let { (s, l) -> kept = s; keptLines = l }
+        }
+    }
+
     fun sections(): List<app.stremiolite.Habits.Section> {
         val lib = lib()
         val log = app.stremiolite.ViewLog.all()
@@ -83,14 +100,19 @@ object HabitsModel {
             { app.stremiolite.Facts.known(it) }, { RankModel.of(it)?.score })
     }
 
-    fun highlights(): List<String> = app.stremiolite.Habits.highlights(sections())
+    fun highlights(): List<String> { refresh(); return keptLines }
 
     fun dayParts() = app.stremiolite.Habits.dayParts(app.stremiolite.ViewLog.all())
     fun seasons() = app.stremiolite.Habits.seasons(app.stremiolite.ViewLog.all()) { id, s -> app.stremiolite.Facts.known(id)?.seasons?.get(s) }
 
     class Year(val topId: String, val headline: String, val line: String)
     /** This year so far: hours, the kind you watched most, and the title you spent longest on (for its picture). */
+    @Volatile private var yearKept: Pair<Long, Year?>? = null
     fun year(): Year? {
+        yearKept?.let { if (System.currentTimeMillis() - it.first < 60_000) return it.second }
+        return yearNow().also { yearKept = System.currentTimeMillis() to it }
+    }
+    private fun yearNow(): Year? {
         val start = java.util.Calendar.getInstance().apply { set(java.util.Calendar.DAY_OF_YEAR, 1); set(java.util.Calendar.HOUR_OF_DAY, 0) }.timeInMillis
         val l = lib().filter { it.watched && it.last >= start && it.id.startsWith("tt") }
         if (l.isEmpty()) return null
@@ -176,6 +198,23 @@ object Habit {
 
 /** A pick from the Taste lab: your groups' matches and what's connected to what you loved, unseen and unscored. */
 object LabPicks {
+    // The picks (and the one for now), worked out in the background and kept a minute.
+    var kept by androidx.compose.runtime.mutableStateOf<List<Meta>>(emptyList())
+        private set
+    var forNowKept by androidx.compose.runtime.mutableStateOf<Meta?>(null)
+        private set
+    @Volatile private var keptAt = 0L
+    @Volatile private var working = false
+    fun refresh(force: Boolean = false) {
+        if (working || (!force && System.currentTimeMillis() - keptAt < 60_000)) return
+        working = true
+        ModernPlatform.async({ all() to forNow() }) { r ->
+            working = false; keptAt = System.currentTimeMillis()
+            r.getOrNull()?.let { (a, n) -> kept = a; forNowKept = n }
+        }
+    }
+    fun shuffle(current: String?): Meta? = kept.filter { it.id != current }.randomOrNull()
+
     fun all(): List<Meta> {
         val ranked = RankModel.all().mapTo(HashSet()) { it.id }
         fun seen(id: String) = Library.info(id)?.let { it.filmWatched || it.lastWatched > 0 } == true
@@ -213,7 +252,8 @@ fun TasteLabScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
     @Suppress("UNUSED_VARIABLE") val gv = GroupsModel.version
     LaunchedEffect(Unit) { GroupsModel.ensure(); ThreadsModel.ensure() }
-    val highlights = remember(fv) { HabitsModel.highlights() }
+    LaunchedEffect(fv) { HabitsModel.refresh(force = true) }
+    val highlights = HabitsModel.keptLines
     val groups = remember(fv, gv) { GroupsModel.rows() }
     val n = remember { RankModel.all().size }
     val ranks = remember { RankModel.all().sortedByDescending { it.score } }
@@ -309,7 +349,8 @@ private fun LabCard(title: String, line: String, art: List<Pair<String, String>>
 @Composable
 fun HabitsScreen(tv: Boolean) {
     @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
-    val sections = remember(fv) { HabitsModel.sections() }
+    LaunchedEffect(fv) { HabitsModel.refresh(force = true) }
+    val sections = HabitsModel.kept
     val since = remember { app.stremiolite.ViewLog.since() }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -323,8 +364,10 @@ fun HabitsScreen(tv: Boolean) {
         }
         item { YourYear() }
         item {
-            val parts = remember { HabitsModel.dayParts() }
-            val (fin, started) = remember(fv) { HabitsModel.seasons() }
+            val parts = androidx.compose.runtime.produceState(emptyList<Pair<String, Int>>()) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { HabitsModel.dayParts() } }.value
+            val (fin, started) = androidx.compose.runtime.produceState(0 to 0, fv) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { HabitsModel.seasons() } }.value
             if (parts.sumOf { it.second } > 0 || started > 0) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (parts.sumOf { it.second } > 0) { Text("WHEN YOU WATCH", fontFamily = Mono, fontSize = T.small, color = Ink.amber); WhenBar(parts) }
@@ -357,12 +400,13 @@ fun TrendCard(tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
     @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
     @Suppress("UNUSED_VARIABLE") val gv = GroupsModel.version
     @Suppress("UNUSED_VARIABLE") val tv2 = ThreadsModel.version
-    val lines = remember(fv) { HabitsModel.highlights() }
-    val picks = remember(gv, tv2) { LabPicks.all() }
+    LaunchedEffect(fv, gv, tv2) { HabitsModel.refresh(); LabPicks.refresh() }
+    val lines = HabitsModel.keptLines
+    val picks = LabPicks.kept
     val top = remember { RankModel.all().sortedByDescending { it.score }.take(3) }
     var at by remember { mutableStateOf(0) }
     LaunchedEffect(lines.size) { if (lines.size < 2) return@LaunchedEffect; while (true) { kotlinx.coroutines.delay(7_000); at = (at + 1) % lines.size } }
-    var pick by remember(picks.size) { mutableStateOf(LabPicks.forNow() ?: picks.randomOrNull()) }
+    var pick by remember(picks.size, LabPicks.forNowKept?.id) { mutableStateOf(LabPicks.forNowKept ?: picks.randomOrNull()) }
     LaunchedEffect(pick?.id) { pick?.let { runCatching { app.stremiolite.Events.offer(listOf(it.id)) } } }
     Column(Modifier.padding(horizontal = pad).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.raised).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -422,7 +466,9 @@ fun GroupBackdrop(group: String, id: String, type: String, count: Int) {
 @Composable
 fun YourYear(open: (() -> Unit)? = null) {
     @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
-    val y = remember(fv) { HabitsModel.year() } ?: return
+    val y = androidx.compose.runtime.produceState<HabitsModel.Year?>(null, fv) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { HabitsModel.year() }.getOrNull() }
+    }.value ?: return
     val shape = RoundedCornerShape(16.dp)
     val ring = rememberFocus()
     Box(Modifier.fillMaxWidth().height(190.dp).focusLook(ring, shape).clip(shape).background(Ink.raised)

@@ -1789,9 +1789,10 @@ class Slide(val id: String, val type: String, val name: String, val label: Strin
 private fun billboard(all: Map<WFolder, List<Queue.Item>>): List<Slide> {
     @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
     @Suppress("UNUSED_VARIABLE") val gv = GroupsModel.version
-    val lines = remember(fv) { runCatching { HabitsModel.highlights() }.getOrDefault(emptyList()) }
-    val picks = remember(gv) { runCatching { LabPicks.all() }.getOrDefault(emptyList()) }
-    val pick = remember(picks.size) { LabPicks.forNow() ?: picks.randomOrNull() }
+    // Only what's kept (worked out in the background): opening the Basket never waits for it.
+    LaunchedEffect(fv, gv) { HabitsModel.refresh(); LabPicks.refresh() }
+    val lines = HabitsModel.keptLines
+    val pick = LabPicks.forNowKept
     LaunchedEffect(pick?.id) { pick?.let { runCatching { app.stremiolite.Events.offer(listOf(it.id)) } } }
     val trend = remember(lines.size) { lines.randomOrNull() }
     val out = ArrayList<Slide>()
@@ -1802,8 +1803,7 @@ private fun billboard(all: Map<WFolder, List<Queue.Item>>): List<Slide> {
     from(WFolder.WAITING, "COMING BACK")
     from(WFolder.CHECKOUT, "IN CHECKOUT")
     if (trend != null) out += Slide("", "", trend.substringAfter(": ").substringBefore(" ("), "YOUR TRENDS", trend.substringBefore(": ")) { Pages.open(HabitsPage) }
-    if (pick != null) out += Slide(pick.id, pick.type, pick.name, "A PICK FOR " + Habit.moment().uppercase(),
-        listOfNotNull(Habit.now().first?.let { "what you usually watch now" }, "from your Taste lab").joinToString(" · "))
+    if (pick != null) out += Slide(pick.id, pick.type, pick.name, "A PICK FOR " + Habit.moment().uppercase(), "from your Taste lab")
     return out.distinctBy { it.id.ifEmpty { it.label } }
 }
 

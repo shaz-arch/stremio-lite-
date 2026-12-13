@@ -79,8 +79,9 @@ object NowRows {
             // Only when what's in it has changed (this runs while Browse is laid out).
             if (r.items?.map { it.id } != items.map { it.id }) {
                 r.items = items.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) }
-                r.captions = items.associate { it.id to Predicted.top10(it) }
-                runCatching { app.stremiolite.Events.offer(items.map { it.id }) }
+                // Its place now; the Taste lab's chance added in the background (never holding Browse up).
+                r.captions = items.associate { e -> e.id to listOfNotNull(if (e.rank > 0) e.rank.toString() + (if (e.moved.isNotEmpty()) " ${e.moved}" else "") else null, e.note.ifEmpty { null }).joinToString(" · ") }
+                ModernPlatform.async({ app.stremiolite.Events.offer(items.map { it.id }); items.associate { it.id to Predicted.top10(it) } }) { res -> res.getOrNull()?.let { r.captions = it } }
             }
             r
         }
