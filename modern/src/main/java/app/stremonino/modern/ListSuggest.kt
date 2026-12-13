@@ -155,6 +155,20 @@ object FlavourModel {
     @Volatile private var busy = false
     private var hour = 0L
     private var sent = 0
+    /** Goes up as titles are described, so guesses on screen fill in. */
+    var version by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    /** One title described straight away (a title page you've just opened), ahead of the queue. */
+    fun now(t: app.stremiolite.Flavour.Title) {
+        if (!t.id.startsWith("tt") || (app.stremiolite.Flavour.known(t.id) != null && app.stremiolite.Interests.people(t.id) != null)) return
+        val gemini = Shared.text("geminiKey"); val tmdb = Shared.text("tmdbKey")
+        if (gemini.isBlank() && tmdb.isBlank()) return
+        ModernPlatform.async({
+            if (tmdb.isNotBlank()) runCatching { app.stremiolite.Interests.fetch(tmdb, listOf(t)) }
+            if (app.stremiolite.Flavour.known(t.id) == null) { if (gemini.isNotBlank()) app.stremiolite.Flavour.describe(gemini, listOf(t)) else app.stremiolite.Flavour.keywords(tmdb, listOf(t)) }
+        }) { version++ }
+    }
 
     @Synchronized fun want(titles: List<app.stremiolite.Flavour.Title>) {
         if (Shared.text("geminiKey").isBlank() && Shared.text("tmdbKey").isBlank()) return
@@ -169,7 +183,7 @@ object FlavourModel {
         if (busy || waiting.isEmpty()) return
         val now = System.currentTimeMillis() / 3_600_000L
         if (now != hour) { hour = now; sent = 0 }
-        if (sent >= 10) return
+        if (sent >= 40) return
         sent++
         busy = true
         val batch = waiting.values.take(25)
@@ -183,7 +197,8 @@ object FlavourModel {
             if (gemini.isNotBlank()) app.stremiolite.Flavour.describe(gemini, batch) else app.stremiolite.Flavour.keywords(tmdb, batch)
         }) { r ->
             app.stremiolite.DebugLog.add("Flavour (" + (if (gemini.isNotBlank()) "Gemini" else "TMDB keywords") + "): ${r.getOrNull() ?: 0} of ${batch.size} described" + (r.exceptionOrNull()?.let { " (" + it.message + ")" } ?: ""))
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ synchronized(this) { busy = false }; kick() }, 60_000)
+            version++
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ synchronized(this) { busy = false }; kick() }, 15_000)
         }
     }
 

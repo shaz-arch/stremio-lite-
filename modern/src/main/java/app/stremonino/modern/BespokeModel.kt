@@ -269,7 +269,7 @@ object TitleChance {
             val same = ranks.filter { it.type == r.type }
             return "Your score ${r.shown} · #${same.indexOfFirst { it.id == id } + 1} of your " + (if (r.type == "movie") "films" else "shows")
         }
-        return Predicted.of(id, genres.map { it.lowercase() })?.let { "You'd give it ${it.shown}" }
+        return Predicted.of(id, genres.map { it.lowercase() })?.let { "${it.percent}% you'll love it" }
     }
 
     /** Your answer to a chance (in Playlist): about right, more my thing, less my thing. */
@@ -419,11 +419,13 @@ object ThreadsModel {
         val line get() = when (level) { Evidence.LOVED -> "Connected by what you loved about it"; Evidence.INTO -> "If it's your kind of thing, so might these be"; else -> "The same world, a different feel" }
     }
 
+    /** What's searched from: titles you've given 8 or more (highest first), and shows you follow; six at most. */
     fun seeds(): List<Seed> {
-        val e = Evidence.all()
-        return e.filter { it.level == Evidence.LOVED }.take(4).map { Seed(it.id, it.type, it.name, it.level) } +
-            e.filter { it.level == Evidence.INTO }.take(3).map { Seed(it.id, it.type, it.name, it.level) } +
-            e.filter { it.level == Evidence.NOT }.take(1).map { Seed(it.id, it.type, it.name, it.level) }
+        val out = LinkedHashMap<String, Seed>()
+        RankModel.all().filter { it.score >= 8.0 && it.id.startsWith("tt") }.forEach { out.getOrPut(it.id) { Seed(it.id, it.type, it.name, Evidence.LOVED) } }
+        runCatching { app.stremiolite.Following.onPurpose(WaitingModel.record()) }.getOrDefault(emptyMap())
+            .forEach { (id, name) -> if (id.startsWith("tt") && RankModel.of(id)?.let { it.score < 8.0 } != true) out.getOrPut(id) { Seed(id, "series", name, Evidence.LOVED) } }
+        return out.values.take(6)
     }
 
     private fun seen(id: String): Boolean = Library.info(id)?.let { it.filmWatched || it.lastWatched > 0 } == true
@@ -478,7 +480,7 @@ fun ThreadsScreen(tv: Boolean, onOpen: (app.stremiolite.Meta) -> Unit) {
                     else LazyRow(horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 10.dp)) {
                         items(links, key = { it.id }) { k ->
                             val m = app.stremiolite.Meta(k.id, k.type, k.name, k.year, "", "", emptyList(), "", poster = Library.poster(k.id))
-                            Poster(m, tv, caption = k.thread) { onOpen(m) }
+                            Poster(m, tv, caption = Predicted.of(k.id)?.let { "${it.percent}%" } ?: "") { onOpen(m) }
                         }
                     }
                 }

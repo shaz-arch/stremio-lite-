@@ -59,7 +59,7 @@ object NowRows {
             val guesses = links.associate { it.id to Predicted.of(it.id) }
             val sorted = links.sortedByDescending { guesses[it.id]?.score ?: 0.0 }
             fill(r, sorted.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
-                guesses.mapNotNull { (id, g) -> g?.let { id to "you ${it.shown}" } }.toMap())
+                guesses.mapNotNull { (id, g) -> g?.let { id to "${it.percent}%" } }.toMap())
             out += r
         }
         // With the extras on: Stremonino Bespoke's lists after them.

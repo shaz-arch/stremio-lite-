@@ -16,9 +16,35 @@ object Predict {
     /** One of your ranked titles, as the guess sees it. */
     class Known(val id: String, val score: Double, val tags: Set<String>, val people: Set<String>, val linked: Set<String>)
 
-    class Guess(val score: Double, val sure: Boolean) {
+    /** The guess: the score you'd give it, and the chance you'll love it (give it 8 or more), 1 to 99. */
+    class Guess(val score: Double, val sure: Boolean, val percent: Int = 50) {
         val shown get() = "~" + (if (score % 1.0 == 0.0) score.toInt().toString() else score.toString())
     }
+
+    /** How far off its guesses usually are (from what you went on to give them); 1.2 until it knows. */
+    private fun spread(): Double {
+        val m = misses()
+        if (m.size < 3) return 1.2
+        val rms = kotlin.math.sqrt(m.map { (it.second - it.first) * (it.second - it.first) }.average())
+        return ((rms * m.size + 1.2 * 3) / (m.size + 3)).coerceIn(0.6, 2.5)
+    }
+
+    /** The chance a title guessed at [score] gets 8 or more from you, given how far off guesses run. */
+    private fun chance(score: Double): Double {
+        val z = (score - 7.75) / spread()
+        return 1.0 / (1.0 + kotlin.math.exp(-1.7 * z))
+    }
+
+    /** Checked against what happened: titles shown in the same band, how many you went on to love. */
+    private fun corrected(p: Int): Int {
+        val inBand = outcomes().filter { band(it.first) == band(p) }
+        if (inBand.size < 4) return p
+        val loved = inBand.count { it.second >= 8.0 } * 100.0 / inBand.size
+        val shown = inBand.map { it.first }.average()
+        return (p + (loved - shown) * inBand.size / (inBand.size + 4)).toInt().coerceIn(1, 99)
+    }
+
+    private fun band(p: Int) = when { p >= 85 -> 3; p >= 70 -> 2; p >= 50 -> 1; else -> 0 }
 
     private fun close(tc: Set<String>, pc: Set<String>, k: Known, id: String): Double {
         val shared = tc.count { t -> k.tags.any { it == t || (t.length >= 5 && (it.contains(t) || t.contains(it))) } }
@@ -38,7 +64,9 @@ object Predict {
         if (weight < 0.12) return null
         val mean = known.map { it.score }.average()
         val raw = (sum + 0.3 * mean) / (weight + 0.3) + bias
-        return Guess((Math.round(raw.coerceIn(1.0, 10.0) * 2) / 2.0), weight >= 0.5)
+        val score = Math.round(raw.coerceIn(1.0, 10.0) * 2) / 2.0
+        val pct = corrected((chance(raw.coerceIn(1.0, 10.0)) * 100).toInt().coerceIn(1, 99))
+        return Guess(score, weight >= 0.5, pct)
     }
 
     // ---- checking itself --------------------------------------------------------------------------
@@ -46,21 +74,30 @@ object Predict {
     /** Keeps the latest guess for [id], so ranking it later shows how far off it was. */
     fun noted(id: String, g: Guess) {
         val was = Platform.storage.get(STORE, id)
-        val v = g.score.toString()
-        if (was?.substringBefore('|') != v) Platform.storage.edit(STORE, mapOf(id to v + "|" + System.currentTimeMillis()))
+        val v = g.score.toString() + "|" + g.percent
+        if (was?.substringBeforeLast('|') != v) Platform.storage.edit(STORE, mapOf(id to v + "|" + System.currentTimeMillis()))
     }
 
     /** You ranked [id] [actual]: if it had been guessed, the miss is kept (the newest 30). */
     fun ranked(id: String, actual: Double) {
-        val g = Platform.storage.get(STORE, id)?.substringBefore('|')?.toDoubleOrNull() ?: return
+        val parts = Platform.storage.get(STORE, id)?.split('|') ?: return
+        val g = parts.getOrNull(0)?.toDoubleOrNull() ?: return
+        val p = parts.getOrNull(1)?.toIntOrNull()
         val raw = Platform.storage.get(STORE, "~misses").orEmpty()
         val list = (raw.split(',').filter { it.isNotEmpty() } + "%.1f:%.1f".format(java.util.Locale.UK, g, actual)).takeLast(30)
-        Platform.storage.edit(STORE, mapOf("~misses" to list.joinToString(","), id to null))
-        DebugLog.add("Predict: guessed $g, you gave $actual")
+        val ch = Platform.storage.get(STORE, "~chances").orEmpty()
+        val clist = if (p == null) ch.split(',').filter { it.isNotEmpty() } else (ch.split(',').filter { it.isNotEmpty() } + "$p:$actual").takeLast(60)
+        Platform.storage.edit(STORE, mapOf("~misses" to list.joinToString(","), "~chances" to clist.joinToString(","), id to null))
+        DebugLog.add("Predict: guessed $g" + (p?.let { " ($it%)" } ?: "") + ", you gave $actual")
     }
 
     private fun misses(): List<Pair<Double, Double>> = Platform.storage.get(STORE, "~misses").orEmpty().split(',').mapNotNull { p ->
         val a = p.split(':'); if (a.size != 2) null else a[0].toDoubleOrNull()?.let { g -> a[1].toDoubleOrNull()?.let { g to it } }
+    }
+
+    /** Each chance shown, and the score you then gave. */
+    private fun outcomes(): List<Pair<Int, Double>> = Platform.storage.get(STORE, "~chances").orEmpty().split(',').mapNotNull { p ->
+        val a = p.split(':'); if (a.size != 2) null else a[0].toIntOrNull()?.let { c -> a[1].toDoubleOrNull()?.let { c to it } }
     }
 
     /** How far off past guesses ran (what you gave minus what it guessed), from three; half of it applied. */
@@ -72,6 +109,8 @@ object Predict {
 
     /** Its record: "within a point 5 of 7 times", once there's one. */
     fun record(): String? {
+        val o = outcomes().filter { it.first >= 80 }
+        if (o.isNotEmpty()) return "shown at 80% or more: you loved ${o.count { it.second >= 8.0 }} of ${o.size}"
         val m = misses()
         if (m.isEmpty()) return null
         return "guesses within a point ${m.count { abs(it.first - it.second) <= 1.0 }} of ${m.size} times"

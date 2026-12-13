@@ -566,6 +566,12 @@ private fun ContinueCard(i: LibraryItems.Info, tv: Boolean, modifier: Modifier, 
 @Composable
 fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String>, onOpen: (Meta) -> Unit) {
     LaunchedEffect(row) { HomeModel.loadRow(row) }
+    // The titles on show described quietly in the background, so the chance you'll love each can show.
+    val fv = FlavourModel.version
+    val shownItems = row.items
+    LaunchedEffect(shownItems?.size) {
+        shownItems?.take(15)?.let { l -> if (RankModel.all().isNotEmpty()) FlavourModel.want(l.map { app.stremiolite.Flavour.Title(it.id, it.name, it.year, it.type) }) }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val all = { Pages.open(Page.Catalogue(row.addon, row.catalog, row.title, asList = true)) }
         Row(Modifier.padding(horizontal = pad).then(if (tv) Modifier else Modifier.clickable { all() }),
@@ -596,7 +602,9 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
             ) {
                 items(metas, key = { it.id }) { m ->
                     // No names under the posters (Stremio's): the TV's band says it, and posters carry their own titles.
-                    Poster(m, tv, caption = row.captions[m.id] ?: "", mark = marks[m.id] ?: "", showName = false,
+                    // The chance you'll love it, wherever it shows (once the title's described).
+                    val guess = remember(m.id, fv) { if (m.id.startsWith("tt")) Predicted.of(m.id)?.let { "${it.percent}%" } else null }
+                    Poster(m, tv, caption = row.captions[m.id] ?: guess ?: "", mark = marks[m.id] ?: "", showName = false,
                         modifier = if (tv) Modifier
                             .spotItem(spot, m.id, first = m.id == first, screen = "browse", key = "browse:" + row.key) else Modifier,
                         onFocus = if (tv) ({ BrowseFocus.meta = m }) else null, trailer = tv) { onOpen(m) }

@@ -272,7 +272,7 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         }) { r ->
             val list = r.getOrNull().orEmpty()
             FlavourModel.want(list.map { app.stremiolite.Flavour.Title(it.id, it.name, it.year, it.type) })
-            got = list.sortedByDescending { Predicted.of(it.id)?.score ?: 0.0 }
+            got = list.sortedByDescending { Predicted.of(it.id)?.percent ?: 0 }
         }
     }
     LazyColumn(
@@ -300,7 +300,7 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                     Poster(meta, tv, caption = "") { onOpen(meta) }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clickable { onOpen(meta) }) {
                         val g = remember(m.id) { Predicted.of(m.id) }
-                        Text(if (g != null) "You'd give it ${g.shown}" else "Not enough to guess yet", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title,
+                        Text(if (g != null) "${g.percent}% you'll love it" else "Not enough to go on yet", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title,
                             color = if (g != null) Ink.amber else Ink.dim)
                         Text(Predicted.named(m.name, m.year), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
                         if (m.thread.isNotEmpty()) Text(m.thread.replaceFirstChar { it.uppercase() }, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
