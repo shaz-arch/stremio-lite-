@@ -272,7 +272,7 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         }) { r ->
             val list = r.getOrNull().orEmpty()
             FlavourModel.want(list.map { app.stremiolite.Flavour.Title(it.id, it.name, it.year, it.type) })
-            got = list.sortedByDescending { Predicted.of(it.id)?.percent ?: 0 }
+            got = list.sortedByDescending { Predicted.of(it.id, year = it.year)?.percent ?: 0 }
         }
     }
     LazyColumn(
@@ -299,7 +299,7 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Poster(meta, tv, caption = "") { onOpen(meta) }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clickable { onOpen(meta) }) {
-                        val g = remember(m.id) { Predicted.of(m.id) }
+                        val g = remember(m.id) { Predicted.of(m.id, year = m.year) }
                         Text(if (g != null) "${g.percent}% you'll love it" else "Not enough to go on yet", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title,
                             color = if (g != null) Ink.amber else Ink.dim)
                         Text(Predicted.named(m.name, m.year), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
@@ -329,16 +329,35 @@ object Predicted {
             val linked = (app.stremiolite.Threads.known(t.first).orEmpty() + app.stremiolite.Threads.knownNot(t.first).orEmpty()).mapTo(HashSet()) { it.id }
             app.stremiolite.Predict.Known(t.first, s, app.stremiolite.Flavour.known(t.first).orEmpty().map { it.lowercase() }.toSet(),
                 app.stremiolite.Interests.people(t.first).orEmpty().toSet(), linked)
-        }
+        } + groups(ranks)
         cached = System.currentTimeMillis() to k
         return k
     }
 
+    /**
+     * Your profile's groups, each as one more title to compare with: its marker words, the titles connected
+     * to its members, and their scores together (a steadier base than any one title).
+     */
+    private fun groups(ranks: List<app.stremiolite.Rankings.Rank>): List<app.stremiolite.Predict.Known> {
+        val p = ProfileModel.written() ?: return emptyList()
+        fun plain(s: String) = s.lowercase().replace(Regex("\\s*\\(\\d{4}\\)"), "").trim()
+        return p.groups.mapNotNull { g ->
+            val members = ranks.filter { r -> g.titles.any { plain(it) == plain(r.name) } }
+            if (members.isEmpty() || g.markers.isEmpty()) return@mapNotNull null
+            val linked = members.flatMap { app.stremiolite.Threads.known(it.id).orEmpty() }.mapTo(HashSet()) { it.id }
+            app.stremiolite.Predict.Known("group:" + g.name, members.map { it.score }.average(), g.markers.toSet(), emptySet(), linked)
+        }
+    }
+
     /** The guess for [id] ("~8"), or null with nothing close enough to go on; kept, so a later ranking checks it. */
-    fun of(id: String, extraTags: List<String> = emptyList()): app.stremiolite.Predict.Guess? {
+    fun of(id: String, extraTags: List<String> = emptyList(), year: String = ""): app.stremiolite.Predict.Guess? {
         if (RankModel.of(id) != null) return null
-        val g = app.stremiolite.Predict.guess(id, app.stremiolite.Flavour.known(id).orEmpty() + extraTags,
+        var g = app.stremiolite.Predict.guess(id, app.stremiolite.Flavour.known(id).orEmpty() + extraTags,
             app.stremiolite.Interests.people(id).orEmpty(), known(), app.stremiolite.Predict.bias()) ?: return null
+        // Made before the era you go for: a point lower (your profile's observation).
+        val from = ProfileModel.written()?.modernFrom ?: 0
+        val y = year.take(4).toIntOrNull()
+        if (from > 0 && y != null && y < from) g = app.stremiolite.Predict.make(g.score - 1.0, g.sure)
         runCatching { app.stremiolite.Predict.noted(id, g) }
         return g
     }

@@ -56,7 +56,7 @@ object NowRows {
             val links = ThreadsModel.of(s)?.takeIf { it.isNotEmpty() } ?: return@forEach
             val r = threadRow(s)
             // Our guess at your score under each ("you ~8"), best first; none where there's too little to go on.
-            val guesses = links.associate { it.id to Predicted.of(it.id) }
+            val guesses = links.associate { it.id to Predicted.of(it.id, year = it.year) }
             val sorted = links.sortedByDescending { guesses[it.id]?.score ?: 0.0 }
             fill(r, sorted.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) },
                 guesses.mapNotNull { (id, g) -> g?.let { id to "${it.percent}%" } }.toMap())

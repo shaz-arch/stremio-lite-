@@ -622,7 +622,7 @@ private fun Heads(
                 @Suppress("UNUSED_VARIABLE") val lv = Library.version
                 LaunchedEffect(m.id) { FlavourModel.now(app.stremiolite.Flavour.Title(m.id.substringBefore(':'), m.name, m.year, m.type)) }
                 val fv = FlavourModel.version
-                val chance = remember(m.id, f != null, lv, fv) { listOfNotNull(TitleChance.line(m.id, f?.genres ?: m.genres)?.ifEmpty { null }, ThreadsModel.to(m.id)).joinToString("  ·  ").ifEmpty { null } }
+                val chance = remember(m.id, f != null, lv, fv) { listOfNotNull(TitleChance.line(m.id, f?.genres ?: m.genres, f?.year ?: m.year)?.ifEmpty { null }, ThreadsModel.to(m.id)).joinToString("  ·  ").ifEmpty { null } }
                 val placed = TiersModel.of(m.id)?.takeIf { it.tier in app.stremiolite.Tiers.PICK }
                 val where = if (placed != null) "In " + app.stremiolite.Tiers.name(placed.tier) +
                         (if (placed.whens.isNotEmpty()) " · " + placed.whens.filter { it in app.stremiolite.Tiers.OCCASIONS }.joinToString(", ") { app.stremiolite.Tiers.whenName(it).lowercase() } else "")

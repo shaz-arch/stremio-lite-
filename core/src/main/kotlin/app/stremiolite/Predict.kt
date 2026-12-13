@@ -64,9 +64,14 @@ object Predict {
         if (weight < 0.12) return null
         val mean = known.map { it.score }.average()
         val raw = (sum + 0.3 * mean) / (weight + 0.3) + bias
+        return make(raw, weight >= 0.5)
+    }
+
+    /** A guess at [raw] (its percentage worked out and checked against what happened). */
+    fun make(raw: Double, sure: Boolean): Guess {
         val score = Math.round(raw.coerceIn(1.0, 10.0) * 2) / 2.0
         val pct = corrected((chance(raw.coerceIn(1.0, 10.0)) * 100).toInt().coerceIn(1, 99))
-        return Guess(score, weight >= 0.5, pct)
+        return Guess(score, sure, pct)
     }
 
     // ---- checking itself --------------------------------------------------------------------------
