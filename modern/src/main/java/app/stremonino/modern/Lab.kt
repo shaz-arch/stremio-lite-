@@ -47,7 +47,7 @@ object FactsModel {
     private val waiting = java.util.Collections.synchronizedMap(LinkedHashMap<String, String>())
 
     fun want(titles: List<Pair<String, String>>) {
-        titles.forEach { (id, type) -> if (id.startsWith("tt") && (app.stremiolite.Facts.known(id)?.v ?: 0) < 2) waiting[id] = type }
+        titles.forEach { (id, type) -> if (id.startsWith("tt") && (app.stremiolite.Facts.known(id)?.v ?: 0) < 3) waiting[id] = type }
         go()
     }
 
@@ -103,6 +103,59 @@ object HabitsModel {
     }
 }
 
+/**
+ * What your watching tells the picks: quiet scores (finished, binged, dropped), how you finish each kind,
+ * and what fits now (the kind you watch at this time of day, and how long you usually sit).
+ */
+object Habit {
+    @Volatile private var quietAt = 0L
+    @Volatile private var quietKept: Map<String, Double> = emptyMap()
+    @Volatile private var ratesAt = 0L
+    @Volatile private var ratesKept: Map<String, Pair<Int, Int>> = emptyMap()
+    private fun size(id: String, s: Int) = app.stremiolite.Facts.known(id)?.seasons?.get(s)
+
+    fun quiet(): Map<String, Double> {
+        if (System.currentTimeMillis() - quietAt > 60_000) {
+            quietKept = app.stremiolite.Habits.quietScores(app.stremiolite.ViewLog.all(), app.stremiolite.Signals.all(), ::size)
+            quietAt = System.currentTimeMillis()
+        }
+        return quietKept
+    }
+
+    private fun rates(): Map<String, Pair<Int, Int>> {
+        if (System.currentTimeMillis() - ratesAt > 60_000) {
+            ratesKept = app.stremiolite.Habits.finishRates(app.stremiolite.ViewLog.all(), ::size) { app.stremiolite.Kinds.of(it) }
+            ratesAt = System.currentTimeMillis()
+        }
+        return ratesKept
+    }
+
+    /** For a title of a kind you finish more (or less) than usual: a score for the composite and its line ("You finish 80% of crime"). */
+    fun finishing(id: String): Pair<Double, String>? {
+        val kind = app.stremiolite.Kinds.of(id)?.takeIf { it != "Other" } ?: return null
+        val all = rates()
+        val (f, s) = all[kind]?.takeIf { it.second >= 3 } ?: return null
+        val total = all.values.sumOf { it.second }; val done = all.values.sumOf { it.first }
+        if (total < 6) return null
+        val r = f.toDouble() / s; val overall = done.toDouble() / total
+        val mean = RankModel.all().map { it.score }.takeIf { it.isNotEmpty() }?.average() ?: 7.5
+        return (mean + ((r - overall) * 4).coerceIn(-1.5, 1.5)) to "You finish ${(r * 100).toInt()}% of ${kind.lowercase()}"
+    }
+
+    /** What fits now: the kind you usually watch at this hour, and your usual sitting today (minutes). */
+    fun now(): Pair<String?, Int?> {
+        val c = java.util.Calendar.getInstance()
+        val log = app.stremiolite.ViewLog.all()
+        val weekend = c.get(java.util.Calendar.DAY_OF_WEEK).let { it == java.util.Calendar.SATURDAY || it == java.util.Calendar.SUNDAY }
+        return app.stremiolite.Habits.kindAt(log, { app.stremiolite.Kinds.of(it) }, c.get(java.util.Calendar.HOUR_OF_DAY)) to
+            app.stremiolite.Habits.usualSitting(log, weekend)?.let { (it / 60_000).toInt() }
+    }
+
+    /** "this evening", "late tonight", for the pick's label. */
+    fun moment(): String = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+        in 5..11 -> "this morning"; in 12..16 -> "this afternoon"; in 17..21 -> "this evening"; else -> "late tonight" }
+}
+
 /** A pick from the Taste lab: your groups' matches and what's connected to what you loved, unseen and unscored. */
 object LabPicks {
     fun all(): List<Meta> {
@@ -111,6 +164,25 @@ object LabPicks {
         val fromGroups = GroupsModel.rows().flatMap { g -> GroupsModel.of(g).orEmpty().map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) } }
         val fromThreads = ThreadsModel.seeds().flatMap { s -> ThreadsModel.of(s).orEmpty().map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) } }
         return (fromGroups + fromThreads).filter { it.id !in ranked && !seen(it.id) }.distinctBy { it.id }
+    }
+
+    /**
+     * A pick for now: the lab's picks, those of the kind you watch at this hour and short enough for your
+     * usual sitting first (then the chance you'll love it), one of the best three.
+     */
+    fun forNow(): Meta? {
+        val all = all()
+        if (all.isEmpty()) return null
+        val (kind, sitting) = runCatching { Habit.now() }.getOrDefault(null to null)
+        fun fit(m: Meta): Double {
+            var s = (Predicted.of(m.id, year = m.year)?.percent ?: 50) / 100.0
+            if (kind != null && app.stremiolite.Kinds.of(m.id) == kind) s += 2
+            val rt = app.stremiolite.Facts.known(m.id)?.runtime ?: 0
+            if (sitting != null && rt > 0) s += if (rt <= sitting * 1.2) 1.0 else -0.5
+            return s
+        }
+        FactsModel.want(all.take(30).map { it.id to it.type })
+        return all.sortedByDescending { fit(it) }.take(3).randomOrNull()
     }
 }
 
@@ -272,7 +344,7 @@ fun TrendCard(tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
     val top = remember { RankModel.all().sortedByDescending { it.score }.take(3) }
     var at by remember { mutableStateOf(0) }
     LaunchedEffect(lines.size) { if (lines.size < 2) return@LaunchedEffect; while (true) { kotlinx.coroutines.delay(7_000); at = (at + 1) % lines.size } }
-    var pick by remember(picks.size) { mutableStateOf(picks.randomOrNull()) }
+    var pick by remember(picks.size) { mutableStateOf(LabPicks.forNow() ?: picks.randomOrNull()) }
     LaunchedEffect(pick?.id) { pick?.let { runCatching { app.stremiolite.Events.offer(listOf(it.id)) } } }
     Column(Modifier.padding(horizontal = pad).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.raised).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -292,7 +364,7 @@ fun TrendCard(tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
         if (p != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val pr = rememberFocus()
             Column(Modifier.weight(1f).focusLook(pr, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp)).clickable { onOpen(p) }.padding(4.dp)) {
-                Text("A PICK FOR YOU", fontFamily = Mono, fontSize = T.small, color = Ink.dim)
+                Text("A PICK FOR " + Habit.moment().uppercase(), fontFamily = Mono, fontSize = T.small, color = Ink.dim)
                 Text(p.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (picks.size > 1) Button("Shuffle", kind = Kind.Quiet) { pick = picks.filter { it.id != p.id }.randomOrNull() ?: p }

@@ -299,6 +299,82 @@ object Habits {
         return out
     }
 
+    /**
+     * Scores your watching gives titles you haven't scored: a season finished 8.5 (9 if binged), a film
+     * finished 7.5 (8.5 watched again), a show dropped after the first episode 5, early on 5.5, mid-season
+     * 6.5, a film left before halfway 5. From the viewing log, and Signals for what came before it.
+     */
+    fun quietScores(log: List<ViewLog.Play>, signals: List<Signals.Title>, seasonSize: (String, Int) -> Int?, now: Long = System.currentTimeMillis()): Map<String, Double> {
+        val DAY = 86_400_000L
+        val out = HashMap<String, Double>()
+        val eps = log.filter { it.type == "series" && it.season != null }
+        eps.groupBy { it.id }.forEach { (id, ps) ->
+            val done = ps.filter { it.done }
+            val bySeason = done.groupBy { it.season!! }
+            val finishedSeason = bySeason.any { (s, l) -> seasonSize(id, s)?.let { it > 0 && l.map { p -> p.episode }.distinct().size >= it } == true }
+            val binged = done.groupBy { it.at / DAY }.values.any { l -> l.map { it.videoId }.distinct().size >= 3 }
+            val last = ps.maxByOrNull { it.at }!!
+            out[id] = when {
+                finishedSeason -> if (binged) 9.0 else 8.5
+                now - last.at < 21 * DAY -> return@forEach
+                (last.episode ?: 99) <= 1 && last.season == 1 -> 5.0
+                (last.episode ?: 99) <= 3 && last.season == 1 -> 5.5
+                else -> 6.5
+            }
+        }
+        log.filter { it.type == "movie" }.groupBy { it.id }.forEach { (id, ps) ->
+            val sig = signals.firstOrNull { it.id == id }
+            out[id] = when {
+                ps.any { it.done } -> if ((sig?.rewatch ?: 0) > 0) 8.5 else 7.5
+                ps.all { it.dur > 0 && it.pos * 2 < it.dur } && now - ps.maxOf { it.at } > 7 * DAY -> 5.0
+                else -> return@forEach
+            }
+        }
+        // Before the log: what Signals noted.
+        signals.filter { it.id !in out }.forEach { t ->
+            out[t.id] = when {
+                t.type == "movie" && t.finished > 0 -> if (t.rewatch > 0) 8.5 else 7.5
+                t.type == "series" && t.finished >= 6 && t.binge >= 3 -> 8.5
+                t.type == "series" && t.finished >= 3 -> 7.5
+                t.plays > 0 && t.finished == 0 && t.excused == 0 && now - t.lastPlay > 21 * DAY -> 5.5
+                else -> return@forEach
+            }
+        }
+        return out
+    }
+
+    /** How often you finish each kind: (finished, started), seasons and films together. */
+    fun finishRates(log: List<ViewLog.Play>, seasonSize: (String, Int) -> Int?, kindOf: (String) -> String?): Map<String, Pair<Int, Int>> {
+        val m = HashMap<String, Pair<Int, Int>>()
+        fun count(id: String, done: Boolean) { kindOf(id)?.takeIf { it != "Other" }?.let { k -> val (f, s) = m[k] ?: (0 to 0); m[k] = (f + if (done) 1 else 0) to (s + 1) } }
+        log.filter { it.type == "series" && it.done && it.season != null }.groupBy { it.id to it.season!! }.forEach { (k, ps) ->
+            val size = seasonSize(k.first, k.second) ?: return@forEach
+            if (size > 0) count(k.first, ps.map { it.episode }.distinct().size >= size)
+        }
+        log.filter { it.type == "movie" && it.dur > 0 }.groupBy { it.id }.forEach { (id, ps) -> count(id, ps.any { it.done }) }
+        return m
+    }
+
+    /** Your usual sitting (ms) on weekdays or at weekends, from at least three sittings; null before that. */
+    fun usualSitting(log: List<ViewLog.Play>, weekend: Boolean): Long? {
+        val cal = Calendar.getInstance()
+        fun isWeekend(t: Long): Boolean { cal.timeInMillis = t; val d = cal.get(Calendar.DAY_OF_WEEK); return d == Calendar.SATURDAY || d == Calendar.SUNDAY }
+        val sittings = ArrayList<MutableList<ViewLog.Play>>()
+        log.sortedBy { it.begin }.forEach { p -> val last = sittings.lastOrNull(); if (last != null && p.begin - last.last().at < 20 * 60_000L) last += p else sittings += mutableListOf(p) }
+        val l = sittings.filter { isWeekend(it[0].begin) == weekend }.map { s -> s.sumOf { it.watched } }
+        return if (l.size >= 3) l.average().toLong() else null
+    }
+
+    /** The kind you watch most at this time of day (from three or more plays then), or null. */
+    fun kindAt(log: List<ViewLog.Play>, kindOf: (String) -> String?, hour: Int): String? {
+        val cal = Calendar.getInstance()
+        fun part(h: Int) = when (h) { in 5..11 -> 0; in 12..16 -> 1; in 17..21 -> 2; else -> 3 }
+        val now = part(hour)
+        val ps = log.filter { cal.timeInMillis = it.at; part(cal.get(Calendar.HOUR_OF_DAY)) == now }
+        if (ps.size < 3) return null
+        return ps.mapNotNull { kindOf(it.id) }.filter { it != "Other" }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+    }
+
     /** Plays by part of the day: Mornings, Afternoons, Evenings, Late nights (in that order). */
     fun dayParts(log: List<ViewLog.Play>): List<Pair<String, Int>> {
         val cal = Calendar.getInstance()

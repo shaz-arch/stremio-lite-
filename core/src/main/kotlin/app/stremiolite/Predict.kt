@@ -14,7 +14,9 @@ object Predict {
     private const val STORE = "predicted"
 
     /** One of your ranked titles, as the guess sees it. */
-    class Known(val id: String, val score: Double, val tags: Set<String>, val people: Set<String>, val linked: Set<String>, val vec: FloatArray? = null)
+    class Known(val id: String, val score: Double, val tags: Set<String>, val people: Set<String>, val linked: Set<String>, val vec: FloatArray? = null,
+                /** How much it counts: 1 for a title you scored, less for one only your watching speaks for (finished, dropped). */
+                val weight: Double = 1.0)
 
     /** The guess: the score you'd give it, and the chance you'll love it (give it 8 or more), 1 to 99. */
     class Guess(val score: Double, val sure: Boolean, val percent: Int = 50, val parts: List<Part> = emptyList()) {
@@ -79,7 +81,7 @@ object Predict {
      */
     fun guess(id: String, tags: List<String>, people: List<String>, known: List<Known>, bias: Double, vec: FloatArray? = null,
               year: Int? = null, rating: Double? = null, modernFrom: Int = 0, nameOf: (String) -> String? = { null },
-              matched: Pair<Double, String>? = null): Guess? {
+              matched: Pair<Double, String>? = null, habit: Pair<Double, String>? = null): Guess? {
         if (known.isEmpty()) return null
         val tc = tags.map { it.lowercase().trim() }.filter { it.isNotEmpty() }.toSet()
         val pc = people.filter { it != "-" }.toSet()
@@ -91,7 +93,7 @@ object Predict {
             .sortedByDescending { it.second }.take(4)
         if (near.isNotEmpty()) {
             var sum = 0.0; var weight = 0.0
-            near.forEach { (k, c) -> val w = c * c; sum += w * k.score; weight += w }
+            near.forEach { (k, c) -> val w = c * c * k.weight; sum += w * k.score; weight += w }
             val t = (sum + 0.15 * mean) / (weight + 0.15)
             parts += Part("taste", t, 1.4 * near[0].second, "Taste ${show(t)}")
         }
@@ -113,6 +115,8 @@ object Predict {
             }
         }
         if (parts.isEmpty()) return null
+        // How you finish this kind of title, against how you finish everything.
+        if (habit != null) parts += Part("habit", habit.first, 0.5, habit.second)
         if (rating != null && rating > 0) parts += Part("merit", (mean + (rating - 7.0) * 1.2).coerceIn(1.0, 10.0), 0.6, "Rated " + rating)
         if (year != null && year > 1900) {
             val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)

@@ -373,10 +373,21 @@ object Predicted {
             val linked = (app.stremiolite.Threads.known(t.first).orEmpty() + app.stremiolite.Threads.knownNot(t.first).orEmpty()).mapTo(HashSet()) { it.id }
             app.stremiolite.Predict.Known(t.first, s, app.stremiolite.Flavour.known(t.first).orEmpty().map { it.lowercase() }.toSet(),
                 app.stremiolite.Interests.people(t.first).orEmpty().toSet(), linked, app.stremiolite.Embed.known(t.first))
-        }
+        } + quiet(base.mapTo(HashSet()) { it.first.first })
         cached = System.currentTimeMillis() to k
         return k
     }
+
+    /**
+     * Titles your watching speaks for (you finished a season, binged it, dropped it after the pilot), each
+     * counting a little over half as much as one you scored. Those you've scored are left to your score.
+     */
+    private fun quiet(scored: Set<String>): List<app.stremiolite.Predict.Known> = runCatching {
+        Habit.quiet().filter { it.key !in scored }.map { (id, s) ->
+            app.stremiolite.Predict.Known(id, s, app.stremiolite.Flavour.known(id).orEmpty().map { it.lowercase() }.toSet(),
+                app.stremiolite.Interests.people(id).orEmpty().toSet(), emptySet(), app.stremiolite.Embed.known(id), weight = 0.6)
+        }
+    }.getOrDefault(emptyList())
 
     /**
      * Your profile's groups, each as one more title to compare with: its marker words, the titles connected
@@ -419,7 +430,7 @@ object Predicted {
         val g = app.stremiolite.Predict.guess(id, app.stremiolite.Flavour.known(id).orEmpty() + extraTags,
             app.stremiolite.Interests.people(id).orEmpty(), known(), app.stremiolite.Predict.bias(), app.stremiolite.Embed.known(id),
             year.take(4).toIntOrNull(), app.stremiolite.Predict.merit(id, rating), ProfileModel.written()?.modernFrom ?: 0,
-            { k -> RankModel.of(k)?.name }, matched[id]) ?: return null
+            { k -> RankModel.of(k)?.name }, matched[id], Habit.finishing(id)) ?: return null
         runCatching { app.stremiolite.Predict.noted(id, g) }
         return g
     }

@@ -14,6 +14,7 @@ object Facts {
                /** Release (a film) or first air date (a show), "2024-03-01". */
                val date: String = "", /** Each season's air date. */ val seasonDates: Map<Int, String> = emptyMap(),
                /** TMDB's audience score, out of 10. */ val vote: Double = 0.0, /** Creators, director and top cast. */ val people: List<String> = emptyList(),
+               /** Minutes: a film's length, a show's usual episode. */ val runtime: Int = 0,
                val v: Int = 1)
 
     fun known(id: String): Fact? = runCatching {
@@ -28,6 +29,7 @@ object Facts {
             sa?.keys()?.asSequence()?.mapNotNull { key -> key.toIntOrNull()?.let { it to sa.optString(key) } }?.toMap().orEmpty(),
             o.optDouble("va", 0.0),
             (0 until (p?.length() ?: 0)).map { p!!.optString(it) },
+            o.optInt("rt", 0),
             o.optInt("v", 1),
         )
     }.getOrNull()
@@ -36,7 +38,7 @@ object Facts {
     fun fetch(tmdbKey: String, titles: List<Pair<String, String>>, max: Int = 15): Int {
         if (tmdbKey.isBlank()) return 0
         val changes = LinkedHashMap<String, String?>()
-        titles.filter { it.first.startsWith("tt") && (known(it.first)?.v ?: 0) < 2 }.distinctBy { it.first }.take(max).forEach { (id, type) ->
+        titles.filter { it.first.startsWith("tt") && (known(it.first)?.v ?: 0) < 3 }.distinctBy { it.first }.take(max).forEach { (id, type) ->
             runCatching {
                 val f = WhereToWatch.get(tmdbKey, "/find/$id?external_source=imdb_id")
                 var tv = type == "series"
@@ -62,7 +64,9 @@ object Facts {
                 }
                 changes[id] = JSONObject().put("g", org.json.JSONArray(genres)).put("k", org.json.JSONArray(keywords)).put("y", year).put("s", seasons)
                     .put("d", if (tv) d.optString("first_air_date") else d.optString("release_date")).put("sa", seasonDates)
-                    .put("va", d.optDouble("vote_average", 0.0)).put("p", org.json.JSONArray(people.distinct().take(8))).put("v", 2)
+                    .put("va", d.optDouble("vote_average", 0.0)).put("p", org.json.JSONArray(people.distinct().take(8)))
+                    .put("rt", if (tv) (d.optJSONArray("episode_run_time")?.optInt(0) ?: 0).let { if (it > 0) it else d.optJSONObject("last_episode_to_air")?.optInt("runtime") ?: 0 } else d.optInt("runtime"))
+                    .put("v", 3)
                     .put("at", System.currentTimeMillis()).toString()
             }
         }
