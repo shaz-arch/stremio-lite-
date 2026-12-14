@@ -122,15 +122,13 @@ object Matches {
     private fun yearOf(o: JSONObject) = o.optString("release_date").ifEmpty { o.optString("first_air_date") }.take(4)
 
     // Facts kept in memory while the app runs (groups share titles, and the same candidates come up again).
-    private val factsKept = object : LinkedHashMap<String, Facts>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Facts>?) = size > 400
-    }
+    private val factsKept = HashMap<String, Facts>()
 
     /** Blocking: one title's facts (one TMDB call, then kept). */
     private fun facts(key: String, kind: String, tmdbId: String): Facts {
         val k = "$kind:$tmdbId"
         synchronized(factsKept) { factsKept[k] }?.let { return it }
-        return fetchFacts(key, kind, tmdbId).also { f -> synchronized(factsKept) { factsKept[k] = f } }
+        return fetchFacts(key, kind, tmdbId).also { f -> synchronized(factsKept) { if (factsKept.size >= 400) factsKept.clear(); factsKept[k] = f } }
     }
 
     private fun fetchFacts(key: String, kind: String, tmdbId: String): Facts {
