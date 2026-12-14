@@ -283,7 +283,8 @@ object Matches {
             }
             // Gemini, if there's a key, also proposes titles (good at the feel a group shares); each is then checked
             // against the facts like any other, so it can't add one that shares nothing real.
-            val proposals = if (gemini.isBlank()) null else pool.submit(java.util.concurrent.Callable { runCatching { propose(gemini, tmdb, picked, modern) }.getOrDefault(emptyList()) })
+            val proposals: java.util.concurrent.Future<List<Pair<String, Long>>>? = if (gemini.isBlank()) null
+                else pool.submit(java.util.concurrent.Callable<List<Pair<String, Long>>> { runCatching { propose(gemini, tmdb, picked, modern) }.getOrDefault(emptyList()) })
             val seeds = seedJobs.mapNotNull { it.get() }
             if (seeds.isEmpty()) { DebugLog.add("Matches: TMDB didn't know " + picked.joinToString(", ") { it.name }); return emptyList() }
             val seedKeys = seeds.map { it.first.key }.toSet()
