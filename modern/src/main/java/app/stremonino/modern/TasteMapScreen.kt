@@ -106,10 +106,56 @@ fun TasteMapScreen() {
             loadUrl("file:///android_asset/tastemap.html")
         }
     }
+    androidx.compose.runtime.LaunchedEffect(Unit) { TasteMapModel.fill(force = true) }
     DisposableEffect(web) { onDispose { runCatching { web.destroy() } } }
     // Back steps back inside the page first (a title open → the list), then leaves.
     BackHandler {
         web.evaluateJavascript("window.back ? window.back() : false") { r -> if (r != "true") Pages.back() }
     }
     AndroidView({ web }, Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding())
+}
+
+/**
+ * Gemini shapes every title you've scored, in the background (ten at a time, kept), and adds the ones
+ * not on your map yet as Gemini's shape ("auto"). Your corrections and what landed for you stay yours;
+ * scores follow Your scores. So the map is full without mapping by hand, on every device.
+ */
+object TasteMapModel {
+    @Volatile private var busy = false
+    private var lastDay = ""
+
+    fun fill(force: Boolean = false) {
+        val gemini = Shared.text("geminiKey")
+        if (busy || gemini.isBlank() || Account.authKey == null) return
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        if (!force && day == lastDay) return
+        busy = true; lastDay = day
+        val ranks = RankModel.all()
+        ModernPlatform.async({
+            val map = runCatching { JSONObject(TasteMapStore.load()) }.getOrDefault(JSONObject())
+            val entries = map.optJSONObject("entries") ?: JSONObject().also { map.put("entries", it) }
+            var changed = 0
+            // Scores follow Your scores.
+            ranks.forEach { r -> entries.optJSONObject(r.id)?.let { e -> if (e.optDouble("score", -1.0) != r.score) { e.put("score", r.score); changed++ } } }
+            val todo = ranks.filter { !entries.has(it.id) }.map { app.stremiolite.TasteMap.Title(it.id, it.type, it.name, it.year) }
+            for (batch in todo.chunked(10)) {
+                val got = app.stremiolite.TasteMap.shapes(gemini, batch)
+                batch.forEach { t ->
+                    val s = got[t.id] ?: return@forEach
+                    val o = JSONObject(s); val r = ranks.first { it.id == t.id }
+                    entries.put(t.id, JSONObject().put("name", t.name).put("type", t.type).put("year", t.year)
+                        .put("poster", runCatching { Library.poster(t.id) }.getOrDefault("")).put("score", r.score)
+                        .put("t", o.getJSONArray("t")).put("s", o.getJSONArray("s")).put("landed", JSONArray()).put("auto", true)
+                        .put("at", System.currentTimeMillis()))
+                    changed++
+                }
+                if (got.isEmpty()) break
+            }
+            if (changed > 0) { map.put("v", 1); TasteMapStore.save(map.toString()) }
+            changed
+        }) { r ->
+            busy = false
+            r.getOrNull()?.let { if (it > 0) app.stremiolite.DebugLog.add("Taste map: $it titles shaped or updated") }
+        }
+    }
 }

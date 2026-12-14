@@ -43,6 +43,7 @@ let titles=[],map={v:1,entries:{}},view="home",cur=null,found=null,test=null;
 try{titles=JSON.parse(A.titles())}catch(e){}
 try{const m=JSON.parse(A.load());if(m&&m.entries)map=m}catch(e){}
 const save=()=>{try{A.save(JSON.stringify(map))}catch(e){}};
+titles.forEach(t=>{const e=map.entries[t.id];if(e&&t.score!=null)e.score=t.score});
 const mapped=()=>Object.keys(map.entries).length;
 
 // A title as one vector: themes (0-3, landed ones counting more) then spectrums, on one scale.
@@ -68,8 +69,9 @@ function fit(p,sh){
 // What your map says, from the titles you mapped only: your threads, what lifts your top scores, where you sit.
 function insights(){
   const E=Object.entries(map.entries).map(([id,e])=>e);let h="";
-  const th=TH.map((name,i)=>({name,ts:E.filter(e=>(e.landed||[]).includes(i)).map(e=>e.name)})).filter(x=>x.ts.length>=2).sort((a,b)=>b.ts.length-a.ts.length);
-  h+=`<h2>Your threads</h2><p class="dim">What you tapped as landing, in two or more titles.</p>`;
+  const sc=E.filter(e=>e.score!=null),avg=sc.length?sc.reduce((x,e)=>x+e.score,0)/sc.length:0;
+  const th=TH.map((name,i)=>({name,ts:E.filter(e=>(e.landed||[]).length?(e.landed||[]).includes(i):(e.score!=null&&e.score>=avg&&e.t[i]>=2)).map(e=>e.name)})).filter(x=>x.ts.length>=2).sort((a,b)=>b.ts.length-a.ts.length);
+  h+=`<h2>Your threads</h2><p class="dim">Themes in two or more of your titles: what you tapped as landing, or, where you haven't, the strong themes in titles you scored above your average.</p>`;
   h+=th.length?th.map(x=>`<div class="row"><div class="t"><b>${esc(x.name)} · ${x.ts.length}</b><span class="dim">${esc(x.ts.join(", "))}</span></div></div>`).join(""):`<p class="dim">None yet: a theme shows here once you've tapped it as landing for two titles.</p>`;
   const S=E.filter(e=>e.score!=null);
   if(S.length>=6&&Math.max(...S.map(e=>e.score))-Math.min(...S.map(e=>e.score))>=1){
@@ -116,9 +118,9 @@ function home(){
   const todo=[];for(let i=0,j=sc.length-1;i<=j;i++,j--){todo.push(sc[i]);if(j>i)todo.push(sc[j])}
   left.filter(t=>t.score==null).forEach(t=>todo.push(t));
   const done=Object.entries(map.entries).map(([id,e])=>Object.assign({id},e));
-  let h=`<h1>Your taste map</h1><p class="dim">Map a title: correct its shape, then tap what landed for you. About 20 seconds each. The list takes turns between your higher and lower scores, so your insights can show what lifts a title for you.</p>
+  let h=`<h1>Your taste map</h1><p class="dim">Everything you score is shaped by Gemini in the background. Open any title to correct it, or tap what landed for you: that's the part only you know, and it sharpens your threads.</p>
 
-  <div style="display:flex;justify-content:space-between;font-size:14px;margin:12px 0 6px"><span>${n} mapped</span><span class="dim">${n>=GOAL?"your insights fill in as you add more":(GOAL-n)+" more for a fuller picture"}</span></div>
+  <div style="display:flex;justify-content:space-between;font-size:14px;margin:12px 0 6px"><span>${n} on your map</span><span class="dim">${n>=GOAL?"your insights fill in as you add more":(GOAL-n)+" more for a fuller picture"}</span></div>
   <div class="bar"><i style="width:${Math.min(100,n/GOAL*100)}%"></i></div>`;
   if(p){h+=`<h2>Your map</h2>${wheel(p.t.map(v=>Math.max(0,v)/Math.max(0.01,...p.t.map(x=>Math.max(0,x)))*3),p.s[0],null,false)}<p style="margin:4px 0 0">${esc(describe(p))}</p>`;}
   if(p)h+=insights();
@@ -126,7 +128,7 @@ function home(){
   h+=`<h2>Next to map</h2><input type="search" id="q" placeholder="Search for any title" enterkeyhint="search">`;
   if(found)h+=`<div style="margin-top:8px">${found.length?found.map(t=>rowHTML(t,`<button data-add="${esc(t.id)}">Map</button>`)).join(""):`<p class="dim">Nothing found.</p>`}</div>`;
   h+=todo.slice(0,30).map(t=>rowHTML(t,`<button data-open="${esc(t.id)}">Map</button>`)).join("")||`<p class="dim">Everything you've scored is mapped. Search to add more.</p>`;
-  if(done.length)h+=`<h2>Mapped</h2>`+done.map(t=>rowHTML(t,`<button data-open="${esc(t.id)}">Edit</button>`)).join("");
+  if(done.length)h+=`<h2>Mapped</h2><p class="dim">"Gemini's shape" means it was shaped for you: open it to correct it or tap what landed.</p>`+done.sort((a,b)=>(b.score??0)-(a.score??0)).map(t=>rowHTML(Object.assign({},t,{year:(t.year||"")+(t.auto?" · Gemini's shape":"")}),`<button data-open="${esc(t.id)}">Edit</button>`)).join("");
   app.innerHTML=h;window.scrollTo(0,0);
   const q=document.getElementById("q");q.addEventListener("keydown",e=>{if(e.key==="Enter"&&q.value.trim()){q.blur();A.search(q.value.trim())}});
   app.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>open(titles.find(t=>t.id===b.dataset.open)||Object.assign({id:b.dataset.open},map.entries[b.dataset.open])));
@@ -167,7 +169,7 @@ function draw(){
   document.getElementById("save").onclick=()=>{
     if(!c.shape.t.some(v=>v>0)){document.getElementById("err").textContent="Light up at least one segment first.";return}
     if(c.score==null){document.getElementById("err").textContent="Move the score slider to give it a score.";return}
-    const t=c.t;map.entries[t.id]={name:t.name,type:t.type,year:t.year,poster:t.poster||"",score:c.score,t:c.shape.t,s:c.shape.s,landed:c.landed,at:Date.now()};
+    const t=c.t;map.entries[t.id]={name:t.name,type:t.type,year:(t.year||"").replace(" · Gemini's shape",""),poster:t.poster||"",score:c.score,t:c.shape.t,s:c.shape.s,landed:c.landed,at:Date.now()};
     if(t.score!==c.score){A.score(t.id,t.type||"movie",t.name,t.year||"",c.score);t.score=c.score}
     save();const next=(()=>{const l=titles.filter(x=>!map.entries[x.id]&&x.score!=null).sort((a,b)=>b.score-a.score);if(!l.length)return titles.find(x=>!map.entries[x.id]);
       const lo=Object.values(map.entries).filter(e=>e.score!=null&&e.score<6.5).length,hi=mapped()-lo;return lo<hi?l[l.length-1]:l[0]})();if(next&&mapped()<GOAL)open(next);else home();
