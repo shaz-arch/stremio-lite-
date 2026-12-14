@@ -1,6 +1,7 @@
 package app.stremonino.modern
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -560,7 +561,7 @@ fun ProfileShelf(pad: Dp) {
     val stat = HabitsModel.keptLines.firstOrNull()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Glyph(androidx.compose.material.icons.Icons.Outlined.Insights, Ink.amber, IconSize.inline)
+            Glyph(androidx.compose.material.icons.Icons.Outlined.Person, Ink.amber, IconSize.inline)
             Text("Your profile", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
         }
         androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
