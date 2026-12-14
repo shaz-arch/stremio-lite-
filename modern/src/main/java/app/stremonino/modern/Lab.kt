@@ -554,32 +554,58 @@ fun ProfileShelf(pad: Dp) {
     // Each group's matches found in the background, one at a time, so opening a group is instant.
     LaunchedEffect(fv) { HabitsModel.refresh(); GroupsModel.ensure(); TasteMapModel.fill() }
     val ranks = remember(Library.version) { RankModel.all() }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Glyph(androidx.compose.material.icons.Icons.Outlined.Person, Ink.amber, IconSize.inline)
+            Text("Your profile", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        }
+        androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = pad)) {
+            ProfileCard("Open your profile", (if (ranks.isEmpty()) "" else "${ranks.size} scored · ") + "scores, stats, taste map, lists and groups", width = 340.dp) {
+                Pages.open(ProfileHubPage)
+            }
+        }
+    }
+}
+
+/** Your profile, all in one place: a card for each part, each opening its own page. */
+object ProfileHubPage : Page()
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun ProfileHubScreen(tv: Boolean) {
+    @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
+    @Suppress("UNUSED_VARIABLE") val lv = YourLists.version
+    val ranks = remember(Library.version) { RankModel.all() }
     val toScore = remember(Library.version) {
         val scored = ranks.mapTo(HashSet()) { it.id }
         AccountLibrary.infos().count { it.id.startsWith("tt") && it.type != "other" && (it.filmWatched || it.lastWatched > 0) && it.id !in scored }
     }
     val groups = remember(fv) { GroupsModel.rows() }
     val stat = HabitsModel.keptLines.firstOrNull()
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Glyph(androidx.compose.material.icons.Icons.Outlined.Person, Ink.amber, IconSize.inline)
-            Text("Your profile", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-        }
-        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { ProfileCard("Your scores", if (ranks.isEmpty()) "Score what you've watched" else "${ranks.size} scored" + (if (toScore > 0) " · $toScore to score" else "")) { Pages.open(RankingsPage) } }
-            item { ProfileCard("Your stats", stat ?: "What you watch, when, and what you finish") { Pages.open(HabitsPage) } }
-            item { ProfileCard("Your taste map", "Shape what you watch on a wheel: what landed for you") { Pages.open(TasteMapPage) } }
-            item { ProfileCard("Your lists", YourLists.filled().let { if (it == 0) "Favourites, surprises, not for you" else "$it of ${YourLists.DEFS.size} filled in" }) { Pages.open(YourListsPage) } }
-            item { ProfileCard("Your groups", if (groups.isEmpty()) "By kind, as you score" else groups.joinToString(" · ") { it.name }) { Pages.open(ProfilePage) } }
+    val mapped = remember { runCatching { org.json.JSONObject(TasteMapStore.load()).optJSONObject("entries")?.length() ?: 0 }.getOrDefault(0) }
+    androidx.compose.foundation.lazy.LazyColumn(
+        Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
+        contentPadding = PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv)),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { ScreenTop("Your profile", tv, back = { Pages.back() }, line = "What you've told the app about your taste, and what it has worked out from what you watch.") }
+        item {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ProfileCard("Your scores", if (ranks.isEmpty()) "Score what you've watched" else "${ranks.size} scored" + (if (toScore > 0) " · $toScore to score" else "")) { Pages.open(RankingsPage) }
+                if (!tv) ProfileCard("Your taste map", if (mapped == 0) "Your titles on a wheel: your threads and what lifts your top scores" else "$mapped on your map · your threads") { Pages.open(TasteMapPage) }
+                ProfileCard("Your stats", stat ?: "What you watch, when, and what you finish") { Pages.open(HabitsPage) }
+                ProfileCard("Your lists", YourLists.filled().let { if (it == 0) "Favourites, surprises, not for you" else "$it of ${YourLists.DEFS.size} filled in" }) { Pages.open(YourListsPage) }
+                ProfileCard("Your groups", if (groups.isEmpty()) "By kind, as you score" else groups.joinToString(" · ") { it.name }) { Pages.open(ProfilePage) }
+            }
         }
     }
 }
 
 @Composable
-private fun ProfileCard(title: String, line: String, open: () -> Unit) {
+private fun ProfileCard(title: String, line: String, width: Dp = 230.dp, open: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(14.dp)
-    Column(Modifier.width(230.dp).height(104.dp).focusLook(ring, shape).clip(shape).background(Ink.raised).clickable { open() }.padding(14.dp),
+    Column(Modifier.width(width).height(104.dp).focusLook(ring, shape).clip(shape).background(Ink.raised).clickable { open() }.padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("$title ›", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, maxLines = 1)
         Text(line, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
