@@ -45,19 +45,25 @@ try{const m=JSON.parse(A.load());if(m&&m.entries)map=m}catch(e){}
 const save=()=>{try{A.save(JSON.stringify(map))}catch(e){}};
 const mapped=()=>Object.keys(map.entries).length;
 
+// A title as one vector: themes (0-3, landed ones counting more) then spectrums, on one scale.
+const vec=(t,sp,landed)=>t.map((v,i)=>(v+((landed||[]).includes(i)?1.5:0))/3).concat(sp.map(v=>v/10));
 function profile(){
-  const E=Object.values(map.entries);if(!E.length)return null;
-  const t=new Array(12).fill(0),s=new Array(4).fill(0);let tw=0,sw=0;
-  E.forEach(e=>{const sc=e.score==null?7:e.score;const w=Math.max(-1,Math.min(1,(sc-5)/5));
-    e.t.forEach((v,i)=>{t[i]+=w*(v+((e.landed||[]).includes(i)?2:0))});tw+=Math.abs(w);
-    const w2=Math.max(sc-4,0.5);e.s.forEach((v,j)=>{s[j]+=w2*v});sw+=w2;});
-  return{t:t.map(v=>tw?v/tw:0),s:s.map(v=>sw?v/sw:5)};
+  const E=Object.values(map.entries).filter(e=>e.score!=null);if(!E.length)return null;
+  // Against your own average (what's usual for you) and the average title (what's usual for any title).
+  const mean=E.reduce((x,e)=>x+e.score,0)/E.length;
+  const sd=Math.max(0.5,Math.sqrt(E.reduce((x,e)=>x+(e.score-mean)**2,0)/E.length));
+  const V=E.map(e=>vec(e.t,e.s,e.landed)),base=V[0].map((_,k)=>V.reduce((x,v)=>x+v[k],0)/V.length);
+  const w=V[0].map(()=>0);
+  E.forEach((e,n)=>{const z=(e.score-mean)/sd;V[n].forEach((v,k)=>{w[k]+=z*(v-base[k])})});
+  const t=new Array(12).fill(0),sp=new Array(4).fill(0);let tw=0,sw=0;
+  E.forEach(e=>{const z=Math.max(0,(e.score-mean)/sd)+0.2;e.t.forEach((v,i)=>{t[i]+=z*(v+((e.landed||[]).includes(i)?2:0))});tw+=z;e.s.forEach((v,j)=>{sp[j]+=z*v});sw+=z});
+  return{t:t.map(v=>v/tw),s:sp.map(v=>v/sw),w,base,mean};
 }
+// How well a shape fits: how far it leans the way your higher scores lean, from -1 to 1, shown as 0-100%.
 function fit(p,sh){
-  const pt=p.t.map(v=>Math.max(0,v));let d=0,na=0,nb=0;
-  pt.forEach((v,i)=>{d+=v*sh.t[i];na+=v*v;nb+=sh.t[i]*sh.t[i]});
-  const c=na&&nb?d/Math.sqrt(na*nb):0;const sd=1-sh.s.reduce((x,v,j)=>x+Math.abs(v-p.s[j]),0)/40;
-  return 0.6*c+0.4*sd;
+  const v=vec(sh.t,sh.s,null).map((x,k)=>x-p.base[k]);let d=0,na=0,nb=0;
+  v.forEach((x,k)=>{d+=x*p.w[k];na+=x*x;nb+=p.w[k]*p.w[k]});
+  return na&&nb?(d/Math.sqrt(na*nb)+1)/2:0.5;
 }
 function describe(p){
   const top=p.t.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]).slice(0,3).filter(x=>x[0]>0).map(x=>TH[x[1]].toLowerCase());
@@ -92,7 +98,8 @@ function home(){
   const todo=[];for(let i=0,j=sc.length-1;i<=j;i++,j--){todo.push(sc[i]);if(j>i)todo.push(sc[j])}
   left.filter(t=>t.score==null).forEach(t=>todo.push(t));
   const done=Object.entries(map.entries).map(([id,e])=>Object.assign({id},e));
-  let h=`<h1>Your taste map</h1><p class="dim">Map a title: correct its shape, then tap what landed for you. About 20 seconds each. The list takes turns between titles you scored high and low: the low ones teach the map what doesn't work for you.</p>
+  let h=`<h1>Your taste map</h1><p class="dim">Map a title: correct its shape, then tap what landed for you. About 20 seconds each. The list takes turns between titles you scored high and low: the low ones teach the map what doesn't work for you. Your scores count against your own average, so a 7 can be a "didn't land" if most of yours are 8s.</p>
+  <p class="dim">Most useful now: search for a few titles you gave up on or didn't enjoy, and map them with a low score.</p>
   <div style="display:flex;justify-content:space-between;font-size:14px;margin:12px 0 6px"><span>${n} of ${GOAL} mapped</span><span class="dim">${n>=GOAL?"enough to test":(GOAL-n)+" to go"}</span></div>
   <div class="bar"><i style="width:${Math.min(100,n/GOAL*100)}%"></i></div>`;
   if(p){h+=`<h2>Your map</h2>${wheel(p.t.map(v=>Math.max(0,v)/Math.max(0.01,...p.t.map(x=>Math.max(0,x)))*3),p.s[0],null,false)}<p style="margin:4px 0 0">${esc(describe(p))}</p>`;}
@@ -161,14 +168,14 @@ function runTest(){
 function finishTest(o){
   const p=profile(),rows=test.pick.filter(t=>o[t.id]).map(t=>({t,f:fit(p,o[t.id])}));
   let pairs=0,right=0;
-  for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j];if(a.t.score===b.t.score)continue;pairs++;if((a.t.score-b.t.score)*(a.f-b.f)>0)right++}
+  for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j];if(Math.abs(a.t.score-b.t.score)<1)continue;pairs++;if((a.t.score-b.t.score)*(a.f-b.f)>0)right++}
   const pct=pairs?Math.round(right/pairs*100):0;
   const spread=rows.length?Math.max(...rows.map(r=>r.t.score))-Math.min(...rows.map(r=>r.t.score)):0;
   const verdict=!pairs?"Not enough to compare.":spread<3?"These are all scored close together, so the result is mostly chance. Score and map a few titles you liked less.":pct>=80?"Your map knows you well.":pct>=65?"Your map is on the right track.":pct>50?"A little better than chance: map a few more.":"No better than chance yet: map more titles, especially ones you scored low.";
   view="result";
   app.innerHTML=`<button id="back">‹ Back</button><h1 style="margin-top:14px">${right} of ${pairs} in the right order</h1><p>${verdict} <span class="dim">(Half right is what guessing gets.)</span></p>
   <h2>Your score against the map's fit</h2>${rows.sort((a,b)=>b.t.score-a.t.score).map(r=>`<div class="row"><div class="t"><b>${esc(r.t.name)}</b><span class="dim">your score ${esc(r.t.score)}</span></div><div style="width:110px"><div class="bar"><i style="width:${Math.round(r.f*100)}%"></i></div></div><span style="width:44px;text-align:right">${Math.round(r.f*100)}%</span></div>`).join("")}
-  <p class="dim" style="margin-top:12px">${rows.length<5?"Gemini couldn't read "+(5-rows.length)+" of them. ":""}Each pair of titles counts once: right when the one you scored higher also fits your map better.</p>`;
+  <p class="dim" style="margin-top:12px">${rows.length<5?"Gemini couldn't read "+(5-rows.length)+" of them. ":""}Each pair a point or more apart counts once: right when the one you scored higher also fits your map better. Closer pairs are left out, as near-ties are a coin flip even for you.</p>`;
   document.getElementById("back").onclick=home;
 }
 window.back=()=>{if(view!=="home"){home();return true}return false};
