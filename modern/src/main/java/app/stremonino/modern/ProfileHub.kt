@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -223,7 +224,10 @@ fun TasteMapViewScreen(tv: Boolean) {
         if (taste == null) item { ListLine("Nothing on it yet", "it fills in as you score", tv) {} }
         else {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Focusable, so the remote lands on the page (not the side menu).
+                val ring = rememberFocus()
+                val shape = RoundedCornerShape(16.dp)
+                Row(Modifier.focusLook(ring, shape).clip(shape).focusable().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
                     TasteWheel(taste.wheel, taste.dark, 260.dp)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text((taste.top + taste.leans).joinToString(", "), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.amber)

@@ -128,6 +128,9 @@ fun ScoreDial(value: Double, onChange: (Double) -> Unit, tv: Boolean, focus: Foc
 }
 
 /** Scoring one title: the dial, then (if something's scored about the same) better, about the same, or worse. */
+/** Whether scoring asks "Which did you enjoy more?" after (off). */
+private const val ASK_WHICH = false
+
 @Composable
 fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean, autoFocus: Boolean = true, compare: Boolean = true, done: (String) -> Unit) {
     val had = remember(id) { RankModel.of(id) }
@@ -159,8 +162,10 @@ fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean
             // The follow-up question only sometimes: not after watching (the score is enough there), and the
             // open one (which did you enjoy more) at most once a day.
             val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-            val n = if (compare) me?.let { RankModel.neighbour(it) } else null
-            val o = if (compare && n == null && Shared.text("openAskDay") != today) me?.let { RankModel.other(it) }?.also { Shared.putText("openAskDay", today) } else null
+            // "Which did you enjoy more?" is no longer asked (your taste map tells it better); kept, switched off.
+            val ask = ASK_WHICH && compare
+            val n = if (ask) me?.let { RankModel.neighbour(it) } else null
+            val o = if (ask && n == null && Shared.text("openAskDay") != today) me?.let { RankModel.other(it) }?.also { Shared.putText("openAskDay", today) } else null
             if (me != null && n != null) comparing = me to n
             else if (me != null && o != null) { openAsk = true; comparing = me to o }
             else finish()

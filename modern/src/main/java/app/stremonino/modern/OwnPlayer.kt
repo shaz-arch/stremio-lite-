@@ -220,7 +220,9 @@ class PlayerActivity : ComponentActivity() {
     private var tv = false
     private var started = false
     private var ended = false
-    private var retried = false
+    /** Reconnects after a dropped connection part-way (up to three, waiting longer each time). */
+    private var reconnects = 0
+    private var reconnecting = false
     private var opened = 0L
     private var segs: List<Skips.Seg> = emptyList()
 
@@ -310,6 +312,7 @@ class PlayerActivity : ComponentActivity() {
         val p = build(r)
         player = p
         val v = PlayerView(this).apply {
+            alpha = 0f
             useController = false
             isFocusable = false
             setShutterBackgroundColor(android.graphics.Color.BLACK)
@@ -421,8 +424,15 @@ class PlayerActivity : ComponentActivity() {
             override fun onPlaybackStateChanged(state: Int) {
                 ui.loading = state == Player.STATE_BUFFERING || (state == Player.STATE_IDLE && !started)
                 aheadWaits()
+                if (state == Player.STATE_READY && reconnecting) {
+                    reconnecting = false; ui.note = ""; aheadWaits()
+                    DebugLog.add("Player: ${r.title}: back after reconnecting")
+                    main.postDelayed({ if (!reconnecting) startStrip() }, 30_000)
+                }
                 if (state == Player.STATE_READY && !started) {
                     started = true
+                    // The picture fades in, from the dark of Getting ready.
+                    view?.animate()?.alpha(1f)?.setDuration(700)?.start()
                     DebugLog.add("Player: ${r.title}: picture after ${System.currentTimeMillis() - opened} ms")
                     hideSoon()
                     // The preview strip starts a little after the film, so its start isn't slowed.
@@ -439,14 +449,19 @@ class PlayerActivity : ComponentActivity() {
             override fun onPlayerError(e: PlaybackException) {
                 DebugLog.add("Player: ${r.title}: couldn't play (${e.errorCodeName}" + (e.cause?.message?.let { ": " + it.take(80) } ?: "") + ")")
                 val at = p.currentPosition
-                // A dropped connection part-way: picked up again once from where it was.
-                if (started && !retried && at > 5_000 && e.errorCode in 2000..2999) {
-                    retried = true
-                    ui.note = "reconnecting…"
-                    p.prepare(); p.play()
+                // A dropped connection part-way: picked up again from where it was, up to three times (after 2, 5
+                // and 10 s), with this film's previews and the next episode's stopped meanwhile so it has the line.
+                if (started && reconnects < 3 && at > 5_000 && e.errorCode in 2000..2999) {
+                    reconnects++
+                    reconnecting = true
+                    stopStrip(); aheadWaits()
+                    ui.note = "reconnecting… ($reconnects of 3)"
+                    DebugLog.add("Player: ${r.title}: reconnecting ($reconnects of 3) at ${at / 1000} s")
+                    main.postDelayed({ if (player === p) { p.prepare(); p.play() } }, longArrayOf(2_000, 5_000, 10_000)[reconnects - 1])
                     return
                 }
-                keepResult(failed = !started || at < 5_000)
+                // Still not playing: handed back as failed, with where it got to, so the next stream carries on from there.
+                keepResult(failed = true)
                 finish()
             }
         })
@@ -1111,7 +1126,7 @@ class PlayerActivity : ComponentActivity() {
     /** Previews made ahead (the next episode's) wait while this one loads or makes its own. */
     private fun aheadWaits() {
         val ownGoing = stripOn && !stripDone && !(ui.of > 0 && ui.made >= ui.of)
-        PreviewPrefetch.playerBusy = ui.loading || ownGoing
+        PreviewPrefetch.playerBusy = ui.loading || ownGoing || reconnecting || tv
     }
 
     private fun counted() {
@@ -1133,7 +1148,7 @@ class PlayerActivity : ComponentActivity() {
     private fun startStrip() {
         val dur = player?.duration?.takeIf { it > 0 } ?: return
         if (PlayerPrefs.previews && !previewsAllowed()) ui.pvNote = "no previews for 4K here"
-        if (stripOn || stripDone || !previewsAllowed()) return
+        if (stripOn || stripDone || reconnecting || !previewsAllowed()) return
         stripOn = true
         aheadWaits()
         if (!keyFailed) startKeys(dur) else startGrab(dur)

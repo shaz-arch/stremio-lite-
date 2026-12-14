@@ -123,7 +123,18 @@ object Playback {
         private set
 
     private val tried = LinkedHashSet<String>()
-    private var retry: (() -> Boolean)? = null
+    /** The next stream, from where it got to ([Long], ms; 0: where it was asked to start). */
+    private var retry: ((Long) -> Boolean)? = null
+    /** Back pressed while getting ready: nothing opens after all. */
+    @Volatile private var cancelled = false
+
+    /** Back while getting ready: the lights back up, and the player doesn't open. */
+    fun cancel() {
+        if (readySince == 0L) return
+        cancelled = true
+        readySince = 0L; readyStep = ""; status = ""
+        app.stremiolite.DebugLog.add("Getting ready: stopped (Back)")
+    }
     private lateinit var prefs: SharedPreferences
     lateinit var launcher: ActivityResultLauncher<Intent>
     private var context: Context? = null
@@ -175,6 +186,7 @@ object Playback {
 
     /** One stream chosen from the list. */
     fun play(w: Watch, s: Stream, startAt: Long) {
+        cancelled = false
         Autoplay.stop()
         if (kidsStop(w) { play(w, s, startAt) }) return
         retry = null
@@ -257,6 +269,7 @@ object Playback {
     }
 
     private fun begin(w: Watch) {
+        cancelled = false
         lookedAt = System.currentTimeMillis()
         videoId = w.videoId
         titleId = w.id
@@ -477,9 +490,9 @@ object Playback {
         picked = s
         status = "Playing ${s.quality.trim()}…"
         app.stremiolite.DebugLog.add("Play best: ${w.name} ${w.label}".trim() + " · " + s.quality.trim() + " " + s.size)
-        retry = {
+        retry = { at ->
             val more = Best.pick(f.found.filter { it.url !in tried }, minutes, prefer) != null
-            if (more) { status = "That stream didn't play: trying the next…"; next(w, startAt) }
+            if (more) { status = "That stream stopped: trying the next…"; next(w, if (at > 5_000) at else startAt) }
             more
         }
         start(s, w, startAt)
@@ -605,6 +618,7 @@ object Playback {
      * subtitles in your language (the file's own when no add-on had any).
      */
     private fun launchOwn(s: Stream, w: Watch, startAt: Long, playing: String) {
+        if (cancelled) return
         status = playing
         if (readySince == 0L) readySince = System.currentTimeMillis()
         // The next episode's previews, made while this one plays.
@@ -623,6 +637,7 @@ object Playback {
         status += " · $subNote"
         val c = context ?: return
         fun go(subs: List<OwnPlayer.Sub>) {
+            if (cancelled) return
             if (hold { go(subs) }) return
             OwnPlayer.request = OwnPlayer.Request(
                 s.url, w.name, listOf(w.label, s.quality.trim()).filter { it.isNotEmpty() }.joinToString("  ·  "), startAt,
@@ -642,7 +657,7 @@ object Playback {
             )
             readyStep = "opening the player"
             try {
-                launcher.launch(Intent(c, PlayerActivity::class.java))
+                launcher.launch(Intent(c, PlayerActivity::class.java), androidx.core.app.ActivityOptionsCompat.makeCustomAnimation(c, android.R.anim.fade_in, android.R.anim.fade_out))
                 Sleep.started(startAt); Kids.arm()
             } catch (e: Exception) {
                 lightsUp()
@@ -719,9 +734,10 @@ object Playback {
         if (o.failed || extras?.getBoolean("own_failed") == true) {
             val r = retry
             retry = null
-            if (r?.invoke() == true) return
+            if (r?.invoke(o.position ?: 0) == true) return
             status = "That stream didn't play. Choose another from the list."
-            return
+            // Watched a while before it stopped: where it got to is still kept.
+            if ((o.position ?: 0) < 60_000) return
         }
         retry = null
         // Reaching the credits counts as the end (for Autoplay and the watched mark).
@@ -789,6 +805,8 @@ object Playback {
 @androidx.compose.runtime.Composable
 fun GettingReady() {
     val since = Playback.readySince
+    // Back while getting ready stops it (and the player doesn't open afterwards).
+    androidx.activity.compose.BackHandler(enabled = since != 0L) { Playback.cancel() }
     val up = Playback.lightsUpAt
     var now by androidx.compose.runtime.remember { mutableStateOf(System.currentTimeMillis()) }
     androidx.compose.runtime.LaunchedEffect(since, up) {
