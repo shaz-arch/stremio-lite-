@@ -77,8 +77,11 @@ object YourLists {
         }
     }
 
-    /** What Matches tells Gemini about you: each list that has titles, as a line. */
-    fun about(): String = DEFS.mapNotNull { d ->
+    /**
+     * What Matches tells Gemini about you: only "Everyone loves it, not me", as titles to avoid. Your favourites pulled Gemini
+     * towards your taste in general and away from the title it was matching (they still shape your groups, made of them).
+     */
+    fun about(): String = DEFS.filter { it.key == "notme" }.mapNotNull { d ->
         of(d.key).takeIf { it.isNotEmpty() }?.let { l -> d.title + ": " + l.joinToString(", ") { it.name + (if (it.year.isNotBlank()) " (${it.year})" else "") } }
     }.joinToString("\n")
 

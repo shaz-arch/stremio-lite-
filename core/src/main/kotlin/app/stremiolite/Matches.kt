@@ -42,7 +42,7 @@ object Matches {
     // from the old Gemini-only way aren't used again.
     private const val STORE = "matches"
     private fun sig(seeds: List<Seed>, modern: Boolean) =
-        "v6|" + (seeds.sortedBy { it.id }.joinToString("|") { it.id + "=" + it.score } + "|m=" + modern + "|a=" + about.hashCode()).hashCode()
+        "v7|" + (seeds.sortedBy { it.id }.joinToString("|") { it.id + "=" + it.score } + "|m=" + modern + "|a=" + about.hashCode()).hashCode()
 
     fun kept(seeds: List<Seed>, modern: Boolean, exclude: Set<String>): List<Match>? = runCatching {
         val o = JSONObject(Platform.storage.get(STORE, sig(seeds, modern)) ?: return null)
@@ -253,6 +253,10 @@ object Matches {
         return Link(pts, kinds, why, meaningful.isNotEmpty())
     }
 
+    private val FAMILIES = listOf(setOf(80, 53, 9648), setOf(28, 12, 10752, 37), setOf(878, 14), setOf(35, 10751), setOf(27, 53, 9648))
+    /** The same genre (drama included) or genres of one family. */
+    internal fun related(a: Set<Int>, b: Set<Int>) = (a intersect b).isNotEmpty() || FAMILIES.any { f -> a.any { it in f } && b.any { it in f } }
+
     /** Whether a link is enough to show: the same series, or two kinds of fact plus a shared genre (or the same maker). */
     internal fun passes(l: Link): Boolean =
         "series" in l.kinds || (l.kinds.size >= 2 && (l.genreShared || "maker" in l.kinds))
@@ -270,7 +274,8 @@ object Matches {
             // Suggested by Gemini for the same kind of story: one fact and a shared genre are enough (it still has to share something real).
             // Gemini's pick (it knows the feel) or TMDB's recommendation (what fans of it watch), with a genre in common,
             // is enough: the facts only check it's real and the right kind of thing. Anything else needs two facts.
-            val ok = passes(l) || (l.genreShared && (proposed || "recommended" in l.kinds))
+            // Gemini's picks may cross genres: a related genre is enough for them (drama counts; crime, thriller and mystery are one family).
+            val ok = passes(l) || (l.genreShared && (proposed || "recommended" in l.kinds)) || (proposed && related(s.genres, c.genres))
             if (!ok) continue
             linked++
             pts += l.points * (score / top)
@@ -469,11 +474,10 @@ object Matches {
             "Suggest 12 films or TV shows they probably haven't seen that someone who loved these would love for the same deeper reason: " +
             "the same heart, kind of story, tone or feel. Think of the link a friend who has seen both would make, not just the same genre. " +
             "Every suggestion must connect directly to the titles above (the higher scores counting more). " +
-            "About half can be close matches; the rest should cross into other genres, eras or forms (animation or live action) through that same deeper appeal. " +
+            "Most should be close matches; a few may cross into other genres, eras or forms (animation or live action) when they share that same deeper appeal. " +
             "At most one title from any franchise; no sequels of the titles listed. " +
             (if (modern) "Only titles from ${thisYear - 8} onwards. " else "Any era. ") +
-            (if (about.isNotBlank()) "\n\nWhat they've said about their taste in general. Use it only to choose between titles that already connect to the ones above, " +
-                "never as the reason for a pick, and never suggest a title listed here:\n$about\n\n" else "") +
+            (if (about.isNotBlank()) "\n\nPopular titles they didn't like (never suggest these, or titles liked mainly for what these have):\n$about\n\n" else "") +
             "Reply with only a JSON array of {\"title\", \"year\", \"type\": \"film\" or \"tv\"}."
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
