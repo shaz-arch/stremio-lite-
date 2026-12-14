@@ -71,7 +71,7 @@ object GroupsModel {
     fun of(r: Row): List<app.stremiolite.Matches.Match>? = runCatching {
         val o = JSONObject(app.stremiolite.Platform.storage.get(STORE, r.key) ?: return null)
         // "v" 2: found from facts (core Matches); lists from the old Gemini-only way are found again.
-        if (o.optInt("v") < 2 || o.optString("sig") != r.sig || System.currentTimeMillis() - o.optLong("at") > DAYS * 86_400_000L) return null
+        if (o.optInt("v") < 3 || o.optString("sig") != r.sig || System.currentTimeMillis() - o.optLong("at") > DAYS * 86_400_000L) return null
         val list = app.stremiolite.Matches.read(o.getJSONArray("matches"))
         val s = r.members.sumOf { it.score * it.score } / r.members.sumOf { it.score }.coerceAtLeast(0.1)
         list.forEach { Predicted.matched.putIfAbsent(it.id, s to "Matched to your ${r.name.lowercase()}") }
@@ -80,7 +80,10 @@ object GroupsModel {
 
     private fun keep(r: Row, list: List<app.stremiolite.Matches.Match>) {
         val a = app.stremiolite.Matches.write(list)
-        app.stremiolite.Platform.storage.edit(STORE, mapOf(r.key to JSONObject().put("v", 2).put("sig", r.sig).put("at", System.currentTimeMillis()).put("matches", a).toString()))
+        // Made while Gemini was busy (none of its picks in it): kept an hour, then found again.
+        val noGemini = Shared.text("geminiKey").isNotBlank() && list.none { it.reasons.firstOrNull() == "Gemini's pick for these" }
+        val at = System.currentTimeMillis() - (if (noGemini) DAYS * 86_400_000L - 3_600_000L else 0L)
+        app.stremiolite.Platform.storage.edit(STORE, mapOf(r.key to JSONObject().put("v", 3).put("sig", r.sig).put("at", at).put("matches", a).toString()))
     }
 
     /** Finds the groups not found yet, one at a time (needs a TMDB key; Gemini, if there is one, only takes titles out). */
