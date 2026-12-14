@@ -65,6 +65,24 @@ function fit(p,sh){
   v.forEach((x,k)=>{d+=x*p.w[k];na+=x*x;nb+=p.w[k]*p.w[k]});
   return na&&nb?(d/Math.sqrt(na*nb)+1)/2:0.5;
 }
+// What your map says, from the titles you mapped only: your threads, what lifts your top scores, where you sit.
+function insights(){
+  const E=Object.entries(map.entries).map(([id,e])=>e);let h="";
+  const th=TH.map((name,i)=>({name,ts:E.filter(e=>(e.landed||[]).includes(i)).map(e=>e.name)})).filter(x=>x.ts.length>=2).sort((a,b)=>b.ts.length-a.ts.length);
+  h+=`<h2>Your threads</h2><p class="dim">What you tapped as landing, in two or more titles.</p>`;
+  h+=th.length?th.map(x=>`<div class="row"><div class="t"><b>${esc(x.name)} · ${x.ts.length}</b><span class="dim">${esc(x.ts.join(", "))}</span></div></div>`).join(""):`<p class="dim">None yet: a theme shows here once you've tapped it as landing for two titles.</p>`;
+  const S=E.filter(e=>e.score!=null);
+  if(S.length>=6&&Math.max(...S.map(e=>e.score))-Math.min(...S.map(e=>e.score))>=1){
+    const p=profile();const lab=i=>i<12?TH[i]:null;
+    const items=p.w.map((v,k)=>({k,v})).filter(x=>Math.abs(x.v)>0.05).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v)).slice(0,4);
+    const said=items.map(({k,v})=>k<12?(v>0?"more ":"less ")+TH[k].toLowerCase():(v>0?"more "+SP[k-12][1]:"more "+SP[k-12][0]).toLowerCase());
+    h+=`<h2>What lifts your top scores</h2><p class="dim">Your higher scores, compared with your lower ones, among the ${S.length} titles you mapped.</p>`;
+    h+=said.length?`<p style="font-size:18px;margin:4px 0">Your top scores have ${esc(said.join(", "))}.</p>`:`<p class="dim">No clear difference yet.</p>`;
+  }
+  const m=SP.map((_,j)=>S.length?S.reduce((x,e)=>x+e.s[j],0)/S.length:5);
+  h+=`<h2>Where you sit</h2><p class="dim">The average of the titles you mapped.</p>`+SP.map((p,j)=>`<div class="spec"><span>${p[0]}</span><div class="bar" style="position:relative;background:var(--raised)"><i style="position:absolute;left:calc(${m[j]*10}% - 6px);width:12px;height:8px;border-radius:4px"></i></div><span>${p[1]}</span></div>`).join("");
+  return h;
+}
 function describe(p){
   const top=p.t.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]).slice(0,3).filter(x=>x[0]>0).map(x=>TH[x[1]].toLowerCase());
   const sp=p.s.map((v,j)=>v>=6?SP[j][1].toLowerCase():v<=4?SP[j][0].toLowerCase():null).filter(Boolean);
@@ -98,12 +116,12 @@ function home(){
   const todo=[];for(let i=0,j=sc.length-1;i<=j;i++,j--){todo.push(sc[i]);if(j>i)todo.push(sc[j])}
   left.filter(t=>t.score==null).forEach(t=>todo.push(t));
   const done=Object.entries(map.entries).map(([id,e])=>Object.assign({id},e));
-  let h=`<h1>Your taste map</h1><p class="dim">Map a title: correct its shape, then tap what landed for you. About 20 seconds each. The list takes turns between titles you scored high and low: the low ones teach the map what doesn't work for you. Your scores count against your own average, so a 7 can be a "didn't land" if most of yours are 8s.</p>
-  <p class="dim">Most useful now: search for a few titles you gave up on or didn't enjoy, and map them with a low score.</p>
-  <div style="display:flex;justify-content:space-between;font-size:14px;margin:12px 0 6px"><span>${n} of ${GOAL} mapped</span><span class="dim">${n>=GOAL?"enough to test":(GOAL-n)+" to go"}</span></div>
+  let h=`<h1>Your taste map</h1><p class="dim">Map a title: correct its shape, then tap what landed for you. About 20 seconds each. The list takes turns between your higher and lower scores, so your insights can show what lifts a title for you.</p>
+
+  <div style="display:flex;justify-content:space-between;font-size:14px;margin:12px 0 6px"><span>${n} mapped</span><span class="dim">${n>=GOAL?"your insights fill in as you add more":(GOAL-n)+" more for a fuller picture"}</span></div>
   <div class="bar"><i style="width:${Math.min(100,n/GOAL*100)}%"></i></div>`;
   if(p){h+=`<h2>Your map</h2>${wheel(p.t.map(v=>Math.max(0,v)/Math.max(0.01,...p.t.map(x=>Math.max(0,x)))*3),p.s[0],null,false)}<p style="margin:4px 0 0">${esc(describe(p))}</p>`;}
-  h+=`<div style="margin:16px 0">${n>=GOAL?`<button class="main" id="test">Test my map</button>`:`<p class="dim">The test unlocks at ${GOAL} mapped titles. It checks whether your map puts up to 8 more of your scored titles, high to low, in the order you scored them.</p>`}</div>`;
+  if(p)h+=insights();
   if(!A.hasGemini())h+=`<p class="dim">No Gemini key, so each title starts blank: add one in You › Checks › Other keys to have it pre-filled.</p>`;
   h+=`<h2>Next to map</h2><input type="search" id="q" placeholder="Search for any title" enterkeyhint="search">`;
   if(found)h+=`<div style="margin-top:8px">${found.length?found.map(t=>rowHTML(t,`<button data-add="${esc(t.id)}">Map</button>`)).join(""):`<p class="dim">Nothing found.</p>`}</div>`;
@@ -113,7 +131,7 @@ function home(){
   const q=document.getElementById("q");q.addEventListener("keydown",e=>{if(e.key==="Enter"&&q.value.trim()){q.blur();A.search(q.value.trim())}});
   app.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>open(titles.find(t=>t.id===b.dataset.open)||Object.assign({id:b.dataset.open},map.entries[b.dataset.open])));
   app.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{const t=found.find(x=>x.id===b.dataset.add);if(t&&!titles.some(x=>x.id===t.id))titles.unshift(t);found=null;open(t)});
-  const tb=document.getElementById("test");if(tb)tb.onclick=runTest;
+
 }
 window.onFound=json=>{try{found=JSON.parse(json)}catch(e){found=[]}if(view==="home")home()};
 
