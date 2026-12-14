@@ -372,7 +372,7 @@ fun HabitsScreen(tv: Boolean) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            ScreenTop("Your habits", tv, back = { Pages.back() }, line = if (since == null) "From your library for now. Times, binges and finishing fill in from your next plays on this device."
+            ScreenTop("Your stats", tv, back = { Pages.back() }, line = if (since == null) "From your library for now. Times, binges and finishing fill in from your next plays on this device."
                 else "Counted from your library and everything played on this device since " +
                     java.text.SimpleDateFormat("d MMM", java.util.Locale.UK).format(java.util.Date(since)) + ".")
         }
@@ -389,7 +389,8 @@ fun HabitsScreen(tv: Boolean) {
         }
         sections.forEach { s ->
             item(key = s.title) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.raised).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val ring = rememberFocus()
+                Column(Modifier.fillMaxWidth().focusLook(ring, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).background(Ink.raised).focusable().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(s.title.uppercase(), fontFamily = Mono, fontSize = T.small, color = Ink.amber)
                     s.stats.forEach { st ->
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -538,5 +539,45 @@ fun FinishRing(finished: Int, started: Int) {
             Text("Seasons finished", fontFamily = Body, fontSize = T.meta, color = Ink.dim)
             Text("$finished of $started", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
         }
+    }
+}
+
+
+/**
+ * The Basket's Your profile: a header like the Basket's other shelves, then three text cards, each opening
+ * its own page: Your scores, Your stats, Your groups. Facts only.
+ */
+@Composable
+fun ProfileShelf(pad: Dp) {
+    @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
+    LaunchedEffect(fv) { HabitsModel.refresh() }
+    val ranks = remember(Library.version) { RankModel.all() }
+    val toScore = remember(Library.version) {
+        val scored = ranks.mapTo(HashSet()) { it.id }
+        AccountLibrary.infos().count { it.id.startsWith("tt") && it.type != "other" && (it.filmWatched || it.lastWatched > 0) && it.id !in scored }
+    }
+    val groups = remember(fv) { GroupsModel.rows() }
+    val stat = HabitsModel.keptLines.firstOrNull()
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Glyph(androidx.compose.material.icons.Icons.Outlined.Insights, Ink.amber, IconSize.inline)
+            Text("Your profile", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+        }
+        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { ProfileCard("Your scores", if (ranks.isEmpty()) "Score what you've watched" else "${ranks.size} scored" + (if (toScore > 0) " · $toScore to score" else "")) { Pages.open(RankingsPage) } }
+            item { ProfileCard("Your stats", stat ?: "What you watch, when, and what you finish") { Pages.open(HabitsPage) } }
+            item { ProfileCard("Your groups", if (groups.isEmpty()) "By kind, as you score" else groups.joinToString(" · ") { it.name }) { Pages.open(ProfilePage) } }
+        }
+    }
+}
+
+@Composable
+private fun ProfileCard(title: String, line: String, open: () -> Unit) {
+    val ring = rememberFocus()
+    val shape = RoundedCornerShape(14.dp)
+    Column(Modifier.width(230.dp).height(104.dp).focusLook(ring, shape).clip(shape).background(Ink.raised).clickable { open() }.padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("$title ›", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text, maxLines = 1)
+        Text(line, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -90,7 +90,13 @@ fun SurveyBar(tv: Boolean) {
                     follow = !follow
                     if (follow && a.id !in app.stremiolite.Following.onPurpose(rec)) AccountLibrary.put(Account.authKey, app.stremiolite.Following.follow(rec, a.id, a.name, app.stremiolite.Following.SEASONS))
                 }
-                ScoreTitle(a.id, a.type, a.name, "", tv) { msg -> Survey.clear(); Playback.note("${a.name}: $msg") }
+                // Finished with it: off My thing or Big night, if it's there (On repeat stays: that's for again).
+                val tier = remember(a) { TiersModel.of(a.id)?.tier?.takeIf { it == app.stremiolite.Tiers.SPECIALITY || it == app.stremiolite.Tiers.MAIN } }
+                var off by remember(a) { mutableStateOf(false) }
+                if (tier != null) ToolChip(if (off) "Off ${app.stremiolite.Tiers.name(tier)} ✓" else "Take it off ${app.stremiolite.Tiers.name(tier)}", on = off) {
+                    if (!off) { TiersModel.set(a.id, a.type, a.name, null, emptySet()); off = true }
+                }
+                ScoreTitle(a.id, a.type, a.name, "", tv, compare = false) { msg -> Survey.clear(); Playback.note("${a.name}: $msg") }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (Extras.on) Button("Tell us more", kind = Kind.Quiet) { step = "stood" }
                     Button("Skip", kind = Kind.Quiet) { Survey.clear() }

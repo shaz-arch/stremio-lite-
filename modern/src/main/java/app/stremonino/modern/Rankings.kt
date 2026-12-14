@@ -129,7 +129,7 @@ fun ScoreDial(value: Double, onChange: (Double) -> Unit, tv: Boolean, focus: Foc
 
 /** Scoring one title: the dial, then (if something's scored about the same) better, about the same, or worse. */
 @Composable
-fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean, autoFocus: Boolean = true, done: (String) -> Unit) {
+fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean, autoFocus: Boolean = true, compare: Boolean = true, done: (String) -> Unit) {
     val had = remember(id) { RankModel.of(id) }
     var score by remember(id) { mutableStateOf(had?.score ?: 7.0) }
     var comparing by remember(id) { mutableStateOf<Pair<Rankings.Rank, Rankings.Rank>?>(null) }
@@ -156,8 +156,11 @@ fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean
         fun save() {
             RankModel.score(id, type, name, score, year.ifEmpty { RankModel.yearOf(type, id) })
             val me = RankModel.of(id)
-            val n = me?.let { RankModel.neighbour(it) }
-            val o = if (n == null) me?.let { RankModel.other(it) } else null
+            // The follow-up question only sometimes: not after watching (the score is enough there), and the
+            // open one (which did you enjoy more) at most once a day.
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            val n = if (compare) me?.let { RankModel.neighbour(it) } else null
+            val o = if (compare && n == null && Shared.text("openAskDay") != today) me?.let { RankModel.other(it) }?.also { Shared.putText("openAskDay", today) } else null
             if (me != null && n != null) comparing = me to n
             else if (me != null && o != null) { openAsk = true; comparing = me to o }
             else finish()
@@ -236,6 +239,18 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         }
     }
     if (adding) { RankSomething(tv) { adding = false; ver++ }; return }
+    // To score: what you've watched or are watching that isn't scored yet, newest first.
+    val toScore = remember(ver, lv) {
+        val scored = all.mapTo(HashSet()) { it.id }
+        AccountLibrary.infos().filter { it.id.startsWith("tt") && it.type != "other" && (it.filmWatched || it.lastWatched > 0) && it.id !in scored }
+            .sortedByDescending { it.lastWatched }.take(15)
+    }
+    var scoringNew by remember { mutableStateOf<app.stremiolite.LibraryItems.Info?>(null) }
+    scoringNew?.let { s ->
+        PanelShell("Score · ${s.name}", "Out of 10, in halves", { scoringNew = null }) {
+            ScoreTitle(s.id, s.type, s.name, "", tv) { scoringNew = null; ver++ }
+        }
+    }
     val shown = all.filter { kind.isEmpty() || it.type == kind }.let { l ->
         when (sort) {
             "newest" -> l.sortedByDescending { it.year }
@@ -254,7 +269,7 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ScreenTop("Your rankings", tv, back = { Pages.back() },
+                ScreenTop("Your scores", tv, back = { Pages.back() },
                     line = if (all.isEmpty()) "Score what you've watched, out of 10. It's your own record, and what you rank highly is what Stremonino looks for more of."
                     else "${all.size} ranked · " + all.count { it.score >= 8 } + " at 8 or more" + (app.stremiolite.Predict.record()?.let { " · my $it" } ?: ""))
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -275,6 +290,23 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         }
         // How you score: the spread as one bar, and how lately compares.
         if (all.size >= 3) item(key = "spread") { ScoreSpread(all) }
+        if (toScore.isNotEmpty()) item(key = "toscore") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("TO SCORE · WATCHED, NOT SCORED YET (${toScore.size})", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(toScore, key = { "ts:" + it.id }) { t ->
+                        val ring = rememberFocus()
+                        val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+                        Column(Modifier.width(if (tv) 110.dp else 88.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised).clickable { scoringNew = t }) {
+                                PosterImage(t.id, t.type, Library.poster(t.id), Modifier.fillMaxSize())
+                            }
+                            Text(t.name, fontFamily = Body, fontSize = T.small, color = Ink.dim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
         if (view != "list") {
             val pools: List<Triple<String, String, List<Rankings.Rank>>> = if (view == "pools")
                 Bands.ALL.map { b -> Triple(b.name, b.range, shown.filter { it.score >= b.from && it.score < b.to }.sortedByDescending { it.score }) }.filter { it.third.isNotEmpty() }
@@ -355,7 +387,7 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     var got by remember(modern) { mutableStateOf<List<app.stremiolite.Matches.Match>?>(null) }
     var seenIt by remember { mutableStateOf<app.stremiolite.Matches.Match?>(null) }
     seenIt?.let { s ->
-        PanelShell("Seen it · ${s.name}", "Your score: it leaves your matches and picks, and counts in your profile", { seenIt = null }) {
+        PanelShell("Watched · ${s.name}", "Your score: it leaves your matches and picks, and counts in your profile", { seenIt = null }) {
             ScoreTitle(s.id, s.type, s.name, s.year, tv) { seenIt = null; got = got?.filter { it.id != s.id }; LabPicks.refresh(force = true) }
         }
     }
@@ -397,7 +429,8 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 val meta = Meta(m.id, m.type, m.name, m.year, "", "", emptyList(), "", poster = Library.poster(m.id))
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Poster(meta, tv, caption = "") { onOpen(meta) }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clickable { onOpen(meta) }) {
+                    // Not one big tap target: the poster opens the title, and the remote moves on to the buttons.
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         // Worked out again as each title gets described (its words and fingerprint arrive a little later).
                         // How well it matches the titles you picked (Gemini's match, with our own closeness once it's described);
                         // For you as well when the Taste lab is confident you'll love it.
@@ -415,7 +448,7 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (!MyQueue.inBasket(m.id)) Button("Put it in my Basket") { MyQueue.toggleBasket(m.id, m.type, m.name, m.year) }
                             // Seen it already (Gemini can't know what you've watched elsewhere): score it, and it leaves the lab's picks.
-                            Button("Seen it", kind = Kind.Quiet) { seenIt = m }
+                            Button("Watched", kind = Kind.Quiet) { seenIt = m }
                         }
                     }
                 }
@@ -557,15 +590,12 @@ private fun ScoreSpread(all: List<Rankings.Rank>) {
                 }
             }
         }
-        Text("Average " + "%.1f".format(java.util.Locale.UK, mean) + " · " + when {
-            mean >= 8.0 -> "you score generously: most things you rank, you liked"
-            mean <= 6.5 -> "you're a tough marker"
-            else -> "a spread of likes and not-quites"
-        }, fontFamily = Body, fontSize = T.meta, color = Ink.text)
+        Text("Average " + "%.1f".format(java.util.Locale.UK, mean) + " · " + (all.count { it.score >= 8 } * 100 / all.size) + "% scored 8 or more",
+            fontFamily = Body, fontSize = T.meta, color = Ink.text)
         if (lately.size >= 3 && before.size >= 3) {
             val d = lately.average() - before.average()
             Text("Lately: your last ${lately.size} average " + "%.1f".format(java.util.Locale.UK, lately.average()) +
-                (if (kotlin.math.abs(d) < 0.3) ", about as usual" else if (d > 0) ", up from " + "%.1f".format(java.util.Locale.UK, before.average()) + " (picking well)"
+                (if (kotlin.math.abs(d) < 0.3) ", about as usual" else if (d > 0) ", up from " + "%.1f".format(java.util.Locale.UK, before.average())
                     else ", down from " + "%.1f".format(java.util.Locale.UK, before.average())),
                 fontFamily = Body, fontSize = T.meta, color = Ink.dim)
         }

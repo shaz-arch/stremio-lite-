@@ -139,9 +139,9 @@ object Habits {
         if (vs.size >= 3) {
             val diff = vs.map { it.second - it.third }.average()
             out += Section("Your score against everyone's", listOfNotNull(
-                Stat("On average", (if (diff >= 0) "+" else "") + "%.1f".format(java.util.Locale.UK, diff), if (diff >= 0.3) "you score higher than most" else if (diff <= -0.3) "you're harder to please than most" else "about the same as everyone"),
-                vs.maxByOrNull { it.second - it.third }?.let { Stat("You rate higher than most", it.first.name, "you ${it.second} · everyone %.1f".format(java.util.Locale.UK, it.third)) },
-                vs.minByOrNull { it.second - it.third }?.takeIf { it.second < it.third }?.let { Stat("You rate lower than most", it.first.name, "you ${it.second} · everyone %.1f".format(java.util.Locale.UK, it.third)) },
+                Stat("On average", (if (diff >= 0) "+" else "") + "%.1f".format(java.util.Locale.UK, diff), if (diff >= 0.3) "your scores run above the audience score" else if (diff <= -0.3) "your scores run below the audience score" else "close to the audience score"),
+                vs.maxByOrNull { it.second - it.third }?.let { Stat("Furthest above the audience", it.first.name, "you ${it.second} · everyone %.1f".format(java.util.Locale.UK, it.third)) },
+                vs.minByOrNull { it.second - it.third }?.takeIf { it.second < it.third }?.let { Stat("Furthest below the audience", it.first.name, "you ${it.second} · everyone %.1f".format(java.util.Locale.UK, it.third)) },
             ))
         }
 
@@ -206,7 +206,7 @@ object Habits {
             stops.getOrPut(where) { ArrayList() } += nameOf(id)
         }
         val pace = listOfNotNull(
-            faster.takeIf { it.isNotEmpty() }?.let { Stat("Speeding up", it.take(3).joinToString(", "), "hooked: the gaps between episodes are shrinking") },
+            faster.takeIf { it.isNotEmpty() }?.let { Stat("Speeding up", it.take(3).joinToString(", "), "the gaps between episodes are shrinking") },
             slower.takeIf { it.isNotEmpty() }?.let { Stat("Slowing down", it.take(3).joinToString(", "), "the gaps between episodes are growing") },
         ) + stops.entries.sortedByDescending { it.value.size }.map { (w, names) -> Stat("Stopped $w", names.take(3).joinToString(", "), "${names.size} show" + (if (names.size == 1) "" else "s")) }
         if (pace.isNotEmpty()) out += Section("Pace", pace)
@@ -244,7 +244,7 @@ object Habits {
             Triple(id, s, first - aired <= 30 * DAY && first >= aired - DAY)
         }
         if (returning.isNotEmpty()) out += Section("Coming back", listOfNotNull(
-            Stat("New seasons started within a month", "${returning.count { it.third }} of ${returning.size}", "real favourites come back straight away"),
+            Stat("New seasons started within a month", "${returning.count { it.third }} of ${returning.size}", "started within 30 days of the season coming out"),
             returning.filter { it.third }.map { nameOf(it.first) }.distinct().takeIf { it.isNotEmpty() }?.let { Stat("Straight back to", it.take(3).joinToString(", ")) },
         ))
 
@@ -256,7 +256,7 @@ object Habits {
             date(rel)?.let { (first.at - it) <= 60 * DAY }
         }
         if (firsts.size >= 3) out += Section("Early or catch-up", listOf(
-            Stat("Watched within two months of coming out", "${pct(firsts.count { it }, firsts.size)}%", if (firsts.count { it } * 2 >= firsts.size) "you watch things as they arrive" else "you catch up later"),
+            Stat("Watched within two months of coming out", "${pct(firsts.count { it }, firsts.size)}%", "of the titles you've started here"),
         ))
 
         // ---- Records

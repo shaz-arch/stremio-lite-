@@ -901,8 +901,8 @@ private fun FolderList(
                             unfocusedBorderColor = Ink.line, focusedLabelColor = Ink.amber, unfocusedLabelColor = Ink.dim, cursorColor = Ink.amber,
                         ),
                     )
-                    Button(if (stats) "Hide your stats" else "Your stats", Modifier.fillMaxWidth(), icon = Icons.Outlined.BarChart) { stats = !stats }
-                    if (stats) {
+                    // Your stats now live in You › Your stats (and the Basket's Your profile).
+                    if (false) {
                         val st = remember(Library.version) { WatchStats.compute(AccountLibrary.infos().filter { it.type != "other" }) }
                         st.lines.forEach { (k, v) -> StatLine(k, v) }
                         if (st.shows.isNotEmpty()) { Text("Most-watched shows", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text); st.shows.forEach { StatLine(it.name, it.detail) } }
@@ -1562,7 +1562,7 @@ internal fun BasketHome(
         if (board.isNotEmpty()) item(key = "billboard") { Billboard(board, pad, onOpen) }
         else if (pick != null) item(key = "tonight") { Tonight(pick.first, pick.second, pad, onOpen) }
         // The Taste lab's door: your trends, a pick, and the posters of what you've scored highest.
-        item(key = "trends") { TrendCard(LocalTv.current, pad, onOpen) }
+        item(key = "profile") { ProfileShelf(pad) }
         shelf("pinned", "Pinned", WFolder.PINNED.icon, all[WFolder.PINNED].orEmpty(), WFolder.PINNED) { QueueNav.folder = WFolder.PINNED }
         // Lists in their hours (Evening Movies at 9pm), once they have something in them.
         nowLists.forEach { e -> listShelf(e, pad, onOpen, now = true) }
@@ -1829,9 +1829,7 @@ private fun Billboard(slides: List<Slide>, pad: androidx.compose.ui.unit.Dp, onO
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("ON THE BILLBOARD", fontFamily = Mono, fontSize = T.small, color = Ink.amber, modifier = Modifier.weight(1f))
             val litMore = moreLit && ring.on
-            Text("Taste lab ›", fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.meta, color = if (litMore) Ink.onAmber else Ink.amber,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (litMore) Ink.amber else Color.Transparent)
-                    .clickable { Pages.open(TasteLabPage) }.padding(horizontal = 8.dp, vertical = 3.dp))
+
         }
         Box(Modifier.fillMaxWidth().height(200.dp).focusLook(ring, shape).clip(shape).background(Ink.raised)
             .onPreviewKeyEvent { k ->
@@ -1844,7 +1842,7 @@ private fun Billboard(slides: List<Slide>, pad: androidx.compose.ui.unit.Dp, onO
                     }
                     androidx.compose.ui.input.key.Key.DirectionRight -> when {
                         moreLit -> true
-                        slides.size < 2 || at == slides.size - 1 -> { held = true; moreLit = true; true }
+                        slides.size < 2 || at == slides.size - 1 -> { held = true; true }
                         else -> { held = true; at = (at + 1) % slides.size; true }
                     }
                     else -> false

@@ -511,7 +511,7 @@ class PlayerActivity : ComponentActivity() {
             ui.remindEnd = -1L
             ui.reminding = "${ui.remindAfter} minutes watched"
             DebugLog.add("Player: reminder at ${ui.remindAfter} minutes")
-            main.postDelayed({ ui.reminding = "" }, 9_000)
+            main.postDelayed({ ui.reminding = "" }, 20_000)
         }
         keys?.let { k -> k.pos = ui.pos; k.hold = ui.loading; if (ui.target == null) { k.focus = -1; lastFocus = -1 } }
         if (ui.choosing && now - ui.lastKey > 12_000) endChoosing(play = false)
@@ -1521,8 +1521,11 @@ class PlayerActivity : ComponentActivity() {
             // The reminder: a soft note at the top, fading in and out by itself.
             AnimatedVisibility(ui.reminding.isNotEmpty(), Modifier.align(Alignment.TopCenter).padding(top = top),
                 enter = fadeIn(Motion.fade(600)), exit = fadeOut(Motion.fade(1200))) {
+                // A slow blink (about one a second and a half) so it catches the eye without startling.
+                val blink by androidx.compose.animation.core.rememberInfiniteTransition(label = "remind").animateFloat(1f, 0.35f,
+                    androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1500), androidx.compose.animation.core.RepeatMode.Reverse), label = "blink")
                 Text(ui.reminding, fontFamily = Mono, fontSize = T.meta, color = amber,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 14.dp, vertical = 6.dp))
+                    modifier = Modifier.alpha(blink).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
             // Just jumped a long way: a way back, bottom left (tap on a phone, Back on a TV).
             AnimatedVisibility(ui.undo != null && !ui.panel, Modifier.align(Alignment.BottomStart)

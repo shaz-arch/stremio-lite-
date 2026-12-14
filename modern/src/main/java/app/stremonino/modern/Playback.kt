@@ -761,7 +761,9 @@ object Playback {
         }
         // Watched to the end (and nothing counting down): After watching, with the next episode if there is one.
         // The survey first (at the natural ends), then After watching.
-        if (ended && !o.slept) Survey.maybe(w, if (w.type == "series") Autoplay.nextOf(w) else null)
+        // At the end, or stopped in the credits (nine tenths through or more): the one question, your score.
+        val inCredits = (o.duration ?: 0) > 0 && (o.position ?: 0) >= (o.duration ?: 0) * 9 / 10
+        if ((ended || inCredits) && !o.slept) Survey.maybe(w, if (w.type == "series") Autoplay.nextOf(w) else null)
         if (ended && !o.slept) AfterWatch.show(w, if (w.type == "series") Autoplay.nextOf(w) else null)
         status = when {
             o.slept -> "Sleep timer: stopped at " + PlayOutcome.clock(o.position ?: 0)
