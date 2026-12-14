@@ -26,7 +26,9 @@ object Matches {
 
     /** [percent]: how strong the facts linking it are (70 and over: a strong match). [reasons]: those facts, in words. */
     class Match(val id: String, val type: String, val name: String, val year: String, val percent: Int, val thread: String,
-                val reasons: List<String> = emptyList())
+                val reasons: List<String> = emptyList(),
+                /** TMDB genres, when it was just found (not kept): for the litmus tests. */
+                val genres: Set<Int> = emptySet())
 
     /** The least a match needs to be shown at all, in points (see [link]). */
     const val SHOW_FROM = 4.0
@@ -82,6 +84,9 @@ object Matches {
         }
         return list
     }
+
+    /** Blocking: a list made now, nothing kept or reused (the litmus tests). */
+    fun fresh(gemini: String, tmdb: String, seeds: List<Seed>, modern: Boolean): List<Match> = build(gemini, tmdb, seeds, modern, emptySet())
 
     // ---- facts about a title ---------------------------------------------------------------------
 
@@ -369,7 +374,10 @@ object Matches {
                     c.votes < 30 && (c.year.toIntOrNull() ?: thisYear) < thisYear - 1 -> { drop("barely seen"); null }
                     else -> score(seeds, c, c.key in proposed) ?: run { drop("too little in common"); null }
                 }
-            }.sortedByDescending { it.points }.take(20)
+            }.sortedByDescending { it.points }
+                // One title per series (a sequel shares everything with the original, so it would fill the list).
+                .let { list -> val seen = HashSet<Long>(); list.filter { it.c.collection == 0L || seen.add(it.c.collection) } }
+                .take(20)
             val fromGemini = scored.count { it.c.key in proposed }
             DebugLog.add("Matches: " + picked.joinToString(", ") { it.name } + " · ${detailed.size} checked, ${scored.size} kept " +
                 "(${fromGemini} Gemini's, ${scored.size - fromGemini} TMDB's)" +
@@ -382,7 +390,7 @@ object Matches {
             DebugLog.add("Matches: done in " + ((System.currentTimeMillis() - started) / 100) / 10.0 + " s")
             return judged.take(MAX).map { (s, thread) ->
                 Match(s.c.appId, s.c.appType, s.c.name, s.c.year, (s.points * 10).toInt().coerceIn(1, 99),
-                    thread.ifBlank { s.reasons.firstOrNull().orEmpty() }, s.reasons)
+                    thread.ifBlank { s.reasons.firstOrNull().orEmpty() }, s.reasons, s.c.genres)
             }
         } finally {
             pool.shutdownNow()
@@ -411,6 +419,7 @@ object Matches {
 
     /** The Gemini model that last answered (the first one is often busy). */
     @Volatile private var goodModel: String? = null
+    private var lastGeminiAt = 0L
 
     /** Blocking: Gemini's 12 titles for these picks, found on TMDB as (kind, id). */
     private fun propose(gemini: String, tmdb: String, picked: List<Seed>, modern: Boolean): List<Pair<String, Long>> {
@@ -423,6 +432,12 @@ object Matches {
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("temperature", 0.3))
+        // Spaced out: asked in quick succession, the first model answers "too many" (429).
+        synchronized(this) {
+            val wait = lastGeminiAt + 4_000 - System.currentTimeMillis()
+            if (wait > 0) Thread.sleep(wait)
+            lastGeminiAt = System.currentTimeMillis()
+        }
         var text: String? = null
         for (model in listOfNotNull(goodModel) + (AiSearch.MODELS - listOfNotNull(goodModel))) {
             val got = runCatching { Http.sendJson("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent", "POST", body.toString(), 25_000,

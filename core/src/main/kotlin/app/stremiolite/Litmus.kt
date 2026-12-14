@@ -1,0 +1,75 @@
+package app.stremiolite
+
+/**
+ * Litmus tests for Matches: fixed starting titles, and what an honest list for them has to have (or must
+ * not). Run by hand from Checks; each list is made fresh (nothing kept, nothing you've watched left out),
+ * so it tests how well Matches finds things, the same way every time.
+ */
+object Litmus {
+    /** A starting title, found on TMDB by name and year. */
+    class Start(val name: String, val year: String, val tv: Boolean)
+
+    class Test(
+        val name: String,
+        val starts: List<Start>,
+        /** At least one of these has to be in the list. */
+        val wantAny: List<String> = emptyList(),
+        /** None of these may be in the list. */
+        val never: List<String> = emptyList(),
+        /** No title of these TMDB genres (35: comedy). */
+        val noGenres: Set<Int> = emptySet(),
+        /** At most this many titles whose name contains [seriesName]. */
+        val seriesName: String = "", val seriesMax: Int = 1,
+        val modern: Boolean = true,
+    )
+
+    class Result(val test: Test, val pass: Boolean, val why: String, val found: List<String>, val seconds: Double)
+
+    val TESTS = listOf(
+        Test("Arcane → the same edge", listOf(Start("Arcane", "2021", true)),
+            wantAny = listOf("Blue Eye Samurai", "Cyberpunk: Edgerunners")),
+        Test("Scrubs → the same heart", listOf(Start("Scrubs", "2001", true)),
+            wantAny = listOf("Shrinking", "Abbott Elementary", "Ted Lasso")),
+        Test("Cobra Kai → across kinds", listOf(Start("Cobra Kai", "2018", true)),
+            wantAny = listOf("Avatar: The Last Airbender"), modern = false),
+        Test("The Godfather → not just sequels", listOf(Start("The Godfather", "1972", false)),
+            wantAny = listOf("Killers of the Flower Moon"), seriesName = "Godfather", seriesMax = 1, modern = false),
+        Test("Crime group → no comedies", listOf(Start("MobLand", "2025", true), Start("The Lincoln Lawyer", "2022", true)),
+            noGenres = setOf(35)),
+    )
+
+    private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+
+    /** Blocking: one test. */
+    fun run(gemini: String, tmdb: String, t: Test): Result {
+        val started = System.currentTimeMillis()
+        fun secs() = ((System.currentTimeMillis() - started) / 100) / 10.0
+        val seeds = t.starts.mapNotNull { s ->
+            val kind = if (s.tv) "tv" else "movie"
+            val q = java.net.URLEncoder.encode(s.name, "UTF-8")
+            val id = runCatching {
+                WhereToWatch.get(tmdb, "/search/$kind?query=$q" + (if (s.tv) "&first_air_date_year=" else "&year=") + s.year)
+                    .optJSONArray("results")?.optJSONObject(0)?.optLong("id")
+            }.getOrNull() ?: return@mapNotNull null
+            Matches.Seed("tmdb:$id", if (s.tv) "series" else "movie", s.name, s.year, 9.0)
+        }
+        if (seeds.size < t.starts.size) return Result(t, false, "TMDB didn't find a starting title", emptyList(), secs())
+        val list = runCatching { Matches.fresh(gemini, tmdb, seeds, t.modern) }.getOrElse {
+            return Result(t, false, "failed: " + it.message, emptyList(), secs())
+        }
+        val names = list.map { it.name + (if (it.year.isNotBlank()) " (${it.year})" else "") }
+        val fails = ArrayList<String>()
+        if (list.isEmpty()) fails += "no matches"
+        if (t.wantAny.isNotEmpty() && list.none { m -> t.wantAny.any { norm(m.name) == norm(it) } })
+            fails += "none of " + t.wantAny.joinToString(", ")
+        list.filter { m -> t.never.any { norm(m.name) == norm(it) } }.forEach { fails += "has " + it.name }
+        list.filter { m -> m.genres.any { it in t.noGenres } }.forEach { fails += "${it.name} is the wrong kind" }
+        if (t.seriesName.isNotBlank()) {
+            val n = list.count { norm(it.name).contains(norm(t.seriesName)) }
+            if (n > t.seriesMax) fails += "$n ${t.seriesName} titles"
+        }
+        val r = Result(t, fails.isEmpty(), if (fails.isEmpty()) "passed" else fails.joinToString("; "), names, secs())
+        DebugLog.add("Litmus: ${t.name}: ${if (r.pass) "PASS" else "FAIL (${r.why})"} in ${r.seconds} s")
+        return r
+    }
+}

@@ -211,6 +211,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         }
         line("Timings", "this device's speed ›", tv) { Pages.open(TimingsPage) }
         line("Debug log", "what each check did ›", tv) { Pages.open(DebugLogPage) }
+        line("Matches litmus tests", LitmusPage.summary() + " ›", tv) { Pages.open(LitmusPage) }
     }
     val sections = listOf(
         sec("Logins") {
@@ -565,6 +566,59 @@ fun TimingsScreen(tv: Boolean) {
 }
 
 private fun LazyListScope.info(k: String, s: String, tv: Boolean) = item { ListLine(k, s, tv) {} }
+
+/** You › Checks › Matches litmus tests: fixed tests a good Matches list has to pass, run by hand. */
+object LitmusPage : Page() {
+    val results = androidx.compose.runtime.mutableStateListOf<app.stremiolite.Litmus.Result>()
+    var running by androidx.compose.runtime.mutableStateOf(false)
+    var open by androidx.compose.runtime.mutableStateOf("")
+
+    fun summary(): String = when {
+        running -> "running ${results.size + 1} of ${app.stremiolite.Litmus.TESTS.size}…"
+        results.isEmpty() -> "not run yet"
+        else -> "${results.count { it.pass }} of ${results.size} passed"
+    }
+
+    /** Runs every test, one after another (each a fresh list, about 3–6 s). */
+    fun run() {
+        if (running) return
+        val gemini = Shared.text("geminiKey"); val tmdb = Shared.text("tmdbKey")
+        if (tmdb.isBlank()) return
+        running = true; results.clear()
+        fun next(i: Int) {
+            if (i >= app.stremiolite.Litmus.TESTS.size) { running = false; return }
+            val t = app.stremiolite.Litmus.TESTS[i]
+            ModernPlatform.async({ app.stremiolite.Litmus.run(gemini, tmdb, t) }) { r ->
+                r.getOrNull()?.let { results += it }
+                next(i + 1)
+            }
+        }
+        next(0)
+    }
+}
+
+@Composable
+fun LitmusScreen(tv: Boolean) {
+    YouList(tv, LitmusPage.list) {
+        item { ScreenTop("Matches litmus tests", tv, back = { Pages.back() }) }
+        note("Fixed starting titles and what a good list for them has to have. Each list is made fresh, so it's the same test every time. " +
+            "About 30 seconds for all ${app.stremiolite.Litmus.TESTS.size}.")
+        item {
+            Button(if (LitmusPage.running) LitmusPage.summary() else if (LitmusPage.results.isEmpty()) "Run the tests" else "Run again · " + LitmusPage.summary(),
+                primary = !LitmusPage.running) { LitmusPage.run() }
+        }
+        if (Shared.text("tmdbKey").isBlank()) note("Needs a TMDB key (You › Checks › Other keys).")
+        LitmusPage.results.forEach { r -> item(key = "lit-" + r.test.name) {
+            Column {
+                ListLine((if (r.pass) "Pass · " else "Fail · ") + r.test.name, r.why + " · ${r.seconds} s · ${r.found.size} found ›", tv) {
+                    LitmusPage.open = if (LitmusPage.open == r.test.name) "" else r.test.name
+                }
+                if (LitmusPage.open == r.test.name) Text(r.found.joinToString("\n").ifEmpty { "Nothing found" }, fontFamily = Body, fontSize = T.meta, color = Ink.dim,
+                    modifier = androidx.compose.ui.Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
+            }
+        } }
+    }
+}
 
 /** You › Checks › Debug log. */
 object DebugLogPage : Page() {

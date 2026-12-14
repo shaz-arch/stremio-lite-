@@ -261,6 +261,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is SpeedPage -> SpeedScreen(tv)
                 is TimingsPage -> TimingsScreen(tv)
                 is DebugLogPage -> DebugLogScreen(tv)
+                is LitmusPage -> LitmusScreen(tv)
                 is DownloadPage -> DownloadScreen(page, tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { openTitle(it) }
                 is LikesPage -> LikesScreen(page, tv) { openTitle(it) }
