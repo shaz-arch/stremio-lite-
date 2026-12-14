@@ -246,6 +246,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             line("Your tastes", "a minute's survey for your suggestions ›", tv) { Pages.open(TastesPage) }
             line("Your scores", "everything you've scored, and what's left to score ›", tv) { Pages.open(RankingsPage) }
             line("Your stats", "what you watch, when, and what you finish ›", tv) { Pages.open(HabitsPage) }
+            line("Your lists", "favourites, surprises, not for you ›", tv) { Pages.open(YourListsPage) }
             line("Your groups", "what you've scored, by kind; matches for each (experimental) ›", tv) { Pages.open(ProfilePage) }
             line("Sleep timer", (if (Sleep.on) Sleep.summary() else "off") + " ›", tv) { Pages.open(SleepPage) }
             if (!tv) line("Downloads", "quality, Wi-Fi ›", tv) { Pages.open(DownloadPage.Settings) }
@@ -584,6 +585,7 @@ object LitmusPage : Page() {
         if (running) return
         val gemini = Shared.text("geminiKey"); val tmdb = Shared.text("tmdbKey")
         if (tmdb.isBlank()) return
+        YourLists.share()
         running = true; results.clear()
         fun next(i: Int) {
             if (i >= app.stremiolite.Litmus.TESTS.size) { running = false; return }

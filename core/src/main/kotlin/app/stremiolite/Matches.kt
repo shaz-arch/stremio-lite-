@@ -42,7 +42,7 @@ object Matches {
     // from the old Gemini-only way aren't used again.
     private const val STORE = "matches"
     private fun sig(seeds: List<Seed>, modern: Boolean) =
-        "v4|" + (seeds.sortedBy { it.id }.joinToString("|") { it.id + "=" + it.score } + "|m=" + modern).hashCode()
+        "v4|" + (seeds.sortedBy { it.id }.joinToString("|") { it.id + "=" + it.score } + "|m=" + modern + "|a=" + about.hashCode()).hashCode()
 
     fun kept(seeds: List<Seed>, modern: Boolean, exclude: Set<String>): List<Match>? = runCatching {
         val o = JSONObject(Platform.storage.get(STORE, sig(seeds, modern)) ?: return null)
@@ -419,6 +419,8 @@ object Matches {
 
     /** The Gemini model that last answered (the first one is often busy). */
     @Volatile private var goodModel: String? = null
+    /** What you've said about your taste (Your lists), told to Gemini with each question. Set by the app. */
+    @Volatile var about: String = ""
     private var lastGeminiAt = 0L
 
     /** Blocking: Gemini's 12 titles for these picks, found on TMDB as (kind, id). */
@@ -428,6 +430,7 @@ object Matches {
         val prompt = "Someone scored these out of 10:\n$list\n\nSuggest 12 films or TV shows they probably haven't seen that share what these have in common " +
             "(the kind of story, tone, style and audience), weighting the higher scores more. " +
             (if (modern) "Only titles from ${thisYear - 8} onwards; no sequels of the titles listed. " else "Any era; no sequels of the titles listed. ") +
+            (if (about.isNotBlank()) "\n\nWhat they've said about their taste (use it to judge what suits them; never suggest a title listed here):\n$about\n\n" else "") +
             "Reply with only a JSON array of {\"title\", \"year\", \"type\": \"film\" or \"tv\"}."
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))

@@ -60,7 +60,9 @@ object Litmus {
         val names = list.map { it.name + (if (it.year.isNotBlank()) " (${it.year})" else "") }
         val fails = ArrayList<String>()
         if (list.isEmpty()) fails += "no matches"
-        if (t.wantAny.isNotEmpty() && list.none { m -> t.wantAny.any { norm(m.name) == norm(it) } })
+        // A wanted title already in Your lists isn't suggested (you've seen it): that counts.
+        val inLists = t.wantAny.filter { norm(Matches.about).contains(norm(it)) }
+        if (t.wantAny.isNotEmpty() && inLists.isEmpty() && list.none { m -> t.wantAny.any { norm(m.name) == norm(it) } })
             fails += "none of " + t.wantAny.joinToString(", ")
         list.filter { m -> t.never.any { norm(m.name) == norm(it) } }.forEach { fails += "has " + it.name }
         list.filter { m -> m.genres.any { it in t.noGenres } }.forEach { fails += "${it.name} is the wrong kind" }

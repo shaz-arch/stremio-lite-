@@ -568,6 +568,7 @@ fun ProfileShelf(pad: Dp) {
         androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             item { ProfileCard("Your scores", if (ranks.isEmpty()) "Score what you've watched" else "${ranks.size} scored" + (if (toScore > 0) " · $toScore to score" else "")) { Pages.open(RankingsPage) } }
             item { ProfileCard("Your stats", stat ?: "What you watch, when, and what you finish") { Pages.open(HabitsPage) } }
+            item { ProfileCard("Your lists", YourLists.filled().let { if (it == 0) "Favourites, surprises, not for you" else "$it of ${YourLists.DEFS.size} filled in" }) { Pages.open(YourListsPage) } }
             item { ProfileCard("Your groups", if (groups.isEmpty()) "By kind, as you score" else groups.joinToString(" · ") { it.name }) { Pages.open(ProfilePage) } }
         }
     }

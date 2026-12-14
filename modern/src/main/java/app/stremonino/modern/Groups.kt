@@ -25,7 +25,7 @@ object GroupsModel {
     class Row(val name: String, val line: String, val members: List<app.stremiolite.Rankings.Rank>) {
         val key get() = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
         /** What it was asked from: when this changes (a score in it), it's asked again. */
-        val sig get() = members.sortedBy { it.id }.joinToString(",") { it.id + "=" + it.score }
+        val sig get() = members.sortedBy { it.id }.joinToString(",") { it.id + "=" + it.score } + "|a=" + app.stremiolite.Matches.about.hashCode()
         val from get() = (if (members.size <= 2) "Score more to sharpen · " else "") + "from " +
             members.sortedByDescending { it.score }.take(3).joinToString(", ") { it.name.replace(Regex("\\s*\\(\\d{4}\\)"), "") }
     }
@@ -89,6 +89,7 @@ object GroupsModel {
     /** Finds the groups not found yet, one at a time (needs a TMDB key; Gemini, if there is one, only takes titles out). */
     fun ensure() {
         if (busy) return
+        YourLists.share()
         val gemini = Shared.text("geminiKey"); val tmdb = Shared.text("tmdbKey")
         // Gemini is optional (it only takes titles out); the facts come from TMDB.
         if (tmdb.isBlank()) return

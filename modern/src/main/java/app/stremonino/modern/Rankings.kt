@@ -393,6 +393,7 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     }
     LaunchedEffect(modern) {
         val exclude = RankModel.all().mapTo(HashSet()) { it.id } + AccountLibrary.infos().filter { it.lastWatched > 0 || it.filmWatched }.map { it.id }
+        YourLists.share()
         ModernPlatform.async({
             app.stremiolite.Matches.find(Shared.text("geminiKey"), Shared.text("tmdbKey"),
                 picks.map { app.stremiolite.Matches.Seed(it.id, it.type, it.name, it.year, it.score) }, modern, exclude)
