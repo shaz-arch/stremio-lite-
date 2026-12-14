@@ -234,6 +234,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is Page.Folder -> FolderScreen(page, tv) { openTitle(it) }
                 is Page.Catalogue -> if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv, page.list) { openTitle(it) }
                     else if (page.addon === NowRows.addon) { if (page.catalog.id.startsWith("thread-")) ThreadsScreen(tv) { openTitle(it) }
+                        else if (page.catalog.id == "tastemap") TastePicksScreen(tv) { openTitle(it) }
                         else if (page.catalog.id.startsWith("group-")) { MatchesPage.picked = GroupsModel.byKey(page.catalog.id.removePrefix("group-"))?.members.orEmpty(); MatchesScreen(tv) { openTitle(it) } }
                         else BespokeScreen(tv) { openTitle(it) } }
                     else if (page.addon === ForYouRows.addon) ForYouScreen(ForYouPage(page.catalog.id), tv, page.list) { openTitle(it) }
@@ -266,6 +267,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is TasteMapPage -> TasteMapScreen()
                 is ProfileHubPage -> ProfileHubScreen(tv)
                 is TasteMapViewPage -> TasteMapViewScreen(tv)
+                is TastePicksPage -> TastePicksScreen(tv) { openTitle(it) }
                 is YourListPage -> YourListScreen(page, tv)
                 is DownloadPage -> DownloadScreen(page, tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { openTitle(it) }

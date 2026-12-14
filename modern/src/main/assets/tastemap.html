@@ -123,13 +123,14 @@ function home(){
   <div style="display:flex;justify-content:space-between;font-size:14px;margin:12px 0 6px"><span>${n} on your map</span><span class="dim">${n>=GOAL?"your insights fill in as you add more":(GOAL-n)+" more for a fuller picture"}</span></div>
   <div class="bar"><i style="width:${Math.min(100,n/GOAL*100)}%"></i></div>`;
   if(p){h+=`<h2>Your map</h2>${wheel(p.t.map(v=>Math.max(0,v)/Math.max(0.01,...p.t.map(x=>Math.max(0,x)))*3),p.s[0],null,false)}<p style="margin:4px 0 0">${esc(describe(p))}</p>`;}
-  if(p)h+=insights();
+  if(p)h+=`<div style="margin:16px 0"><button class="main" id="picks">From your taste map ›</button><p class="dim">New and coming films and shows ranked by how they fit your map, and a few for each of your threads.</p></div>`+insights();
   if(!A.hasGemini())h+=`<p class="dim">No Gemini key, so each title starts blank: add one in You › Checks › Other keys to have it pre-filled.</p>`;
   h+=`<h2>Next to map</h2><input type="search" id="q" placeholder="Search for any title" enterkeyhint="search">`;
   if(found)h+=`<div style="margin-top:8px">${found.length?found.map(t=>rowHTML(t,`<button data-add="${esc(t.id)}">Map</button>`)).join(""):`<p class="dim">Nothing found.</p>`}</div>`;
   h+=todo.slice(0,30).map(t=>rowHTML(t,`<button data-open="${esc(t.id)}">Map</button>`)).join("")||`<p class="dim">Everything you've scored is mapped. Search to add more.</p>`;
   if(done.length)h+=`<h2>Mapped</h2><p class="dim">"Gemini's shape" means it was shaped for you: open it to correct it or tap what landed.</p>`+done.sort((a,b)=>(b.score??0)-(a.score??0)).map(t=>rowHTML(Object.assign({},t,{year:(t.year||"")+(t.auto?" · Gemini's shape":"")}),`<button data-open="${esc(t.id)}">Edit</button>`)).join("");
   app.innerHTML=h;window.scrollTo(0,0);
+  const pk=document.getElementById("picks");if(pk)pk.onclick=()=>{try{A.picks()}catch(e){}};
   const q=document.getElementById("q");q.addEventListener("keydown",e=>{if(e.key==="Enter"&&q.value.trim()){q.blur();A.search(q.value.trim())}});
   app.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>open(titles.find(t=>t.id===b.dataset.open)||Object.assign({id:b.dataset.open},map.entries[b.dataset.open])));
   app.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{const t=found.find(x=>x.id===b.dataset.add);if(t&&!titles.some(x=>x.id===t.id))titles.unshift(t);found=null;open(t)});

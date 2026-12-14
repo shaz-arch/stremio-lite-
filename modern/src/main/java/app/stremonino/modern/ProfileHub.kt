@@ -50,6 +50,36 @@ object TasteSummary {
         val leans get() = sits.mapIndexedNotNull { j, v -> if (v >= 6) TasteMap.SPECTRUMS[j].second.lowercase() else if (v <= 4) TasteMap.SPECTRUMS[j].first.lowercase() else null }
     }
 
+    /**
+     * How well a title's shape (themes 0–3, spectrums 0–10) fits your map, 0–1: how far it leans the way
+     * your higher scores lean, against your own average and the average title (as on the map page).
+     */
+    fun fitter(): ((List<Float>, List<Float>) -> Float)? = runCatching {
+        val all = JSONObject(TasteMapStore.load()).optJSONObject("entries") ?: return null
+        val list = all.keys().asSequence().mapNotNull { all.optJSONObject(it) }.filter { !it.optDouble("score").isNaN() }.toList()
+        if (list.size < 3) return null
+        fun arr(o: JSONObject, k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optDouble(it).toFloat() } }.orEmpty()
+        fun vec(t: List<Float>, s: List<Float>, landed: Set<Int>) = t.mapIndexed { i, v -> (v + if (i in landed) 1.5f else 0f) / 3f } + s.map { it / 10f }
+        val scores = list.map { it.optDouble("score") }
+        val mean = scores.average()
+        val sd = kotlin.math.sqrt(scores.sumOf { (it - mean) * (it - mean) } / scores.size).coerceAtLeast(0.5)
+        val v = list.mapNotNull { o ->
+            val t = arr(o, "t"); val s = arr(o, "s")
+            if (t.size != 12 || s.size != 4) null else vec(t, s, o.optJSONArray("landed")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty()) to o.optDouble("score")
+        }
+        if (v.size < 3) return null
+        val base = (0 until 16).map { k -> v.map { it.first[k] }.average().toFloat() }
+        val w = FloatArray(16)
+        v.forEach { (x, sc) -> val z = ((sc - mean) / sd).toFloat(); for (k in 0 until 16) w[k] += z * (x[k] - base[k]) }
+        val nw = kotlin.math.sqrt(w.sumOf { (it * it).toDouble() }).toFloat()
+        if (nw == 0f) return null
+        return { t: List<Float>, s: List<Float> ->
+            val x = vec(t, s, emptySet()).mapIndexed { k, xv -> xv - base[k] }
+            val nx = kotlin.math.sqrt(x.sumOf { (it * it).toDouble() }).toFloat()
+            if (nx == 0f) 0.5f else ((x.indices.sumOf { (x[it] * w[it]).toDouble() }.toFloat() / (nx * nw)) + 1f) / 2f
+        }
+    }.getOrNull()
+
     fun of(): S? = runCatching {
         val all = JSONObject(TasteMapStore.load()).optJSONObject("entries") ?: return null
         val list = all.keys().asSequence().mapNotNull { all.optJSONObject(it) }.toList()
@@ -105,7 +135,7 @@ fun TasteWheel(wheel: List<Float>, dark: Float, size: Dp, modifier: Modifier = M
 fun ProfileShelf(pad: Dp) {
     @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
     // Each group's matches, your stats and your taste map, kept up to date in the background.
-    LaunchedEffect(fv) { HabitsModel.refresh(); GroupsModel.ensure(); TasteMapModel.fill() }
+    LaunchedEffect(fv) { HabitsModel.refresh(); GroupsModel.ensure(); TasteMapModel.fill(); TastePicks.ensure() }
     val ranks = remember(Library.version) { RankModel.all() }
     val taste = remember(Library.version) { TasteSummary.of() }
     val tv = LocalTv.current
@@ -149,6 +179,7 @@ fun ProfileHubScreen(tv: Boolean) {
     val groups = remember(fv) { GroupsModel.rows() }
     val stats = HabitsModel.keptLines
     val taste = remember(Library.version) { TasteSummary.of() }
+    LaunchedEffect(Unit) { TastePicks.ensure() }
     val cardW: Modifier = if (tv) Modifier.width(560.dp) else Modifier.fillMaxWidth()
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -167,6 +198,14 @@ fun ProfileHubScreen(tv: Boolean) {
                             taste.threads.take(3).forEach { Snap("${it.theme} · ${it.titles.size}: " + it.titles.take(3).joinToString(", ")) }
                             Snap("${taste.count} on your map")
                         }
+                    }
+                }
+                HubCard("From your taste map", cardW, { Pages.open(TastePicksPage) }) {
+                    val r = TastePicks.result
+                    if (r == null || r.top.isEmpty()) Snap("New and coming, ranked by how they fit your map. Worked out once a day, once your map has a few titles.")
+                    else {
+                        r.top.take(4).forEachIndexed { i, p -> Snap("${i + 1}  ${p.name}" + (if (p.why.isNotEmpty()) " · ${p.why}" else "")) }
+                        if (r.threads.isNotEmpty()) Snap("Threads: " + r.threads.joinToString(", ") { it.first })
                     }
                 }
                 HubCard("Your scores", cardW, { Pages.open(RankingsPage) }) {

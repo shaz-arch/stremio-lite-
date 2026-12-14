@@ -84,7 +84,20 @@ object NowRows {
                 ModernPlatform.async({ app.stremiolite.Events.offer(items.map { it.id }); items.associate { it.id to Predicted.top10(it) } }) { res -> res.getOrNull()?.let { r.captions = it } }
             }
             r
+        } + listOfNotNull(mapRow())
+    }
+
+    /** From your taste map: the new and coming titles that fit your map best (See all: its threads too). */
+    private fun mapRow(): PosterRow? {
+        val p = TastePicks.result?.top?.takeIf { it.isNotEmpty() } ?: return null
+        val r = made.getOrPut("tastemap") {
+            PosterRow(addon, app.stremiolite.Addon.Catalog("all", "tastemap", "From your taste map", emptyList()), "From your taste map", "New and coming, by how they fit your map")
         }
+        if (r.items?.map { it.id } != p.map { it.id }) {
+            r.items = p.map { TastePicks.meta(it) }
+            r.captions = p.withIndex().associate { (i, x) -> x.id to "${i + 1}" + (if (x.why.isNotEmpty()) " · ${x.why}" else "") }
+        }
+        return r
     }
 }
 

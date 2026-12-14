@@ -90,6 +90,7 @@ private class TasteBridge(private val web: WebView) {
     }
 
     @JavascriptInterface fun close() { web.post { Pages.back() } }
+    @JavascriptInterface fun picks() { web.post { Pages.open(TastePicksPage) } }
 }
 
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")

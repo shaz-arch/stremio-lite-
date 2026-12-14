@@ -69,7 +69,7 @@ import coil.compose.AsyncImage
 
 @Composable
 fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
-    LaunchedEffect(Unit) { HomeModel.loadOnce() }
+    LaunchedEffect(Unit) { HomeModel.loadOnce(); TastePicks.ensure() }
     // Can't decide? after four minutes here without playing (once a visit, and only with tiers to pick from).
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(4 * 60_000L)
