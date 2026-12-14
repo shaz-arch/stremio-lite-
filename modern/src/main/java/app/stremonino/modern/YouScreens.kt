@@ -615,7 +615,9 @@ fun LitmusScreen(tv: Boolean) {
                 ListLine((if (r.pass) "Pass · " else "Fail · ") + r.test.name, r.why + " · ${r.seconds} s · ${r.found.size} found ›", tv) {
                     LitmusPage.open = if (LitmusPage.open == r.test.name) "" else r.test.name
                 }
-                if (LitmusPage.open == r.test.name) Text(r.found.joinToString("\n").ifEmpty { "Nothing found" }, fontFamily = Body, fontSize = T.meta, color = Ink.dim,
+                if (LitmusPage.open == r.test.name) Text("Shown:\n" + r.found.joinToString("\n").ifEmpty { "nothing" } +
+                    "\n\nGemini's picks:\n" + r.gemini.joinToString("\n").ifEmpty { "none (Gemini didn't answer)" },
+                    fontFamily = Body, fontSize = T.meta, color = Ink.dim,
                     modifier = androidx.compose.ui.Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
             }
         } }

@@ -366,26 +366,35 @@ object Matches {
                 .mapNotNull { runCatching { it.get() }.getOrNull() }
             val minYear = thisYear - 8
             val out = LinkedHashMap<String, Int>()
-            fun drop(why: String) { out[why] = (out[why] ?: 0) + 1 }
+            // What happened to each of Gemini's picks (for the litmus tests).
+            val trace = LinkedHashMap<String, String>()
+            detailed.filter { it.key in proposed }.forEach { trace[it.key] = it.name + " (${it.year})" }
+            fun drop(c: Facts, why: String) {
+                out[why] = (out[why] ?: 0) + 1
+                if (c.key in proposed) trace[c.key] = c.name + " (${c.year}): left out, " +
+                    (if (why == "too little in common") "no genre in common (it's " + c.genreNames.joinToString(", ") + ")" else why)
+            }
             val scored = detailed.mapNotNull { c ->
                 when {
-                    c.appId in exclude || c.key in seedKeys -> { drop("seen"); null }
-                    modern && (c.year.toIntOrNull() ?: thisYear) < minYear -> { drop("older"); null }
-                    (c.genres intersect ODD_GENRES).any { it !in seedGenres } || !mustBe.all { it in c.genres } -> { drop("wrong kind"); null }
+                    c.appId in exclude || c.key in seedKeys -> { drop(c, "seen"); null }
+                    modern && (c.year.toIntOrNull() ?: thisYear) < minYear -> { drop(c, "older"); null }
+                    (c.genres intersect ODD_GENRES).any { it !in seedGenres } || !mustBe.all { it in c.genres } -> { drop(c, "wrong kind"); null }
                     // Barely seen titles (not new ones, which haven't had the chance) don't have the facts to trust.
-                    c.votes < 30 && (c.year.toIntOrNull() ?: thisYear) < thisYear - 1 -> { drop("barely seen"); null }
-                    else -> score(seeds, c, c.key in proposed) ?: run { drop("too little in common"); null }
+                    c.votes < 30 && (c.year.toIntOrNull() ?: thisYear) < thisYear - 1 -> { drop(c, "barely seen"); null }
+                    else -> score(seeds, c, c.key in proposed) ?: run { drop(c, "too little in common"); null }
                 }
             }.sortedByDescending { it.points }
                 // One title per series (a sequel shares everything with the original, so it would fill the list). A title named
                 // after a starting title (The Godfather Coda) counts as its series even when TMDB doesn't list it in one.
                 .let { list ->
                     val names = seeds.map { norm(it.first.name) }.filter { it.length >= 5 }
+                    val seedColl = seeds.filter { it.first.collection != 0L }.associate { it.first.collection to norm(it.first.name) }
                     val seen = HashSet<String>()
                     list.filter { sc ->
                         val n = norm(sc.c.name)
-                        val key = if (sc.c.collection != 0L) "c" + sc.c.collection else names.firstOrNull { n.startsWith(it) }?.let { "n$it" }
-                        key == null || seen.add(key)
+                        val key = names.firstOrNull { n.startsWith(it) }?.let { "n$it" } ?: seedColl[sc.c.collection]?.let { "n$it" }
+                            ?: (if (sc.c.collection != 0L) "c" + sc.c.collection else null)
+                        (key == null || seen.add(key)).also { kept -> if (!kept && sc.c.key in proposed) trace[sc.c.key] = sc.c.name + ": left out, same series as one above" }
                     }
                 }
                 // Fair shares: titles both Gemini and TMDB's facts back first, then Gemini's and TMDB's taking turns, so
@@ -409,6 +418,10 @@ object Matches {
             // No second Gemini pass to judge the list: it was the slow part, often didn't answer, and took out good
             // titles. The facts decide, and Gemini's own proposals already carry its judgement.
             val judged = scored.map { it to "" }
+            scored.forEachIndexed { i, sc ->
+                if (sc.c.key in proposed) trace[sc.c.key] = sc.c.name + " (${sc.c.year}): " + (if (i < MAX) "shown, ${i + 1} of $MAX" else "kept but below the $MAX shown (${i + 1})")
+            }
+            lastTrace = proposeMissed + trace.values.toList()
             DebugLog.add("Matches: done in " + ((System.currentTimeMillis() - started) / 100) / 10.0 + " s")
             return judged.take(MAX).map { (s, thread) ->
                 Match(s.c.appId, s.c.appType, s.c.name, s.c.year, (s.points * 10).toInt().coerceIn(1, 99),
@@ -441,6 +454,9 @@ object Matches {
 
     /** The Gemini model that last answered (the first one is often busy). */
     @Volatile private var goodModel: String? = null
+    /** The last list's account of Gemini's picks, each with what became of it (the litmus tests show it). */
+    @Volatile var lastTrace: List<String> = emptyList()
+    @Volatile private var proposeMissed: List<String> = emptyList()
     /** What you've said about your taste (Your lists), told to Gemini with each question. Set by the app. */
     @Volatile var about: String = ""
     private var lastGeminiAt = 0L
@@ -451,6 +467,7 @@ object Matches {
         val list = picked.take(6).joinToString("\n") { "- ${it.name}" + (if (it.year.isNotBlank()) " (${it.year})" else "") + ": ${trim(it.score)}/10" }
         val prompt = "Someone scored these out of 10:\n$list\n\nSuggest 12 films or TV shows they probably haven't seen that share what these have in common " +
             "(the kind of story, tone, style and audience), weighting the higher scores more. " +
+            "Include titles from other genres, eras and forms (animation or live action) when they share the deeper appeal, and at most one title from any franchise. " +
             (if (modern) "Only titles from ${thisYear - 8} onwards; no sequels of the titles listed. " else "Any era; no sequels of the titles listed. ") +
             (if (about.isNotBlank()) "\n\nWhat they've said about their taste (use it to judge what suits them; never suggest a title listed here):\n$about\n\n" else "") +
             "Reply with only a JSON array of {\"title\", \"year\", \"type\": \"film\" or \"tv\"}."
@@ -475,6 +492,7 @@ object Matches {
         val out = JSONObject(text).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
         val a = JSONArray(out.trim().removePrefix("```json").removeSuffix("```").trim())
         val found = ArrayList<Pair<String, Long>>()
+        val missed = ArrayList<String>()
         for (i in 0 until a.length()) {
             val o = a.optJSONObject(i) ?: continue
             val kind = if (o.optString("type") == "tv") "tv" else "movie"
@@ -483,9 +501,10 @@ object Matches {
             val hit = runCatching {
                 WhereToWatch.get(tmdb, "/search/$kind?query=$q" + (if (y.isNotEmpty()) (if (kind == "tv") "&first_air_date_year=$y" else "&year=$y") else ""))
                     .optJSONArray("results")?.optJSONObject(0)?.optLong("id")
-            }.getOrNull() ?: continue
+            }.getOrNull() ?: run { missed += o.optString("title") + " ($y): not found on TMDB"; null } ?: continue
             found += kind to hit
         }
+        proposeMissed = missed
         DebugLog.add("Matches: Gemini proposed ${found.size}")
         return found
     }
