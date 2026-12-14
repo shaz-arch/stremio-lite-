@@ -161,7 +161,7 @@ fun WelcomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 ScreenTop("That's a start", tv, back = { finish() },
                     line = "Your Top 10 and Something for you are being made now. They get sharper as you watch: keep what you love, and answer the odd question when it suits you.")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button("See Stremonino Bespoke", Modifier.focusRequester(focus), primary = true) { finish(); Pages.open(BespokePage) }
+                    Button("See Your Top 10", Modifier.focusRequester(focus), primary = true) { finish(); Pages.open(BespokePage) }
                     if (Extras.on) Button("Play the Genie") { step = "genie" }
                     Button("Done", kind = Kind.Quiet) { finish() }
                 }

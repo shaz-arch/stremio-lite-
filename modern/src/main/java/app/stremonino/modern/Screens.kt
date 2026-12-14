@@ -673,7 +673,7 @@ fun Poster(
             PosterImage(m.id, m.type, m.poster, Modifier.fillMaxSize(), m.background)
             }
             if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Ink.amber))
-            PosterStrip(m.id, m.type, m.year, m.rating, Modifier.align(Alignment.BottomStart), lift = if (progress > 0f) 4.dp else 0.dp)
+            PosterStrip(m.id, m.type, m.year, m.rating, Modifier.align(Alignment.BottomStart), lift = if (progress > 0f) 4.dp else 0.dp, released = m.released)
             // Where it is in your queue (watched, ready, waiting…), as a plain mark.
             if (mark.isNotEmpty()) Row(
                 Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Ink.scrim)
@@ -690,6 +690,29 @@ fun Poster(
     }
 }
 
+/**
+ * A poster's release word: OUT 17 DEC (not out yet), IN CINEMAS or STREAMING (a film, from TMDB), NEW SEASON
+ * (a show whose latest season began in the last 30 days, once its episodes are known), NEW (out in the last 30 days).
+ */
+object ReleaseWord {
+    private val day = 86_400_000L
+    private fun parse(s: String): Long? = runCatching { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.UK).parse(s.take(10))?.time }.getOrNull()
+    fun of(id: String, type: String, released: String, film: String): String {
+        val now = System.currentTimeMillis()
+        val d = if (released.length >= 10) parse(released) else null
+        if (d != null && d > now) return "OUT " + java.text.SimpleDateFormat("d MMM", java.util.Locale.UK).format(java.util.Date(d)).uppercase()
+        if (film.isNotEmpty()) return film
+        if (type == "series") {
+            val v = app.stremiolite.TitleDetails.known("series", id.substringBefore(':'))?.videos.orEmpty()
+            val latest = v.filter { it.episode == 1 && it.season > 1 }.maxByOrNull { it.season }
+            val at = latest?.released?.let { parse(it) }
+            if (at != null && at <= now && now - at < 30 * day) return "NEW SEASON"
+        }
+        if (d != null && now - d < 30 * day) return "NEW"
+        return ""
+    }
+}
+
 /** The words on posters: a size smaller than small, and the release word smaller again. */
 object PosterTag {
     val size: androidx.compose.ui.unit.TextUnit @Composable get() = if (LocalTv.current) 7.5.sp else 8.sp
@@ -701,15 +724,18 @@ object PosterTag {
  * rating and Film or Show on the right, all in the same small type. Nothing when there's nothing to say.
  */
 @Composable
-fun PosterStrip(id: String, type: String, year: String, rating: String, modifier: Modifier = Modifier, lift: androidx.compose.ui.unit.Dp = 0.dp) {
+fun PosterStrip(id: String, type: String, year: String, rating: String, modifier: Modifier = Modifier, lift: androidx.compose.ui.unit.Dp = 0.dp, released: String = "") {
     val kind = when (type) { "movie" -> "FILM"; "series" -> "SHOW"; else -> "" }
     val y = Regex("""\d{4}""").find(year)?.value?.toIntOrNull()
     val recent = y == null || y >= java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 1
-    val rel = if (type == "movie") filmTag(id, type, wait = 1_500, look = recent) else ""
+    val film = if (type == "movie") filmTag(id, type, wait = 1_500, look = recent) else ""
+    @Suppress("UNUSED_VARIABLE") val dv = PosterFacts.version
+    val rel = remember(id, film, released, dv) { ReleaseWord.of(id, type, released, film) }
     // A row that sent no rating: the title's details (looked up quietly, a few at a time) or MDBList's.
     @Suppress("UNUSED_VARIABLE") val fv = PosterFacts.version
     val r = rating.trim().takeIf { it.isNotEmpty() && it != "0" && it != "0.0" } ?: PosterFacts.rating(id, type)
-    if (r == null) androidx.compose.runtime.LaunchedEffect(id) { kotlinx.coroutines.delay(1_200); PosterFacts.ask(id, type) }
+    if (r == null || (type == "series" && app.stremiolite.TitleDetails.known("series", id.substringBefore(':')) == null))
+        androidx.compose.runtime.LaunchedEffect(id) { kotlinx.coroutines.delay(1_200); PosterFacts.ask(id, type) }
     if (kind.isEmpty() && rel.isEmpty() && r == null) return
     val fs = PosterTag.size
     androidx.compose.foundation.layout.Row(
@@ -717,7 +743,7 @@ fun PosterStrip(id: String, type: String, year: String, rating: String, modifier
             .padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 5.dp + lift),
         verticalAlignment = Alignment.Bottom,
     ) {
-        Text(rel, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = fs, color = if (rel == "STREAMING") Ink.green else Ink.amber,
+        Text(rel, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = fs, color = if (rel == "STREAMING" || rel.startsWith("NEW")) Ink.green else Ink.amber,
             maxLines = 1, letterSpacing = 0.3.sp, modifier = Modifier.weight(1f))
         // The rating on top of Film or Show, both to the right.
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {

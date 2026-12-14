@@ -143,7 +143,8 @@ fun ProfileHubScreen(tv: Boolean) {
     val ranks = remember(Library.version) { RankModel.all().sortedByDescending { it.score } }
     val toScore = remember(Library.version) {
         val scored = ranks.mapTo(HashSet()) { it.id }
-        AccountLibrary.infos().count { it.id.startsWith("tt") && it.type != "other" && (it.filmWatched || it.lastWatched > 0) && it.id !in scored }
+        val skip = ToScore.skipped()
+        AccountLibrary.infos().count { it.id.startsWith("tt") && it.type != "other" && (it.filmWatched || it.lastWatched > 0) && it.id !in scored && it.id !in skip }
     }
     val groups = remember(fv) { GroupsModel.rows() }
     val stats = HabitsModel.keptLines

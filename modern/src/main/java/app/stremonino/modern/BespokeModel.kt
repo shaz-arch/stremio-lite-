@@ -352,7 +352,8 @@ object StartOver {
  * got right.
  */
 object Extras {
-    val on: Boolean get() = Shared.flag("extras")
+    // Parked: the old Bespoke lists (and their extras) use the old taste logic; the Taste lab has taken over.
+    val on: Boolean get() = false
 }
 
 /**

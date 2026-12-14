@@ -206,6 +206,11 @@ private object PlayerPrefs {
     var ring: Boolean get() = p?.getBoolean("timeLeft", false) ?: false; set(v) { p?.edit()?.putBoolean("timeLeft", v)?.apply() }
     /** What stays, dimmed, when the controls fade: 0 nothing, 1 time left, 2 time left and the end time, 3 all the times. */
     var corner: Int get() = p?.getInt("corner", if (ring) 1 else 0) ?: 0; set(v) { p?.edit()?.putInt("corner", v)?.apply() }
+    /** The sound and subtitle language you picked for a title (its episodes too), first next time. */
+    fun audioFor(title: String): String? = if (title.isEmpty()) null else p?.getString("audio.$title", null)
+    fun textFor(title: String): String? = if (title.isEmpty()) null else p?.getString("text.$title", null)
+    fun keepAudio(title: String, lang: String) { if (title.isNotEmpty()) p?.edit()?.putString("audio.$title", lang)?.apply() }
+    fun keepText(title: String, lang: String) { if (title.isNotEmpty()) p?.edit()?.putString("text.$title", lang)?.apply() }
     val SIZES = listOf(0.8f to "small", 1.0f to "medium", 1.2f to "large", 1.45f to "larger", 1.75f to "huge")
     val FITS = listOf(AspectRatioFrameLayout.RESIZE_MODE_FIT to "fit", AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "fill", AspectRatioFrameLayout.RESIZE_MODE_FILL to "stretch")
     val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -392,9 +397,9 @@ class PlayerActivity : ComponentActivity() {
         // Your language first for the sound and the subtitles, decided before the first picture.
         val tracks = DefaultTrackSelector(this).apply {
             parameters = buildUponParameters()
-                .setPreferredAudioLanguages(*r.audio.toTypedArray())
-                .setPreferredTextLanguages(*r.text.toTypedArray())
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, r.subsOff)
+                .setPreferredAudioLanguages(*(listOfNotNull(PlayerPrefs.audioFor(r.titleId)) + r.audio).toTypedArray())
+                .setPreferredTextLanguages(*(listOfNotNull(PlayerPrefs.textFor(r.titleId)?.takeIf { it != "off" }) + r.text).toTypedArray())
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, PlayerPrefs.textFor(r.titleId)?.let { it == "off" } ?: r.subsOff)
                 .build()
         }
         val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
@@ -850,8 +855,8 @@ class PlayerActivity : ComponentActivity() {
             }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) scrub(-30_000); return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down) scrub(30_000); return true }
-            // Down: the time-left ring on or off; Menu: the panel.
-            KeyEvent.KEYCODE_DPAD_DOWN -> { if (down && e.repeatCount == 0) flipRing(); return true }
+            // Down: the controls (what stays on screen is set in the panel, and kept); Menu: the panel.
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (down && e.repeatCount == 0) show(); return true }
             KeyEvent.KEYCODE_MENU -> { if (down) openPanel(); return true }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_INFO -> {
                 // Up shows the controls; Up again (with them showing) is choosing a spot.
@@ -943,6 +948,7 @@ class PlayerActivity : ComponentActivity() {
         groups.filter { it.type == C.TRACK_TYPE_AUDIO }.forEach { g ->
             for (i in 0 until g.length) if (g.isTrackSupported(i)) sound += PRow.Pick(trackName(g.getTrackFormat(i), C.TRACK_TYPE_AUDIO), g.isTrackSelected(i)) {
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
+                g.getTrackFormat(i).language?.let { PlayerPrefs.keepAudio(req.titleId, it) }
                 ui.ver++
             }
         }
@@ -951,12 +957,14 @@ class PlayerActivity : ComponentActivity() {
         val textOff = params.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || groups.none { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
         subs += PRow.Pick("off", textOff) {
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            PlayerPrefs.keepText(req.titleId, "off")
             ui.ver++
         }
         groups.filter { it.type == C.TRACK_TYPE_TEXT }.forEach { g ->
             for (i in 0 until g.length) if (g.isTrackSupported(i)) subs += PRow.Pick(trackName(g.getTrackFormat(i), C.TRACK_TYPE_TEXT), !textOff && g.isTrackSelected(i)) {
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                     .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
+                g.getTrackFormat(i).language?.let { PlayerPrefs.keepText(req.titleId, it) }
                 ui.ver++
             }
         }

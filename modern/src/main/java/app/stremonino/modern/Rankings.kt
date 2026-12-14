@@ -128,6 +128,12 @@ fun ScoreDial(value: Double, onChange: (Double) -> Unit, tv: Boolean, focus: Foc
 }
 
 /** Scoring one title: the dial, then (if something's scored about the same) better, about the same, or worse. */
+/** Titles you'd rather not score: left out of To score (kept on this device and shared with your others). */
+object ToScore {
+    fun skipped(): Set<String> = Shared.text("toScoreSkip").split(',').filter { it.isNotBlank() }.toSet()
+    fun skip(id: String) { Shared.putText("toScoreSkip", (skipped() + id).joinToString(",")); runCatching { Shared.send() } }
+}
+
 /** Whether scoring asks "Which did you enjoy more?" after (off). */
 private const val ASK_WHICH = false
 
@@ -247,13 +253,15 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     // To score: what you've watched or are watching that isn't scored yet, newest first.
     val toScore = remember(ver, lv) {
         val scored = all.mapTo(HashSet()) { it.id }
-        AccountLibrary.infos().filter { it.id.startsWith("tt") && it.type != "other" && (it.filmWatched || it.lastWatched > 0) && it.id !in scored }
+        val skip = ToScore.skipped()
+        AccountLibrary.infos().filter { it.id.startsWith("tt") && it.type != "other" && (it.filmWatched || it.lastWatched > 0) && it.id !in scored && it.id !in skip }
             .sortedByDescending { it.lastWatched }.take(15)
     }
     var scoringNew by remember { mutableStateOf<app.stremiolite.LibraryItems.Info?>(null) }
     scoringNew?.let { s ->
         PanelShell("Score · ${s.name}", "Out of 10, in halves", { scoringNew = null }) {
             ScoreTitle(s.id, s.type, s.name, "", tv) { scoringNew = null; ver++ }
+            Button("Don't score this one", kind = Kind.Quiet) { ToScore.skip(s.id); scoringNew = null; ver++ }
         }
     }
     val shown = all.filter { kind.isEmpty() || it.type == kind }.let { l ->

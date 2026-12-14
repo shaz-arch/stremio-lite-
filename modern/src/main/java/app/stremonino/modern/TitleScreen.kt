@@ -627,7 +627,7 @@ private fun Heads(
                 val placed = TiersModel.of(m.id)?.takeIf { it.tier in app.stremiolite.Tiers.PICK }
                 val where = if (placed != null) "In " + app.stremiolite.Tiers.name(placed.tier) +
                         (if (placed.whens.isNotEmpty()) " · " + placed.whens.filter { it in app.stremiolite.Tiers.OCCASIONS }.joinToString(", ") { app.stremiolite.Tiers.whenName(it).lowercase() } else "")
-                    else if (f != null) remember(m.id) { PlaylistGuess.guess(m.id, f.type, f) }.let { (t, w) -> "Sounds like " + app.stremiolite.Tiers.name(t) + (if (w.isNotEmpty()) " · $w" else "") } else ""
+                    else if (f != null) remember(m.id) { PlaylistGuess.guess(m.id, f.type, f) }.let { (t, _) -> "Maybe for " + app.stremiolite.Tiers.name(t) } else ""
                 val bits = listOfNotNull(chance, where.ifEmpty { null })
                 if (bits.isNotEmpty()) Text(androidx.compose.ui.text.buildAnnotatedString {
                     bits.forEachIndexed { i, b ->
