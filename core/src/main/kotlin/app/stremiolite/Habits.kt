@@ -113,7 +113,7 @@ object Habits {
         val hours = lib.sumOf { it.ms } / 3_600_000.0
         val kinds = watched.mapNotNull { kindOf(it.id) }.filter { it != "Other" }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
         out += Section("What you watch", listOfNotNull(
-            Stat("Films and shows", "${films.size} films · ${shows.size} shows", if (hours >= 1) "about ${hours.toInt()} hours in all" else ""),
+            Stat("Films and shows", "${films.size} films · ${shows.size} shows"),
             kinds.firstOrNull()?.let { top -> Stat("Most watched kind", top.key, "${top.value} of ${kinds.sumOf { it.value }} titles") },
             kinds.takeIf { it.size > 1 }?.let { k -> Stat("Then", k.drop(1).take(3).joinToString(" · ") { "${it.key} ${it.value}" }) },
             watched.mapNotNull { yearOf(it.id) }.takeIf { it.size >= 3 }?.let { ys ->
@@ -274,10 +274,10 @@ object Habits {
         // ---- Month by month
         fun monthOf(t: Long): Int { cal.timeInMillis = t; return cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH) }
         val thisMonth = monthOf(now)
-        val hThis = log.filter { monthOf(it.at) == thisMonth }.sumOf { it.watched } / 3_600_000.0
-        val hLast = log.filter { monthOf(it.at) == thisMonth - 1 }.sumOf { it.watched } / 3_600_000.0
+        val tThis = log.filter { monthOf(it.at) == thisMonth }.map { it.id }.distinct().size
+        val tLast = log.filter { monthOf(it.at) == thisMonth - 1 }.map { it.id }.distinct().size
         out += Section("Month by month", listOfNotNull(
-            Stat("This month", "%.0f hours".format(java.util.Locale.UK, hThis), if (hLast > 0) "last month %.0f".format(java.util.Locale.UK, hLast) else ""),
+            Stat("This month", "$tThis title" + (if (tThis == 1) "" else "s"), if (tLast > 0) "last month $tLast" else ""),
             log.filter { monthOf(it.at) == thisMonth }.mapNotNull { kindOf(it.id) }.filter { it != "Other" }.groupingBy { it }.eachCount().maxByOrNull { it.value }
                 ?.let { Stat("Mostly this month", it.key) },
         ))

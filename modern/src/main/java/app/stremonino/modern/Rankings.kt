@@ -353,6 +353,12 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val group = remember { MatchesPage.group.also { MatchesPage.group = null } }
     var modern by remember { mutableStateOf(true) }
     var got by remember(modern) { mutableStateOf<List<app.stremiolite.Matches.Match>?>(null) }
+    var seenIt by remember { mutableStateOf<app.stremiolite.Matches.Match?>(null) }
+    seenIt?.let { s ->
+        PanelShell("Seen it · ${s.name}", "Your score: it leaves your matches and picks, and counts in your profile", { seenIt = null }) {
+            ScoreTitle(s.id, s.type, s.name, s.year, tv) { seenIt = null; got = got?.filter { it.id != s.id }; LabPicks.refresh(force = true) }
+        }
+    }
     LaunchedEffect(modern) {
         val exclude = RankModel.all().mapTo(HashSet()) { it.id } + AccountLibrary.infos().filter { it.lastWatched > 0 || it.filmWatched }.map { it.id }
         ModernPlatform.async({
@@ -393,20 +399,24 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                     Poster(meta, tv, caption = "") { onOpen(meta) }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clickable { onOpen(meta) }) {
                         // Worked out again as each title gets described (its words and fingerprint arrive a little later).
-                        // Two things: how strong a match it is for the titles you picked (here, the point), and the score you'd likely give it.
+                        // How well it matches the titles you picked (Gemini's match, with our own closeness once it's described);
+                        // For you as well when the Taste lab is confident you'll love it.
                         val fv = FlavourModel.version
                         val g = remember(m.id, fv) { Predicted.of(m.id, year = m.year) }
                         val ours = remember(m.id, fv) { Predicted.closeTo(m.id, picks.mapTo(HashSet()) { it.id }) }
-                        val strength = if (ours == null) m.percent / 100.0 * 0.9 else (ours + m.percent / 100.0) / 2
-                        val (word, strong) = when { strength >= 0.7 -> "Strong match" to true; strength >= 0.5 -> "Good match" to false; else -> "Loose match" to false }
-                        Text(word, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = if (strong) Ink.amber else Ink.dim)
-                        val sure = g?.takeIf { it.sure }
-                        // The same line on every match: your likely score, with For you added when it's confident you'll love it.
-                        if (g != null) Text("You'd likely give it ${g.shown.removePrefix("~")}" + (if (sure != null && sure.percent >= 80) " · For you ${sure.percent}%" else ""),
-                            fontFamily = Body, fontSize = T.label, color = if (sure != null && sure.percent >= 80) Ink.amber else Ink.dim)
+                        val strength = if (ours == null) m.percent / 100.0 else (ours * 100 + m.percent * 2) / 300.0
+                        val pct = (strength * 100).toInt().coerceIn(1, 99)
+                        val word = when { strength >= 0.85 -> "Strong match"; strength >= 0.65 -> "Good match"; else -> "Loose match" }
+                        Text("$word · $pct%", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = if (strength >= 0.85) Ink.amber else Ink.dim)
+                        val sure = g?.takeIf { it.sure && it.percent >= 80 }
+                        if (sure != null) Text("For you · ${sure.percent}%", fontFamily = Body, fontSize = T.label, color = Ink.amber)
                         Text(Predicted.named(m.name, m.year), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
                         if (m.thread.isNotEmpty()) Text(m.thread.replaceFirstChar { it.uppercase() }, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
-                        if (!MyQueue.inBasket(m.id)) Button("Put it in my Basket") { MyQueue.toggleBasket(m.id, m.type, m.name, m.year) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (!MyQueue.inBasket(m.id)) Button("Put it in my Basket") { MyQueue.toggleBasket(m.id, m.type, m.name, m.year) }
+                            // Seen it already (Gemini can't know what you've watched elsewhere): score it, and it leaves the lab's picks.
+                            Button("Seen it", kind = Kind.Quiet) { seenIt = m }
+                        }
                     }
                 }
             }
@@ -567,7 +577,7 @@ private fun ScoreSpread(all: List<Rankings.Rank>) {
 private fun PoolCard(name: String, range: String, list: List<Rankings.Rank>, colour: androidx.compose.ui.graphics.Color, picking: Boolean, picked: Set<String>,
                      tv: Boolean, tap: (Rankings.Rank) -> Unit) {
     Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-        .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(colour.copy(alpha = 0.22f), Ink.raised, Ink.raised))).padding(vertical = 14.dp),
+        .background(Ink.raised).padding(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.foundation.layout.Box(Modifier.width(10.dp).height(10.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(5.dp)).background(colour))

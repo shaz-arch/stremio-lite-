@@ -256,7 +256,19 @@ fun TasteLabScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val highlights = HabitsModel.keptLines
     val groups = remember(fv, gv) { GroupsModel.rows() }
     val n = remember { RankModel.all().size }
-    val ranks = remember { RankModel.all().sortedByDescending { it.score } }
+    var ver by remember { mutableStateOf(0) }
+    val ranks = remember(ver) { RankModel.all().sortedByDescending { it.score } }
+    val toScore = remember(ver) {
+        val scored = ranks.mapTo(HashSet()) { it.id }
+        AccountLibrary.infos().filter { it.id.startsWith("tt") && it.type != "other" && (it.filmWatched || it.lastWatched > 0) && it.id !in scored }
+            .sortedByDescending { it.lastWatched }.take(12).map { Meta(it.id, it.type, it.name, "", "", "", emptyList(), "", poster = Library.poster(it.id)) }
+    }
+    var scoring by remember { mutableStateOf<Meta?>(null) }
+    scoring?.let { s ->
+        PanelShell("Score · ${s.name}", "Out of 10, in halves", { scoring = null }) {
+            ScoreTitle(s.id, s.type, s.name, "", tv) { scoring = null; ver++ }
+        }
+    }
     val mostWatched = remember { AccountLibrary.infos().filter { it.id.startsWith("tt") }.sortedByDescending { it.watchedMs }.take(3).map { it.id to it.type } }
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -264,19 +276,21 @@ fun TasteLabScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { ScreenTop("Taste lab", tv, back = { Pages.back() }, line = "Experimental. Your profile and habits, and titles matched to them. It gets better the more you score.") }
-        item { YourYear { Pages.open(HabitsPage) } }
-        // Your top scores, side by side, with their scores.
-        if (ranks.isNotEmpty()) item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ranks.take(5).forEach { r ->
-                    val ring = rememberFocus()
-                    Box(Modifier.weight(1f).aspectRatio(2f / 3f).focusLook(ring, RoundedCornerShape(10.dp), grow = true).clip(RoundedCornerShape(10.dp)).background(Ink.raised).clickable { onOpen(Meta(r.id, r.type, r.name, r.year, "", "", emptyList(), "", poster = Library.poster(r.id))) }) {
-                        PosterImage(r.id, r.type, Library.poster(r.id), Modifier.fillMaxSize())
-                        Text(r.shown, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.small, color = Ink.onAmber,
-                            modifier = Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(4.dp)).background(Ink.amber).padding(horizontal = 5.dp, vertical = 1.dp))
+        // To score: what you've watched or are watching that isn't scored yet (newest first); a tap scores it.
+        if (toScore.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("TO SCORE · WATCHED, NOT SCORED YET", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(toScore, key = { "ts:" + it.id }) { t ->
+                        val ring = rememberFocus()
+                        Column(Modifier.width(if (tv) 110.dp else 88.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).focusLook(ring, RoundedCornerShape(8.dp), grow = true).clip(RoundedCornerShape(8.dp)).background(Ink.raised).clickable { scoring = t }) {
+                                PosterImage(t.id, t.type, Library.poster(t.id), Modifier.fillMaxSize())
+                            }
+                            Text(t.name, fontFamily = Body, fontSize = T.small, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
-                repeat((5 - ranks.size).coerceAtLeast(0)) { Box(Modifier.weight(1f)) }
             }
         }
         item {
@@ -330,8 +344,7 @@ private fun LabCard(title: String, line: String, art: List<Pair<String, String>>
     val shape = RoundedCornerShape(14.dp)
     val ring = rememberFocus()
     Row(Modifier.fillMaxWidth().focusLook(ring, shape).clip(shape)
-        .background(if (colour != null) androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(colour.copy(alpha = 0.28f), Ink.raised, Ink.raised))
-            else androidx.compose.ui.graphics.SolidColor(Ink.raised))
+        .background(Ink.raised)
         .clickable { open() }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -341,7 +354,8 @@ private fun LabCard(title: String, line: String, art: List<Pair<String, String>>
             }
             Text(line, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
-        PosterFan(art, badges)
+        // Posters only on a phone: on a TV the cards stay flat, so the list scrolls smoothly.
+        if (!LocalTv.current) PosterFan(art, badges)
     }
 }
 
@@ -362,7 +376,6 @@ fun HabitsScreen(tv: Boolean) {
                 else "Counted from your library and everything played on this device since " +
                     java.text.SimpleDateFormat("d MMM", java.util.Locale.UK).format(java.util.Date(since)) + ".")
         }
-        item { YourYear() }
         item {
             val parts = androidx.compose.runtime.produceState(emptyList<Pair<String, Int>>()) {
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { HabitsModel.dayParts() } }.value
@@ -420,7 +433,7 @@ fun TrendCard(tv: Boolean, pad: Dp, onOpen: (Meta) -> Unit) {
                     Text(t, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
-            PosterFan(top.map { it.id to it.type }, top.map { it.shown }, 104.dp)
+            if (!LocalTv.current) PosterFan(top.map { it.id to it.type }, top.map { it.shown }, 104.dp)
         }
         val p = pick
         if (p != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

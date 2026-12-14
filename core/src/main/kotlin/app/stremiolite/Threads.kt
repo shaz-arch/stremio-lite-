@@ -117,8 +117,33 @@ object Threads {
 object Matches {
     class Match(val id: String, val type: String, val name: String, val year: String, val percent: Int, val thread: String)
 
+    // Kept three days per question (the same titles at the same scores, modern or not): opening the same
+    // group again is instant, and asks again only once a score in it changes.
+    private const val STORE = "matches"
+    private fun sig(picks: List<Triple<String, String, String>>, modern: Boolean) =
+        (picks.sortedBy { it.first }.joinToString("|") { it.first + "=" + it.third } + "|m=" + modern).hashCode().toString()
+
+    fun kept(picks: List<Triple<String, String, String>>, modern: Boolean, exclude: Set<String>): List<Match>? = runCatching {
+        val o = org.json.JSONObject(Platform.storage.get(STORE, sig(picks, modern)) ?: return null)
+        if (System.currentTimeMillis() - o.optLong("at") > 3 * 86_400_000L) return null
+        val a = o.getJSONArray("m")
+        (0 until a.length()).map { i -> a.getJSONObject(i).let { Match(it.optString("id"), it.optString("type"), it.optString("name"), it.optString("year"), it.optInt("percent"), it.optString("thread")) } }
+            .filter { it.id !in exclude }
+    }.getOrNull()
+
     fun find(gemini: String, tmdb: String, picks: List<Triple<String, String, String>>, modern: Boolean, exclude: Set<String>): List<Match> {
         if (gemini.isBlank() || picks.isEmpty()) return emptyList()
+        kept(picks, modern, exclude)?.let { return it }
+        return ask(gemini, tmdb, picks, modern, exclude).also { list ->
+            if (list.isNotEmpty()) runCatching {
+                val a = org.json.JSONArray()
+                list.forEach { m -> a.put(org.json.JSONObject().put("id", m.id).put("type", m.type).put("name", m.name).put("year", m.year).put("percent", m.percent).put("thread", m.thread)) }
+                Platform.storage.edit(STORE, mapOf(sig(picks, modern) to org.json.JSONObject().put("at", System.currentTimeMillis()).put("m", a).toString()))
+            }
+        }
+    }
+
+    private fun ask(gemini: String, tmdb: String, picks: List<Triple<String, String, String>>, modern: Boolean, exclude: Set<String>): List<Match> {
         val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val list = picks.joinToString("\n") { (name, year, score) -> "- $name" + (if (year.isNotBlank()) " ($year)" else "") + ": $score/10" }
         val prompt = "Someone ranked these out of 10:\n$list\n\nSuggest 12 films or TV shows they probably haven't seen that match what these have in common " +

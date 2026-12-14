@@ -416,10 +416,10 @@ object ThreadsModel {
     @Volatile private var busy = false
     private val tried = java.util.Collections.synchronizedSet(HashSet<String>())
 
-    class Seed(val id: String, val type: String, val name: String, val level: String = Evidence.LOVED) {
-        val heading get() = when (level) { Evidence.LOVED -> "Because you loved $name"; Evidence.INTO -> "Since you're into $name"; else -> "Not $name, but…" }
-        val label get() = when (level) { Evidence.LOVED -> "BECAUSE YOU LOVED"; Evidence.INTO -> "SINCE YOU'RE INTO"; else -> "NOT THIS ONE, BUT" } + " " + name.uppercase()
-        val line get() = when (level) { Evidence.LOVED -> "Connected by what you loved about it"; Evidence.INTO -> "If it's your kind of thing, so might these be"; else -> "The same world, a different feel" }
+    class Seed(val id: String, val type: String, val name: String, val level: String = Evidence.LOVED, val followed: Boolean = false) {
+        val heading get() = if (followed) "Because you follow $name" else when (level) { Evidence.LOVED -> "Because you loved $name"; Evidence.INTO -> "Since you're into $name"; else -> "Not $name, but…" }
+        val label get() = if (followed) "BECAUSE YOU FOLLOW " + name.uppercase() else when (level) { Evidence.LOVED -> "BECAUSE YOU LOVED"; Evidence.INTO -> "SINCE YOU'RE INTO"; else -> "NOT THIS ONE, BUT" } + " " + name.uppercase()
+        val line get() = if (followed) "Connected to a show you follow" else when (level) { Evidence.LOVED -> "Connected by what you loved about it"; Evidence.INTO -> "If it's your kind of thing, so might these be"; else -> "The same world, a different feel" }
     }
 
     /** What's searched from: titles you've given 8 or more (highest first), and shows you follow; six at most. */
@@ -427,7 +427,7 @@ object ThreadsModel {
         val out = LinkedHashMap<String, Seed>()
         RankModel.all().filter { it.score >= 8.0 && it.id.startsWith("tt") }.forEach { out.getOrPut(it.id) { Seed(it.id, it.type, it.name, Evidence.LOVED) } }
         runCatching { app.stremiolite.Following.onPurpose(WaitingModel.record()) }.getOrDefault(emptyMap())
-            .forEach { (id, name) -> if (id.startsWith("tt") && RankModel.of(id)?.let { it.score < 8.0 } != true) out.getOrPut(id) { Seed(id, "series", name, Evidence.LOVED) } }
+            .forEach { (id, name) -> if (id.startsWith("tt") && RankModel.of(id)?.let { it.score < 8.0 } != true) out.getOrPut(id) { Seed(id, "series", name, Evidence.LOVED, followed = true) } }
         return out.values.take(6)
     }
 
