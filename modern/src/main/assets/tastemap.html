@@ -69,7 +69,7 @@ function wheel(t,dark,landed,editable){
   const cx=190,cy=190,R0=34,RW=36;
   const arc=(r0,r1,a0,a1)=>{const p=(r,a)=>[cx+r*Math.cos(a),cy+r*Math.sin(a)];const [x1,y1]=p(r1,a0),[x2,y2]=p(r1,a1),[x3,y3]=p(r0,a1),[x4,y4]=p(r0,a0);
     return `M${x1.toFixed(1)} ${y1.toFixed(1)}A${r1} ${r1} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}L${x3.toFixed(1)} ${y3.toFixed(1)}A${r0} ${r0} 0 0 0 ${x4.toFixed(1)} ${y4.toFixed(1)}Z`};
-  let s=`<svg viewBox="0 0 380 380" width="100%" role="img" aria-label="Taste wheel">`;
+  let s=`<svg viewBox="-34 0 448 380" width="100%" role="img" aria-label="Taste wheel">`;
   TH.forEach((th,i)=>{const a0=(i*30-105)*Math.PI/180,a1=(i*30-75)*Math.PI/180;
     s+=`<g ${editable?`data-i="${i}" style="cursor:pointer"`:""}>`;
     for(let k=0;k<3;k++){const r0=R0+k*RW,r1=r0+RW-2;const on=t[i]>=k+0.5;
@@ -88,13 +88,15 @@ function rowHTML(t,extra){
 
 function home(){
   view="home";const n=mapped(),p=profile();
-  const todo=titles.filter(t=>!map.entries[t.id]);
+  const left=titles.filter(t=>!map.entries[t.id]),sc=left.filter(t=>t.score!=null).sort((a,b)=>b.score-a.score);
+  const todo=[];for(let i=0,j=sc.length-1;i<=j;i++,j--){todo.push(sc[i]);if(j>i)todo.push(sc[j])}
+  left.filter(t=>t.score==null).forEach(t=>todo.push(t));
   const done=Object.entries(map.entries).map(([id,e])=>Object.assign({id},e));
-  let h=`<h1>Your taste map</h1><p class="dim">Map a title: correct its shape, then tap what landed for you. About 20 seconds each.</p>
+  let h=`<h1>Your taste map</h1><p class="dim">Map a title: correct its shape, then tap what landed for you. About 20 seconds each. The list takes turns between titles you scored high and low: the low ones teach the map what doesn't work for you.</p>
   <div style="display:flex;justify-content:space-between;font-size:14px;margin:12px 0 6px"><span>${n} of ${GOAL} mapped</span><span class="dim">${n>=GOAL?"enough to test":(GOAL-n)+" to go"}</span></div>
   <div class="bar"><i style="width:${Math.min(100,n/GOAL*100)}%"></i></div>`;
   if(p){h+=`<h2>Your map</h2>${wheel(p.t.map(v=>Math.max(0,v)/Math.max(0.01,...p.t.map(x=>Math.max(0,x)))*3),p.s[0],null,false)}<p style="margin:4px 0 0">${esc(describe(p))}</p>`;}
-  h+=`<div style="margin:16px 0">${n>=GOAL?`<button class="main" id="test">Test my map</button>`:`<p class="dim">The test unlocks at ${GOAL} mapped titles. It checks whether your map puts 5 more of your scored titles in the order you scored them.</p>`}</div>`;
+  h+=`<div style="margin:16px 0">${n>=GOAL?`<button class="main" id="test">Test my map</button>`:`<p class="dim">The test unlocks at ${GOAL} mapped titles. It checks whether your map puts up to 8 more of your scored titles, high to low, in the order you scored them.</p>`}</div>`;
   if(!A.hasGemini())h+=`<p class="dim">No Gemini key, so each title starts blank: add one in You › Checks › Other keys to have it pre-filled.</p>`;
   h+=`<h2>Next to map</h2><input type="search" id="q" placeholder="Search for any title" enterkeyhint="search">`;
   if(found)h+=`<div style="margin-top:8px">${found.length?found.map(t=>rowHTML(t,`<button data-add="${esc(t.id)}">Map</button>`)).join(""):`<p class="dim">Nothing found.</p>`}</div>`;
@@ -142,7 +144,8 @@ function draw(){
     if(c.score==null){document.getElementById("err").textContent="Move the score slider to give it a score.";return}
     const t=c.t;map.entries[t.id]={name:t.name,type:t.type,year:t.year,poster:t.poster||"",score:c.score,t:c.shape.t,s:c.shape.s,landed:c.landed,at:Date.now()};
     if(t.score!==c.score){A.score(t.id,t.type||"movie",t.name,t.year||"",c.score);t.score=c.score}
-    save();const next=titles.find(x=>!map.entries[x.id]);if(next&&mapped()<GOAL)open(next);else home();
+    save();const next=(()=>{const l=titles.filter(x=>!map.entries[x.id]&&x.score!=null).sort((a,b)=>b.score-a.score);if(!l.length)return titles.find(x=>!map.entries[x.id]);
+      const lo=Object.values(map.entries).filter(e=>e.score!=null&&e.score<6.5).length,hi=mapped()-lo;return lo<hi?l[l.length-1]:l[0]})();if(next&&mapped()<GOAL)open(next);else home();
   };
 }
 function bindWheel(){app.querySelectorAll("#wh [data-i]").forEach(g=>g.onclick=()=>{const i=+g.dataset.i;cur.shape.t[i]=(cur.shape.t[i]+1)%4;if(!cur.shape.t[i])cur.landed=cur.landed.filter(x=>x!==i);draw()})}
@@ -150,7 +153,7 @@ function bindWheel(){app.querySelectorAll("#wh [data-i]").forEach(g=>g.onclick=(
 function runTest(){
   const held=titles.filter(t=>t.score!=null&&!map.entries[t.id]).sort((a,b)=>b.score-a.score);
   if(held.length<5){app.innerHTML=`<button id="back">‹ Back</button><h1 style="margin-top:14px">Test my map</h1><p>It needs 5 scored titles you haven't mapped, and there are ${held.length}. Score a few more in Your scores, then come back.</p>`;document.getElementById("back").onclick=home;return}
-  const pick=[0,1,2,3,4].map(k=>held[Math.round(k*(held.length-1)/4)]);
+  const n=Math.min(8,held.length),pick=[...new Set(Array.from({length:n},(_,k)=>held[Math.round(k*(held.length-1)/(n-1))]))];
   test={pick};view="testing";
   app.innerHTML=`<button id="back">‹ Back</button><h1 style="margin-top:14px">Test my map</h1><p>Reading ${pick.map(t=>esc(t.name)).join(", ")}…</p>`;document.getElementById("back").onclick=home;
   A.shapes(JSON.stringify(pick.map(t=>({id:t.id,type:t.type,name:t.name,year:t.year}))));
@@ -160,7 +163,8 @@ function finishTest(o){
   let pairs=0,right=0;
   for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j];if(a.t.score===b.t.score)continue;pairs++;if((a.t.score-b.t.score)*(a.f-b.f)>0)right++}
   const pct=pairs?Math.round(right/pairs*100):0;
-  const verdict=!pairs?"Not enough to compare.":pct>=80?"Your map knows you well.":pct>=65?"Your map is on the right track.":pct>50?"A little better than chance: map a few more.":"No better than chance yet: map more titles, especially ones you scored low.";
+  const spread=rows.length?Math.max(...rows.map(r=>r.t.score))-Math.min(...rows.map(r=>r.t.score)):0;
+  const verdict=!pairs?"Not enough to compare.":spread<3?"These are all scored close together, so the result is mostly chance. Score and map a few titles you liked less.":pct>=80?"Your map knows you well.":pct>=65?"Your map is on the right track.":pct>50?"A little better than chance: map a few more.":"No better than chance yet: map more titles, especially ones you scored low.";
   view="result";
   app.innerHTML=`<button id="back">‹ Back</button><h1 style="margin-top:14px">${right} of ${pairs} in the right order</h1><p>${verdict} <span class="dim">(Half right is what guessing gets.)</span></p>
   <h2>Your score against the map's fit</h2>${rows.sort((a,b)=>b.t.score-a.t.score).map(r=>`<div class="row"><div class="t"><b>${esc(r.t.name)}</b><span class="dim">your score ${esc(r.t.score)}</span></div><div style="width:110px"><div class="bar"><i style="width:${Math.round(r.f*100)}%"></i></div></div><span style="width:44px;text-align:right">${Math.round(r.f*100)}%</span></div>`).join("")}
