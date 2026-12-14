@@ -173,14 +173,18 @@ object Playback {
         lightsDown()
         val f = fetch.takeIf { videoId == w.videoId && it?.done == true }
         if (f != null) { tried.clear(); next(w, startAt); return }
-        begin(w)
+        // The title page's search still going: that one, waited for (not thrown away and started again).
+        if (fetch == null || videoId != w.videoId) begin(w) else { cancelled = false; tried.clear() }
         status = "Finding streams…"
         val mine = fetch
         if (mine?.done == true) { tried.clear(); next(w, startAt); return }
+        // Once only: the search reports in many times (each add-on, the check after), and each could
+        // otherwise open the player again.
+        var went = false
         mine?.listen {
-            if (fetch !== mine) return@listen
+            if (fetch !== mine || went || cancelled) return@listen
             if (!mine.done) status = "Finding streams… ${mine.found.size} so far"
-            else next(w, startAt)
+            else { went = true; next(w, startAt) }
         }
     }
 
