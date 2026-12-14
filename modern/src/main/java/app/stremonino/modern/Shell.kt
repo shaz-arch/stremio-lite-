@@ -263,6 +263,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is DebugLogPage -> DebugLogScreen(tv)
                 is LitmusPage -> LitmusScreen(tv)
                 is YourListsPage -> YourListsScreen(tv)
+                is TasteMapPage -> TasteMapScreen()
                 is YourListPage -> YourListScreen(page, tv)
                 is DownloadPage -> DownloadScreen(page, tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { openTitle(it) }

@@ -247,6 +247,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             line("Your scores", "everything you've scored, and what's left to score ›", tv) { Pages.open(RankingsPage) }
             line("Your stats", "what you watch, when, and what you finish ›", tv) { Pages.open(HabitsPage) }
             line("Your lists", "favourites, surprises, not for you ›", tv) { Pages.open(YourListsPage) }
+            line("Your taste map", "shape titles on a wheel, test your map ›", tv) { Pages.open(TasteMapPage) }
             line("Your groups", "what you've scored, by kind; matches for each (experimental) ›", tv) { Pages.open(ProfilePage) }
             line("Sleep timer", (if (Sleep.on) Sleep.summary() else "off") + " ›", tv) { Pages.open(SleepPage) }
             if (!tv) line("Downloads", "quality, Wi-Fi ›", tv) { Pages.open(DownloadPage.Settings) }
