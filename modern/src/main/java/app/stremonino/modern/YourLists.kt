@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.stremiolite.AccountLibrary
+import app.stremiolite.Meta
 import org.json.JSONArray
 import org.json.JSONObject
 
