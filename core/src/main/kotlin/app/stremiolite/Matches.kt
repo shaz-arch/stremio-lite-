@@ -121,8 +121,19 @@ object Matches {
 
     private fun yearOf(o: JSONObject) = o.optString("release_date").ifEmpty { o.optString("first_air_date") }.take(4)
 
-    /** Blocking: one title's facts (one TMDB call). */
+    // Facts kept in memory while the app runs (groups share titles, and the same candidates come up again).
+    private val factsKept = object : LinkedHashMap<String, Facts>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Facts>?) = size > 400
+    }
+
+    /** Blocking: one title's facts (one TMDB call, then kept). */
     private fun facts(key: String, kind: String, tmdbId: String): Facts {
+        val k = "$kind:$tmdbId"
+        synchronized(factsKept) { factsKept[k] }?.let { return it }
+        return fetchFacts(key, kind, tmdbId).also { f -> synchronized(factsKept) { factsKept[k] = f } }
+    }
+
+    private fun fetchFacts(key: String, kind: String, tmdbId: String): Facts {
         val tv = kind == "tv"
         val o = WhereToWatch.get(key, "/$kind/$tmdbId?append_to_response=" +
             (if (tv) "aggregate_credits" else "credits") + ",keywords,recommendations,similar,external_ids")
@@ -271,7 +282,8 @@ object Matches {
 
     private fun build(gemini: String, tmdb: String, picked: List<Seed>, modern: Boolean, exclude: Set<String>): List<Match> {
         val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(10)
+        val started = System.currentTimeMillis()
         try {
             // The picked titles' facts.
             val seedJobs = picked.take(6).map { s ->
@@ -310,8 +322,9 @@ object Matches {
                     }.getOrDefault(emptyList())
                 })
                 // The people behind it and its leads: their other work.
-                val people = f.makers.filter { it.role == "director" || it.role == "creator" }.take(2) +
-                    f.makers.filter { it.role == "writer" || it.role == "author" }.take(1) + f.cast.take(3)
+                // (For one or two titles; a group has Gemini and the recommendations for that, and it's the slow part.)
+                val people = if (seeds.size > 2) emptyList() else f.makers.filter { it.role == "director" || it.role == "creator" }.take(2) +
+                    f.makers.filter { it.role == "writer" || it.role == "author" }.take(1) + f.cast.take(2)
                 for (p in people.distinctBy { it.id }) more += pool.submit(java.util.concurrent.Callable {
                     runCatching { worksOf(tmdb, p) }.getOrDefault(emptyList())
                 })
@@ -333,7 +346,7 @@ object Matches {
             val mustBe = seeds.map { it.first.genres intersect form }.reduce { a, b -> a intersect b }
 
             // The likeliest, in detail, each compared with every picked title.
-            val shortlist = cands.values.sortedByDescending { it.prelim }.take(28)
+            val shortlist = cands.values.sortedByDescending { it.prelim }.take(22)
             val detailed = shortlist.map { c -> pool.submit(java.util.concurrent.Callable { runCatching { facts(tmdb, c.kind, c.tmdb) }.getOrNull() }) }
                 .mapNotNull { runCatching { it.get() }.getOrNull() }
             val minYear = thisYear - 8
@@ -349,7 +362,10 @@ object Matches {
                 .take(20).toList()
             DebugLog.add("Matches: " + picked.joinToString(", ") { it.name } + " · ${cands.size} found, ${detailed.size} checked, ${scored.size} with the facts")
 
-            val judged = judge(gemini, seeds, scored)
+            // No second Gemini pass to judge the list: it was the slow part, often didn't answer, and took out good
+            // titles. The facts decide, and Gemini's own proposals already carry its judgement.
+            val judged = scored.map { it to "" }
+            DebugLog.add("Matches: done in " + ((System.currentTimeMillis() - started) / 100) / 10.0 + " s")
             return judged.take(MAX).map { (s, thread) ->
                 Match(s.c.appId, s.c.appType, s.c.name, s.c.year, (s.points * 10).toInt().coerceIn(1, 99),
                     thread.ifBlank { s.reasons.firstOrNull().orEmpty() }, s.reasons)
@@ -390,10 +406,14 @@ object Matches {
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("temperature", 0.3))
-        val model = AiSearch.MODELS.first()
-        val (code, text) = Http.sendJson("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent", "POST", body.toString(), 45_000,
-            mapOf("x-goog-api-key" to gemini.trim()))
-        if (code !in 200..299) return emptyList()
+        var text: String? = null
+        for (model in AiSearch.MODELS) {
+            val got = runCatching { Http.sendJson("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent", "POST", body.toString(), 25_000,
+                mapOf("x-goog-api-key" to gemini.trim())) }.getOrNull()
+            if (got != null && got.first in 200..299) { text = got.second; break }
+            DebugLog.add("Matches: Gemini $model " + (got?.first?.toString() ?: "no answer"))
+        }
+        if (text == null) return emptyList()
         val out = JSONObject(text).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
         val a = JSONArray(out.trim().removePrefix("```json").removeSuffix("```").trim())
         val found = ArrayList<Pair<String, Long>>()
