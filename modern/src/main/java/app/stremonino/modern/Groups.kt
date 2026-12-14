@@ -70,30 +70,29 @@ object GroupsModel {
     /** A group's matches (kept), or null while they're being found. Each counts as connected to the group's titles. */
     fun of(r: Row): List<app.stremiolite.Matches.Match>? = runCatching {
         val o = JSONObject(app.stremiolite.Platform.storage.get(STORE, r.key) ?: return null)
-        if (o.optString("sig") != r.sig || System.currentTimeMillis() - o.optLong("at") > DAYS * 86_400_000L) return null
-        val a = o.getJSONArray("matches")
-        val list = (0 until a.length()).map { i -> a.getJSONObject(i).let {
-            app.stremiolite.Matches.Match(it.optString("id"), it.optString("type"), it.optString("name"), it.optString("year"), it.optInt("percent"), it.optString("thread")) } }
+        // "v" 2: found from facts (core Matches); lists from the old Gemini-only way are found again.
+        if (o.optInt("v") < 2 || o.optString("sig") != r.sig || System.currentTimeMillis() - o.optLong("at") > DAYS * 86_400_000L) return null
+        val list = app.stremiolite.Matches.read(o.getJSONArray("matches"))
         val s = r.members.sumOf { it.score * it.score } / r.members.sumOf { it.score }.coerceAtLeast(0.1)
         list.forEach { Predicted.matched.putIfAbsent(it.id, s to "Matched to your ${r.name.lowercase()}") }
         list
     }.getOrNull()
 
     private fun keep(r: Row, list: List<app.stremiolite.Matches.Match>) {
-        val a = JSONArray()
-        list.forEach { m -> a.put(JSONObject().put("id", m.id).put("type", m.type).put("name", m.name).put("year", m.year).put("percent", m.percent).put("thread", m.thread)) }
-        app.stremiolite.Platform.storage.edit(STORE, mapOf(r.key to JSONObject().put("sig", r.sig).put("at", System.currentTimeMillis()).put("matches", a).toString()))
+        val a = app.stremiolite.Matches.write(list)
+        app.stremiolite.Platform.storage.edit(STORE, mapOf(r.key to JSONObject().put("v", 2).put("sig", r.sig).put("at", System.currentTimeMillis()).put("matches", a).toString()))
     }
 
-    /** Finds the groups not found yet, one at a time (needs a Gemini key). */
+    /** Finds the groups not found yet, one at a time (needs a TMDB key; Gemini, if there is one, only takes titles out). */
     fun ensure() {
         if (busy) return
         val gemini = Shared.text("geminiKey"); val tmdb = Shared.text("tmdbKey")
-        if (gemini.isBlank() || tmdb.isBlank()) return
+        // Gemini is optional (it only takes titles out); the facts come from TMDB.
+        if (tmdb.isBlank()) return
         val todo = rows().firstOrNull { of(it) == null && it.sig !in tried } ?: return
         busy = true; tried += todo.sig
         val exclude = RankModel.all().mapTo(HashSet()) { it.id } + AccountLibrary.infos().filter { it.lastWatched > 0 || it.filmWatched }.map { it.id }
-        val picks = todo.members.sortedByDescending { it.score }.take(6).map { Triple(it.name, it.year, it.shown) }
+        val picks = todo.members.sortedByDescending { it.score }.take(6).map { app.stremiolite.Matches.Seed(it.id, it.type, it.name, it.year, it.score) }
         ModernPlatform.async({ app.stremiolite.Matches.find(gemini, tmdb, picks, true, exclude) }) { res ->
             busy = false
             res.getOrNull()?.takeIf { it.isNotEmpty() }?.let { list ->

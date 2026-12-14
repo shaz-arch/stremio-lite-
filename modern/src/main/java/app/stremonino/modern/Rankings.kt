@@ -394,7 +394,8 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     LaunchedEffect(modern) {
         val exclude = RankModel.all().mapTo(HashSet()) { it.id } + AccountLibrary.infos().filter { it.lastWatched > 0 || it.filmWatched }.map { it.id }
         ModernPlatform.async({
-            app.stremiolite.Matches.find(Shared.text("geminiKey"), Shared.text("tmdbKey"), picks.map { Triple(it.name, it.year, it.shown) }, modern, exclude)
+            app.stremiolite.Matches.find(Shared.text("geminiKey"), Shared.text("tmdbKey"),
+                picks.map { app.stremiolite.Matches.Seed(it.id, it.type, it.name, it.year, it.score) }, modern, exclude)
         }) { r ->
             val list = r.getOrNull().orEmpty()
             val s = picks.sumOf { it.score * it.score } / picks.sumOf { it.score }.coerceAtLeast(0.1)
@@ -422,29 +423,28 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
         }
         val g = got
         when {
-            Shared.text("geminiKey").isBlank() -> item { Text("Matches need a Gemini key (You › Settings).", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
-            g == null -> item { Text("Finding matches…", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
-            g.isEmpty() -> item { Text("Nothing came back. Try other titles, or Any era.", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+            Shared.text("tmdbKey").isBlank() -> item { Text("Matches need a TMDB key (You › Settings).", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+            g == null -> item { Text("Checking what these share with other titles…", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+            g.isEmpty() -> item { Text("Nothing matched strongly enough to suggest. Score a few more titles like these, or try Any era.", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
             else -> items(g, key = { it.id }) { m ->
                 val meta = Meta(m.id, m.type, m.name, m.year, "", "", emptyList(), "", poster = Library.poster(m.id))
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Poster(meta, tv, caption = "") { onOpen(meta) }
                     // Not one big tap target: the poster opens the title, and the remote moves on to the buttons.
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // Worked out again as each title gets described (its words and fingerprint arrive a little later).
-                        // How well it matches the titles you picked (Gemini's match, with our own closeness once it's described);
-                        // For you as well when the Taste lab is confident you'll love it.
+                        // How strong the facts linking it are (core Matches), never a number Gemini made up; the
+                        // facts themselves underneath, so you can see why it's here.
                         val fv = FlavourModel.version
                         val g = remember(m.id, fv) { Predicted.of(m.id, year = m.year) }
-                        val ours = remember(m.id, fv) { Predicted.closeTo(m.id, picks.mapTo(HashSet()) { it.id }) }
-                        val strength = if (ours == null) m.percent / 100.0 else (ours * 100 + m.percent * 2) / 300.0
-                        val pct = (strength * 100).toInt().coerceIn(1, 99)
-                        val word = when { strength >= 0.85 -> "Strong match"; strength >= 0.65 -> "Good match"; else -> "Loose match" }
-                        Text("$word · $pct%", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = if (strength >= 0.85) Ink.amber else Ink.dim)
+                        val strong = m.percent >= app.stremiolite.Matches.STRONG_FROM * 10
+                        Text(if (strong) "Strong match" else "Good match", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title,
+                            color = if (strong) Ink.amber else Ink.dim)
                         val sure = g?.takeIf { it.sure && it.percent >= 80 }
                         if (sure != null) Text("For you · ${sure.percent}%", fontFamily = Body, fontSize = T.label, color = Ink.amber)
                         Text(Predicted.named(m.name, m.year), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
                         if (m.thread.isNotEmpty()) Text(m.thread.replaceFirstChar { it.uppercase() }, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
+                        val facts = m.reasons.filter { it != m.thread }.take(3)
+                        if (facts.isNotEmpty()) Text(facts.joinToString("\n"), fontFamily = Mono, fontSize = T.small, color = Ink.dim)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (!MyQueue.inBasket(m.id)) Button("Put it in my Basket") { MyQueue.toggleBasket(m.id, m.type, m.name, m.year) }
                             // Seen it already (Gemini can't know what you've watched elsewhere): score it, and it leaves the lab's picks.
