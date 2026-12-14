@@ -42,7 +42,7 @@ object Matches {
     // from the old Gemini-only way aren't used again.
     private const val STORE = "matches"
     private fun sig(seeds: List<Seed>, modern: Boolean) =
-        "v4|" + (seeds.sortedBy { it.id }.joinToString("|") { it.id + "=" + it.score } + "|m=" + modern + "|a=" + about.hashCode()).hashCode()
+        "v5|" + (seeds.sortedBy { it.id }.joinToString("|") { it.id + "=" + it.score } + "|m=" + modern + "|a=" + about.hashCode()).hashCode()
 
     fun kept(seeds: List<Seed>, modern: Boolean, exclude: Set<String>): List<Match>? = runCatching {
         val o = JSONObject(Platform.storage.get(STORE, sig(seeds, modern)) ?: return null)
@@ -285,6 +285,8 @@ object Matches {
         return Scored(c, pts, why)
     }
 
+    private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+
     // ---- building the list -----------------------------------------------------------------------
 
     /** Whether the last build got Gemini's picks (one build at a time: groups are built one after another). */
@@ -375,8 +377,28 @@ object Matches {
                     else -> score(seeds, c, c.key in proposed) ?: run { drop("too little in common"); null }
                 }
             }.sortedByDescending { it.points }
-                // One title per series (a sequel shares everything with the original, so it would fill the list).
-                .let { list -> val seen = HashSet<Long>(); list.filter { it.c.collection == 0L || seen.add(it.c.collection) } }
+                // One title per series (a sequel shares everything with the original, so it would fill the list). A title named
+                // after a starting title (The Godfather Coda) counts as its series even when TMDB doesn't list it in one.
+                .let { list ->
+                    val names = seeds.map { norm(it.first.name) }.filter { it.length >= 5 }
+                    val seen = HashSet<String>()
+                    list.filter { sc ->
+                        val n = norm(sc.c.name)
+                        val key = if (sc.c.collection != 0L) "c" + sc.c.collection else names.firstOrNull { n.startsWith(it) }?.let { "n$it" }
+                        key == null || seen.add(key)
+                    }
+                }
+                // Fair shares: titles both Gemini and TMDB's facts back first, then Gemini's and TMDB's taking turns, so
+                // neither side's best can be pushed below the cut by the other's.
+                .let { list ->
+                    val gem = { sc: Scored -> sc.c.key in proposed }
+                    val both = list.filter { gem(it) && it.reasons.size > 1 }
+                    val g = ArrayDeque(list.filter { gem(it) && it.reasons.size <= 1 })
+                    val t = ArrayDeque(list.filter { !gem(it) })
+                    val out = ArrayList(both)
+                    while (g.isNotEmpty() || t.isNotEmpty()) { g.removeFirstOrNull()?.let { out += it }; t.removeFirstOrNull()?.let { out += it } }
+                    out
+                }
                 .take(20)
             val fromGemini = scored.count { it.c.key in proposed }
             DebugLog.add("Matches: " + picked.joinToString(", ") { it.name } + " · ${detailed.size} checked, ${scored.size} kept " +

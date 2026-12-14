@@ -16,8 +16,10 @@ object Litmus {
         val wantAny: List<String> = emptyList(),
         /** None of these may be in the list. */
         val never: List<String> = emptyList(),
-        /** No title of these TMDB genres (35: comedy). */
+        /** No title of these TMDB genres. */
         val noGenres: Set<Int> = emptySet(),
+        /** Every title has to be of this TMDB genre (80: crime), 0 for any. */
+        val allGenre: Int = 0,
         /** At most this many titles whose name contains [seriesName]. */
         val seriesName: String = "", val seriesMax: Int = 1,
         val modern: Boolean = true,
@@ -34,8 +36,9 @@ object Litmus {
             wantAny = listOf("Avatar: The Last Airbender"), modern = false),
         Test("The Godfather → not just sequels", listOf(Start("The Godfather", "1972", false)),
             wantAny = listOf("Killers of the Flower Moon"), seriesName = "Godfather", seriesMax = 1, modern = false),
-        Test("Crime group → no comedies", listOf(Start("MobLand", "2025", true), Start("The Lincoln Lawyer", "2022", true)),
-            noGenres = setOf(35)),
+        // Crime with jokes (The Gentlemen) is still crime; a comedy that isn't crime fails.
+        Test("Crime group → all crime", listOf(Start("MobLand", "2025", true), Start("The Lincoln Lawyer", "2022", true)),
+            allGenre = 80),
     )
 
     private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
@@ -65,7 +68,7 @@ object Litmus {
         if (t.wantAny.isNotEmpty() && inLists.isEmpty() && list.none { m -> t.wantAny.any { norm(m.name) == norm(it) } })
             fails += "none of " + t.wantAny.joinToString(", ")
         list.filter { m -> t.never.any { norm(m.name) == norm(it) } }.forEach { fails += "has " + it.name }
-        list.filter { m -> m.genres.any { it in t.noGenres } }.forEach { fails += "${it.name} is the wrong kind" }
+        list.filter { m -> m.genres.any { it in t.noGenres } || (t.allGenre != 0 && t.allGenre !in m.genres) }.forEach { fails += "${it.name} is the wrong kind" }
         if (t.seriesName.isNotBlank()) {
             val n = list.count { norm(it.name).contains(norm(t.seriesName)) }
             if (n > t.seriesMax) fails += "$n ${t.seriesName} titles"
