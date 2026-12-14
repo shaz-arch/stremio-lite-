@@ -265,6 +265,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is YourListsPage -> YourListsScreen(tv)
                 is TasteMapPage -> TasteMapScreen()
                 is ProfileHubPage -> ProfileHubScreen(tv)
+                is TasteMapViewPage -> TasteMapViewScreen(tv)
                 is YourListPage -> YourListScreen(page, tv)
                 is DownloadPage -> DownloadScreen(page, tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { openTitle(it) }
