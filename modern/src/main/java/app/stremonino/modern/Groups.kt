@@ -19,7 +19,7 @@ object GroupsModel {
         private set
     @Volatile private var busy = false
     private val tried = java.util.Collections.synchronizedSet(HashSet<String>())
-    private const val STORE = "grouprows"
+    private const val STORE = "grouprows3"
     private const val DAYS = 3
 
     class Row(val name: String, val line: String, val members: List<app.stremiolite.Rankings.Rank>) {

@@ -40,7 +40,7 @@ object Matches {
     // from the old Gemini-only way aren't used again.
     private const val STORE = "matches"
     private fun sig(seeds: List<Seed>, modern: Boolean) =
-        "v2|" + (seeds.sortedBy { it.id }.joinToString("|") { it.id + "=" + it.score } + "|m=" + modern).hashCode()
+        "v3|" + (seeds.sortedBy { it.id }.joinToString("|") { it.id + "=" + it.score } + "|m=" + modern).hashCode()
 
     fun kept(seeds: List<Seed>, modern: Boolean, exclude: Set<String>): List<Match>? = runCatching {
         val o = JSONObject(Platform.storage.get(STORE, sig(seeds, modern)) ?: return null)
@@ -243,14 +243,16 @@ object Matches {
     /** A candidate scored against every picked title (the higher scores counting more), or null if it doesn't pass. */
     internal class Scored(val c: Facts, val points: Double, val reasons: List<String>)
 
-    internal fun score(seeds: List<Pair<Facts, Double>>, c: Facts): Scored? {
+    internal fun score(seeds: List<Pair<Facts, Double>>, c: Facts, proposed: Boolean = false): Scored? {
         val top = seeds.maxOf { it.second }.coerceAtLeast(0.1)
         val many = seeds.size > 1
         var pts = 0.0; var linked = 0
         val why = ArrayList<String>()
         for ((s, score) in seeds) {
             val l = link(s, c, many)
-            if (!passes(l)) continue
+            // Suggested by Gemini for the same kind of story: one fact and a shared genre are enough (it still has to share something real).
+            val ok = passes(l) || (proposed && l.genreShared && l.kinds.isNotEmpty())
+            if (!ok) continue
             linked++
             pts += l.points * (score / top)
             l.reasons.forEach { if (it !in why) why += it }
@@ -258,6 +260,7 @@ object Matches {
         if (linked == 0) return null
         // Linked to several of the picked titles: what they have in common.
         pts += 1.5 * (linked - 1)
+        if (proposed) pts += 1.5
         if (pts < SHOW_FROM) return null
         return Scored(c, pts, why)
     }
@@ -278,6 +281,9 @@ object Matches {
                     runCatching { facts(tmdb, if (tv) "tv" else "movie", id) to s.score }.getOrNull()
                 })
             }
+            // Gemini, if there's a key, also proposes titles (good at the feel a group shares); each is then checked
+            // against the facts like any other, so it can't add one that shares nothing real.
+            val proposals = if (gemini.isBlank()) null else pool.submit(java.util.concurrent.Callable { runCatching { propose(gemini, tmdb, picked, modern) }.getOrDefault(emptyList()) })
             val seeds = seedJobs.mapNotNull { it.get() }
             if (seeds.isEmpty()) { DebugLog.add("Matches: TMDB didn't know " + picked.joinToString(", ") { it.name }); return emptyList() }
             val seedKeys = seeds.map { it.first.key }.toSet()
@@ -319,9 +325,14 @@ object Matches {
                 })
             }
             for (job in more) runCatching { job.get() }.getOrNull()?.forEach { (k, w) -> add(k.first, k.second, w) }
+            val proposed = HashSet<String>()
+            proposals?.let { p -> runCatching { p.get() }.getOrNull()?.forEach { (kind, id) -> add(kind, id, 6.0); proposed += "$kind:$id" } }
+            // What every picked title is (all animated, all documentaries): a match has to be that too.
+            val form = setOf(16, 99)
+            val mustBe = seeds.map { it.first.genres intersect form }.reduce { a, b -> a intersect b }
 
             // The likeliest, in detail, each compared with every picked title.
-            val shortlist = cands.values.sortedByDescending { it.prelim }.take(36)
+            val shortlist = cands.values.sortedByDescending { it.prelim }.take(28)
             val detailed = shortlist.map { c -> pool.submit(java.util.concurrent.Callable { runCatching { facts(tmdb, c.kind, c.tmdb) }.getOrNull() }) }
                 .mapNotNull { runCatching { it.get() }.getOrNull() }
             val minYear = thisYear - 8
@@ -329,9 +340,10 @@ object Matches {
                 .filter { it.appId !in exclude && it.key !in seedKeys }
                 .filter { !modern || (it.year.toIntOrNull() ?: thisYear) >= minYear }
                 .filter { c -> (c.genres intersect ODD_GENRES).none { it !in seedGenres } }
+                .filter { c -> mustBe.all { it in c.genres } }
                 // Barely seen titles (not new ones, which haven't had the chance) don't have the facts to trust.
                 .filter { it.votes >= 30 || (it.year.toIntOrNull() ?: thisYear) >= thisYear - 1 }
-                .mapNotNull { score(seeds, it) }
+                .mapNotNull { score(seeds, it, it.key in proposed) }
                 .sortedByDescending { it.points }
                 .take(20).toList()
             DebugLog.add("Matches: " + picked.joinToString(", ") { it.name } + " · ${cands.size} found, ${detailed.size} checked, ${scored.size} with the facts")
@@ -364,7 +376,40 @@ object Matches {
         return out
     }
 
-    // ---- Gemini: judges the list, never adds to it ------------------------------------------------
+    // ---- Gemini: proposes (checked against the facts), then judges the list ---------------------------
+
+    /** Blocking: Gemini's 12 titles for these picks, found on TMDB as (kind, id). */
+    private fun propose(gemini: String, tmdb: String, picked: List<Seed>, modern: Boolean): List<Pair<String, Long>> {
+        val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val list = picked.take(6).joinToString("\n") { "- ${it.name}" + (if (it.year.isNotBlank()) " (${it.year})" else "") + ": ${trim(it.score)}/10" }
+        val prompt = "Someone scored these out of 10:\n$list\n\nSuggest 12 films or TV shows they probably haven't seen that share what these have in common " +
+            "(the kind of story, tone, style and audience), weighting the higher scores more. " +
+            (if (modern) "Only titles from ${thisYear - 8} onwards; no sequels of the titles listed. " else "Any era; no sequels of the titles listed. ") +
+            "Reply with only a JSON array of {\"title\", \"year\", \"type\": \"film\" or \"tv\"}."
+        val body = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+            .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("temperature", 0.3))
+        val model = AiSearch.MODELS.first()
+        val (code, text) = Http.sendJson("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent", "POST", body.toString(), 45_000,
+            mapOf("x-goog-api-key" to gemini.trim()))
+        if (code !in 200..299) return emptyList()
+        val out = JSONObject(text).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+        val a = JSONArray(out.trim().removePrefix("```json").removeSuffix("```").trim())
+        val found = ArrayList<Pair<String, Long>>()
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            val kind = if (o.optString("type") == "tv") "tv" else "movie"
+            val q = java.net.URLEncoder.encode(o.optString("title"), "UTF-8")
+            val y = o.optString("year").take(4)
+            val hit = runCatching {
+                WhereToWatch.get(tmdb, "/search/$kind?query=$q" + (if (y.isNotEmpty()) (if (kind == "tv") "&first_air_date_year=$y" else "&year=$y") else ""))
+                    .optJSONArray("results")?.optJSONObject(0)?.optLong("id")
+            }.getOrNull() ?: continue
+            found += kind to hit
+        }
+        DebugLog.add("Matches: Gemini proposed ${found.size}")
+        return found
+    }
 
     /**
      * The list as Gemini leaves it, each with what connects it (at most 10 words). Gemini can only take

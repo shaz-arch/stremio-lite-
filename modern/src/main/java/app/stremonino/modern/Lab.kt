@@ -551,7 +551,8 @@ fun FinishRing(finished: Int, started: Int) {
 @Composable
 fun ProfileShelf(pad: Dp) {
     @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
-    LaunchedEffect(fv) { HabitsModel.refresh() }
+    // Each group's matches found in the background, one at a time, so opening a group is instant.
+    LaunchedEffect(fv) { HabitsModel.refresh(); GroupsModel.ensure() }
     val ranks = remember(Library.version) { RankModel.all() }
     val toScore = remember(Library.version) {
         val scored = ranks.mapTo(HashSet()) { it.id }
