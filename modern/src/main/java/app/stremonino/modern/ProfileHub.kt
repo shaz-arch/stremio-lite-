@@ -202,6 +202,11 @@ fun ProfileHubScreen(tv: Boolean) {
                         }
                     }
                 }
+                HubCard("Your Top 10 · by your groups", cardW, { Pages.open(ProfileTopPage) }) {
+                    val t = ProfileNew.top10()
+                    if (t.isEmpty()) Snap("The best of what's new, through your groups, then your threads in each.")
+                    else t.take(4).forEachIndexed { i, p -> Snap("${i + 1}  ${p.name} · ${p.group}" + (if (p.thread.isNotEmpty()) " · ${p.thread}" else "")) }
+                }
                 HubCard("Your Top 10", cardW, { Pages.open(TastePicksPage) }) {
                     val r = TastePicks.result
                     val top = BespokeModel.lists?.get(app.stremiolite.Bespoke.NEW).orEmpty()

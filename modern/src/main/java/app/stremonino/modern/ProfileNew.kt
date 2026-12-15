@@ -38,9 +38,9 @@ object ProfileNew {
     )
 
     class Pick(val id: String, val type: String, val name: String, val year: String, val poster: String,
-               val group: String, val thread: String, val like: String, val fit: Double) {
+               val group: String, val thread: String, val like: String, val fit: Double, val rating: Double = 0.0) {
         val why get() = listOf(group, thread, if (like.isNotEmpty()) "like $like" else "").filter { it.isNotEmpty() }.joinToString(" · ")
-        fun meta() = Meta(id, type, name, year, "", "", emptyList(), "", poster = poster.ifEmpty { Library.poster(id) })
+        fun meta() = Meta(id, type, name, year, if (rating > 0) rating.toString() else "", "", emptyList(), "", poster = poster.ifEmpty { Library.poster(id) })
     }
     class Result(val picks: Map<String, List<Pick>>, val counts: Map<String, String>, val at: Long, val sig: String)
 
@@ -64,7 +64,7 @@ object ProfileNew {
                 val a = p.getJSONArray(t)
                 (0 until a.length()).map { a.getJSONObject(it) }.map {
                     Pick(it.getString("id"), it.getString("type"), it.getString("name"), it.optString("year"), it.optString("poster"),
-                        it.optString("group"), it.optString("thread"), it.optString("like"), it.optDouble("fit"))
+                        it.optString("group"), it.optString("thread"), it.optString("like"), it.optDouble("fit"), it.optDouble("rating", 0.0))
                 }
             }, c?.keys()?.asSequence()?.associateWith { c.optString(it) }.orEmpty(), o.getLong("at"), o.optString("sig"))
         }.getOrNull()
@@ -74,7 +74,7 @@ object ProfileNew {
         val p = JSONObject()
         r.picks.forEach { (t, l) -> p.put(t, JSONArray().apply { l.forEach { x ->
             put(JSONObject().put("id", x.id).put("type", x.type).put("name", x.name).put("year", x.year).put("poster", x.poster)
-                .put("group", x.group).put("thread", x.thread).put("like", x.like).put("fit", x.fit))
+                .put("group", x.group).put("thread", x.thread).put("like", x.like).put("fit", x.fit).put("rating", x.rating))
         } }) }
         val c = JSONObject(); r.counts.forEach { (k, v) -> c.put(k, v) }
         app.stremiolite.Platform.storage.edit(STORE, mapOf("now" to JSONObject().put("at", r.at).put("sig", r.sig).put("picks", p).put("counts", c).toString()))
@@ -146,16 +146,9 @@ object ProfileNew {
             G(g, langs, lean, mem.map { it.first to it.second })
         }.associateBy { it.row.name }
 
-        val out = HashMap<String, List<Pick>>()
-        val counts = LinkedHashMap<String, String>()
-        for (type in listOf("movie", "series")) {
-            val cat = cinemeta.catalogs.firstOrNull { it.type == type && (it.name.equals("New", true) || it.id == "year") } ?: continue
-            val metas = (0..1).flatMap { p -> runCatching { app.stremiolite.CataloguePages.page(cinemeta, cat, p * 100) }.getOrDefault(emptyList()) }
-                .filter { it.id.startsWith("tt") && it.id !in skip }.distinctBy { it.id }.take(160)
-            if (metas.isEmpty()) continue
-            // Kinds and languages from TMDB (kept on the device; only the new ones are looked up).
+        // One title through the layers: its group (kind and language), then the group's threads, then its rank.
+        fun judge(metas: List<Meta>): Pair<Int, List<Pick>> {
             runCatching { app.stremiolite.Facts.fetch(key, metas.map { it.id to it.type }, max = 160) }
-            // 1. Your groups: the kind of one of them, in a language its titles are in.
             val inGroups = metas.mapNotNull { m ->
                 val kind = Kinds.of(m.id) ?: Kinds.of(m.genres.map { it.lowercase() }, emptyList())
                 val g = gs[kind] ?: return@mapNotNull null
@@ -163,7 +156,6 @@ object ProfileNew {
                 if (lang.isBlank() || lang !in g.langs) return@mapNotNull null
                 m to g
             }
-            // 2. Your threads within the group: shaped by Gemini (ten at a time, kept), then how it leans.
             val need = inGroups.filter { shape(it.first.id) == null }.map { TasteMap.Title(it.first.id, it.first.type, it.first.name, it.first.year) }
             if (gemini.isNotBlank()) need.chunked(10).forEach { runCatching { TasteMap.shapes(gemini, it) } }
             val picks = inGroups.mapNotNull { (m, g) ->
@@ -174,17 +166,38 @@ object ProfileNew {
                     val x = vec(sh.first, sh.second, emptySet())
                     fit = (cos(x.mapIndexed { k, v -> v - base[k] }, lean) + 1) / 2
                     if (fit < 0.55) return@mapNotNull null
-                    // The thread: the theme it has most of, of those the group leans to.
                     thread = (0 until 12).maxByOrNull { i -> sh.first[i] * lean[i].coerceAtLeast(0f) }?.takeIf { i -> lean[i] > 0f && sh.first[i] >= 1f }?.let { TasteMap.THEMES[it] }.orEmpty()
                     g.members.maxByOrNull { cos(x, it.second) }?.let { (id, v) -> likeSim = cos(x, v); like = RankModel.of(id)?.name?.replace(Regex("\\s*\\(\\d{4}\\)"), "").orEmpty() }
                 } else if (lean != null && gemini.isNotBlank()) return@mapNotNull null   // couldn't shape it: left out, not guessed
                 val groupAvg = g.row.members.map { it.score }.average()
-                val rating = m.rating.toDoubleOrNull() ?: 0.0
+                val rating = m.rating.toDoubleOrNull()?.takeIf { it > 0 } ?: app.stremiolite.Facts.known(m.id)?.vote ?: 0.0
                 val score = (groupAvg - rankMean) + fit * 4 + likeSim * 1.5 + rating / 10 * 0.5
-                Pick(m.id, m.type, m.name, m.year, m.poster, g.row.name, thread, like, score)
+                Pick(m.id, m.type, m.name, m.year, m.poster, g.row.name, thread, like, score, rating)
             }.sortedByDescending { it.fit }
+            return inGroups.size to picks
+        }
+
+        val out = HashMap<String, List<Pick>>()
+        val counts = LinkedHashMap<String, String>()
+        for (type in listOf("movie", "series")) {
+            val cat = cinemeta.catalogs.firstOrNull { it.type == type && (it.name.equals("New", true) || it.id == "year") } ?: continue
+            val metas = (0..1).flatMap { p -> runCatching { app.stremiolite.CataloguePages.page(cinemeta, cat, p * 100) }.getOrDefault(emptyList()) }
+                .filter { it.id.startsWith("tt") && it.id !in skip }.distinctBy { it.id }.take(160)
+            if (metas.isEmpty()) continue
+            val (inG, picks) = judge(metas)
             out[type] = picks
-            counts[if (type == "movie") "films" else "shows"] = "${metas.size} looked at → ${inGroups.size} in your groups → ${picks.size} fit your threads"
+            counts[if (type == "movie") "films" else "shows"] = "${metas.size} looked at → $inG in your groups → ${picks.size} fit your threads"
+        }
+        // Your Top 10 (Taste lab): the best sandwiches from what's new and coming where you are (TMDB).
+        runCatching {
+            val region = java.util.Locale.getDefault().country.ifBlank { "GB" }
+            val fresh = app.stremiolite.ForYou.fresh(key, region).filter { it.pick.id.startsWith("tt") && it.pick.id !in skip }
+                .map { f -> Meta(f.pick.id, f.pick.type, f.pick.name, f.pick.year, "", "", f.genres, "", poster = Library.poster(f.pick.id)) }
+            if (fresh.isNotEmpty()) {
+                val (inG, picks) = judge(fresh.take(160))
+                out["top"] = picks
+                counts["top"] = "${fresh.size.coerceAtMost(160)} new and coming → $inG in your groups → ${picks.size} fit your threads"
+            }
         }
         if (out.isEmpty()) return null
         return Result(out, counts, System.currentTimeMillis(), s)
@@ -194,13 +207,24 @@ object ProfileNew {
     fun fill(r: PosterRow) {
         synchronized(shown) { shown += r }
         ensure()
-        val l = result?.picks?.get(r.catalog.type) ?: return
+        val l = picksFor(r.catalog.type) ?: return
         r.stale = false
         r.items = l.map { it.meta() }
         r.captions = l.associate { it.id to it.why }
     }
 
-    private fun refill() { synchronized(shown) { shown.toList() }.forEach { fill(it) } }
+    /** A row's picks, with the rating filter (Settings › Browse) when it's set for Your profile rows. */
+    fun picksFor(type: String): List<Pick>? = result?.picks?.get(type)?.filter { RatingFilter.keep(it.meta(), RatingFilter.PROFILE) }
+
+    /** Your Top 10: the best sandwiches, at most 3 from any one group. */
+    fun top10(): List<Pick> {
+        val all = result?.picks?.get("top").orEmpty().filter { RatingFilter.keep(it.meta(), RatingFilter.TOP) }
+        val per = HashMap<String, Int>()
+        return all.filter { p -> val n = per[p.group] ?: 0; if (n >= 3) false else { per[p.group] = n + 1; true } }.take(10)
+    }
+
+    fun refillNow() = refill()
+    private fun refill() { synchronized(shown) { shown.toList() }.forEach { fill(it) }; Synthetic.ready() }
 }
 
 /** See all: every title that came through, best fit first, with why, and the counts at each step. */
@@ -208,7 +232,8 @@ object ProfileNew {
 fun ProfileNewScreen(type: String, tv: Boolean, onOpen: (Meta) -> Unit) {
     val r = ProfileNew.result
     androidx.compose.runtime.LaunchedEffect(Unit) { ProfileNew.ensure() }
-    val l = r?.picks?.get(type).orEmpty()
+    @Suppress("UNUSED_VARIABLE") val rv = RatingFilter.version
+    val l = ProfileNew.picksFor(type).orEmpty()
     androidx.compose.foundation.lazy.LazyColumn(
         androidx.compose.ui.Modifier.fillMaxSize().then(if (tv) androidx.compose.ui.Modifier else androidx.compose.ui.Modifier.statusBarsPadding()),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv)),
@@ -218,7 +243,7 @@ fun ProfileNewScreen(type: String, tv: Boolean, onOpen: (Meta) -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ScreenTop(if (type == "movie") "New films · your profile" else "New shows · your profile", tv, back = { Pages.back() },
                     line = "Cinemeta's New, through your groups, then your threads in each group, best fit first.")
-                r?.counts?.get(if (type == "movie") "films" else "shows")?.let { Text(it, fontFamily = Mono, fontSize = T.small, color = Ink.amber) }
+                r?.counts?.get(if (type == "movie") "films" else "shows")?.let { Text(it + (if (RatingFilter.on(RatingFilter.PROFILE)) " → ${l.size} at ${RatingFilter.label()}" else ""), fontFamily = Mono, fontSize = T.small, color = Ink.amber) }
                 if (r == null) Text("Working it out (Gemini shapes the titles that pass your groups first; a minute or two)…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
             }
         }
@@ -226,3 +251,29 @@ fun ProfileNewScreen(type: String, tv: Boolean, onOpen: (Meta) -> Unit) {
     }
 }
 
+
+object ProfileTopPage : Page()
+
+/** Taste lab › Your Top 10: the ten best sandwiches (group · thread · like), at most three from a group. */
+@Composable
+fun ProfileTopScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
+    val r = ProfileNew.result
+    @Suppress("UNUSED_VARIABLE") val rv = RatingFilter.version
+    androidx.compose.runtime.LaunchedEffect(Unit) { ProfileNew.ensure() }
+    val l = ProfileNew.top10()
+    androidx.compose.foundation.lazy.LazyColumn(
+        androidx.compose.ui.Modifier.fillMaxSize().then(if (tv) androidx.compose.ui.Modifier else androidx.compose.ui.Modifier.statusBarsPadding()),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv)),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ScreenTop("Your Top 10 · by your groups", tv, back = { Pages.back() },
+                    line = "What's new and coming, through your groups, then your threads in each, best fit first; at most three from any one group.")
+                r?.counts?.get("top")?.let { Text(it + (if (RatingFilter.on(RatingFilter.TOP)) " · ${RatingFilter.label()}" else ""), fontFamily = Mono, fontSize = T.small, color = Ink.amber) }
+                if (r == null) Text("Working it out (a minute or two)…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+            }
+        }
+        l.forEachIndexed { i, p -> item(key = p.id) { MetaLine(p.meta(), "${i + 1} · " + p.why, tv) { onOpen(p.meta()) } } }
+    }
+}

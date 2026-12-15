@@ -158,6 +158,8 @@ object HomeModel {
         if (r.addon === NowRows.addon) return   // filled by NowRows itself
         if (r.addon.id == GroupRows.ID) { GroupRows.fill(r); return }
         if (r.addon.id == ProfileNew.ID) { ProfileNew.fill(r); return }
+        // A Browse copy (or a mix) of our own rows (Your groups, Your profile): filled from them, not fetched.
+        if (app.stremiolite.BrowsePicks.owns(r.addon) && Synthetic.fill(r)) return
         // Coming soon: from your Releases lists, soonest first (not an add-on of its own).
         if (r.addon === ComingRows.addon) {
             r.loading = true
@@ -183,7 +185,7 @@ object HomeModel {
             }) { res ->
                 r.loading = false
                 // The same posters as last time: left as they are (no second redraw of the row).
-                res.onSuccess { freshDone(); val fresh = it.distinctBy { m -> m.id }; if (r.items?.map { m -> m.id + m.poster + m.name } != fresh.map { m -> m.id + m.poster + m.name }) { r.items = fresh; ahead(fresh) } }
+                res.onSuccess { freshDone(); val fresh = RatingFilter.catalogue(it.distinctBy { m -> m.id }); if (r.items?.map { m -> m.id + m.poster + m.name } != fresh.map { m -> m.id + m.poster + m.name }) { r.items = fresh; ahead(fresh) } }
                     .onFailure { if (r.items == null) r.failed = true }
             }
         }

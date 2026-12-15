@@ -232,7 +232,10 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
     val pageBody: (Page) -> @Composable () -> Unit = { page -> {
             when (page) {
                 is Page.Folder -> FolderScreen(page, tv) { openTitle(it) }
-                is Page.Catalogue -> if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv, page.list) { openTitle(it) }
+                is Page.Catalogue -> { val syn = Synthetic.of(page.addon, page.catalog)
+                    if (syn?.first?.id == ProfileNew.ID) ProfileNewScreen(syn!!.second.type, tv) { openTitle(it) }
+                    else if (syn?.first?.id == GroupRows.ID) { MatchesPage.picked = GroupsModel.byKey(syn!!.second.id.removePrefix("group-"))?.members.orEmpty(); MatchesScreen(tv) { openTitle(it) } }
+                    else if (page.addon === ComingRows.addon) ComingSoonScreen(ComingSoonPage(page.catalog.type), tv, page.list) { openTitle(it) }
                     else if (page.addon === NowRows.addon) { if (page.catalog.id.startsWith("thread-")) ThreadsScreen(tv) { openTitle(it) }
                         else if (page.catalog.id == "tastemap") TastePicksScreen(tv) { openTitle(it) }
                         else if (page.catalog.id.startsWith("group-")) { MatchesPage.picked = GroupsModel.byKey(page.catalog.id.removePrefix("group-"))?.members.orEmpty(); MatchesScreen(tv) { openTitle(it) } }
@@ -240,7 +243,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                     else if (page.addon.id == ProfileNew.ID) ProfileNewScreen(page.catalog.type, tv) { openTitle(it) }
                     else if (page.addon.id == GroupRows.ID) { MatchesPage.picked = GroupsModel.byKey(page.catalog.id.removePrefix("group-"))?.members.orEmpty(); MatchesScreen(tv) { openTitle(it) } }
                     else if (page.addon === ForYouRows.addon) ForYouScreen(ForYouPage(page.catalog.id), tv, page.list) { openTitle(it) }
-                    else CatalogueScreen(page, tv) { openTitle(it) }
+                    else CatalogueScreen(page, tv) { openTitle(it) } }
                 Page.Search -> SearchScreen(tv) { openTitle(it) }
                 is Page.SearchGroup -> SearchGroupScreen(page, tv) { openTitle(it) }
                 is ArrangePage -> ArrangeScreen(page, tv)
@@ -270,6 +273,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is ProfileHubPage -> ProfileHubScreen(tv)
                 is TasteMapViewPage -> TasteMapViewScreen(tv)
                 is TastePicksPage -> TastePicksScreen(tv) { openTitle(it) }
+                is ProfileTopPage -> ProfileTopScreen(tv) { openTitle(it) }
                 is YourListPage -> YourListScreen(page, tv)
                 is DownloadPage -> DownloadScreen(page, tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { openTitle(it) }

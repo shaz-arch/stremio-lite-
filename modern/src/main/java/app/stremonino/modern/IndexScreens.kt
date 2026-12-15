@@ -214,15 +214,16 @@ fun IndexScreen(tv: Boolean) {
  * tile taller than the rest.
  */
 @Composable
-private fun IndexTile(name: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, folder: Layout.Node? = null, click: () -> Unit) {
+private fun IndexTile(name: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, folder: Layout.Node? = null, row: PosterRow? = null, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(14.dp)
     var asking by remember { mutableStateOf(false) }
     if (asking && folder != null) FolderActions(folder) { asking = false }
+    if (asking && row != null) RowActions(row) { asking = false }
     Column(
         modifier.fillMaxWidth().heightIn(min = 112.dp).focusLook(ring, shape, rest = Ink.line, grow = true).clip(shape)
             .background(if (ring.on) Ink.raised else Ink.groundAt(0.6f))
-            .then(if (folder != null) Modifier.onMenuKey({ asking = true }, click) else Modifier).clickable(onClick = click).padding(16.dp),
+            .then(if (folder != null || row != null) Modifier.onMenuKey({ asking = true }, click) else Modifier).clickable(onClick = click).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Glyph(icon, Ink.amber, IconSize.big)
@@ -272,6 +273,21 @@ private fun FolderActions(n: Layout.Node, done: () -> Unit) {
     )) { done() }
 }
 
+/** A row's menu in the Index (Menu on the remote, a long press on a phone): show it on Browse too, or take it off. */
+@Composable
+private fun RowActions(row: PosterRow, done: () -> Unit) {
+    val on = Shared.layout().copies.contains(row.key)
+    ActionPanel(row.title, row.tag, listOf(
+        if (!on) Action("Show it on Browse too", main = true) {
+            ArrangeModel.layoutChange("${row.title}: on Browse too") { d, _ -> Layout.setCopy(d, row.key, true) }
+            Playback.note("${row.title}: on Browse too (it stays here)")
+        } else Action("Take it off Browse", main = true) {
+            ArrangeModel.layoutChange("${row.title}: off Browse") { d, _ -> Layout.setCopy(d, row.key, false) }
+            Playback.note("${row.title}: off Browse (still here)")
+        },
+    )) { done() }
+}
+
 /** Each folder page's sort: your order, or rows by name. */
 object FolderSort { val byName = androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
@@ -316,7 +332,7 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
             }
             itemsIndexed(rows, key = { _, row -> "r:" + row.key }) { i, row ->
                 val k = folders.size + i
-                IndexTile(row.title, row.tag, Icons.AutoMirrored.Outlined.ViewList, Modifier.wave(k / 4 + k % 4, born).opens("r:" + row.key, tv)) {
+                IndexTile(row.title, row.tag, Icons.AutoMirrored.Outlined.ViewList, Modifier.wave(k / 4 + k % 4, born).opens("r:" + row.key, tv), row = row) {
                     PageMotion.open(n.path, "r:" + row.key, Page.Catalogue(row.addon, row.catalog, row.title, asList = true))
                 }
             }
@@ -334,7 +350,10 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
             FolderLine(f, tv, Modifier.wave(i, born).opens("f:" + f.path, tv)) { PageMotion.open(n.path, "f:" + f.path, Page.Folder(f)) }
         }
         itemsIndexed(rows, key = { _, row -> "r:" + row.key }) { i, row ->
-            ListLine(row.title, row.tag + " ›", tv, Modifier.wave(folders.size + i, born).opens("r:" + row.key, tv)) {
+            var asking by remember { mutableStateOf(false) }
+            if (asking) RowActions(row) { asking = false }
+            val onB = Shared.layout().copies.contains(row.key)
+            ListLine(row.title, (if (onB) "on Browse · " else "") + row.tag + " ›", tv, Modifier.wave(folders.size + i, born).opens("r:" + row.key, tv), longClick = { asking = true }) {
                 PageMotion.open(n.path, "r:" + row.key, Page.Catalogue(row.addon, row.catalog, row.title, asList = true))
             }
         }
@@ -343,11 +362,12 @@ fun FolderScreen(p: Page.Folder, tv: Boolean, onOpen: (Meta) -> Unit) {
 
 /** One line of a list: a name, a dim detail on the right; the remote's highlight when focused. */
 @Composable
-fun ListLine(label: String, detail: String, tv: Boolean, click: () -> Unit) = ListLine(label, detail, tv, Modifier, click)
+fun ListLine(label: String, detail: String, tv: Boolean, click: () -> Unit) = ListLine(label, detail, tv, Modifier, click = click)
 
 /** [ListLine] with a modifier of its own (where it sits, what it reports). */
 @Composable
-fun ListLine(label: String, detail: String, tv: Boolean, modifier: Modifier, click: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun ListLine(label: String, detail: String, tv: Boolean, modifier: Modifier, longClick: (() -> Unit)? = null, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(12.dp)
     val opens = detail.trimEnd().endsWith("›")
@@ -355,7 +375,8 @@ fun ListLine(label: String, detail: String, tv: Boolean, modifier: Modifier, cli
     Row(
         modifier.fillMaxWidth().heightIn(min = if (tv) 56.dp else 54.dp).focusLook(ring, shape).clip(shape)
             .background(if (ring.on) Ink.tileLit else Ink.tile)
-            .clickable(onClick = click)
+            .then(if (longClick == null) Modifier.clickable(onClick = click)
+                else (if (tv) Modifier.onMenuKey(longClick, click) else Modifier).combinedClickable(onClick = click, onLongClick = longClick))
             .padding(start = 16.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -574,7 +595,8 @@ fun CatalogueScreen(p: Page.Catalogue, tv: Boolean, onOpen: (Meta) -> Unit) {
     val hideWatched = Shared.flag("hideWatched")
     val marks = MyQueue.lists().marks
     @Suppress("UNUSED_VARIABLE") val kv = Kids.version
-    val shown = Kids.visible(if (hideWatched) state.items.filter { marks[it.id] != app.stremiolite.Marks.WATCHED } else state.items)
+    @Suppress("UNUSED_VARIABLE") val rv = RatingFilter.version
+    val shown = Kids.visible(RatingFilter.catalogue(if (hideWatched) state.items.filter { marks[it.id] != app.stremiolite.Marks.WATCHED } else state.items))
     if (p.asList) { CatalogueList(p, state, shown, marks, hideWatched, tv, onOpen); return }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(if (tv) 130.dp else 110.dp),

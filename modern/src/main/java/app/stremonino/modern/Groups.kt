@@ -134,20 +134,30 @@ object GroupRows {
         return a
     }
 
+    /** A group row's titles (its matches, with the rating filter when set for Your groups); null while being found. */
+    fun metas(c: app.stremiolite.Addon.Catalog): List<Meta>? {
+        val g = GroupsModel.byKey(c.id.removePrefix("group-")) ?: return emptyList()
+        val list = GroupsModel.of(g) ?: run { GroupsModel.ensure(); return null }
+        return list.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) }
+            .filter { RatingFilter.keep(it, RatingFilter.GROUPS) }
+    }
+
     /** A row's titles: the group's matches, once found (found now if not). */
     fun fill(r: PosterRow) {
         synchronized(shown) { shown += r }
-        val g = GroupsModel.byKey(r.catalog.id.removePrefix("group-")) ?: return
-        val list = GroupsModel.of(g)
-        if (list == null) { GroupsModel.ensure(); return }
+        val l = metas(r.catalog) ?: return
         r.stale = false
-        r.items = list.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) }
+        r.items = l
     }
+
+    /** The rating filter changed: the rows showing groups filled again. */
+    fun refilter() { synchronized(shown) { shown.toList() }.forEach { fill(it) } }
 
     /** Groups found or changed: the rows showing them filled again (and the Index's list of them). */
     fun changed() {
         val now = synchronized(shown) { shown.toList() }
         now.forEach { if (it.items == null) fill(it) }
+        Synthetic.ready()
         val sig = runCatching { GroupsModel.rows() }.getOrDefault(emptyList()).joinToString(",") { it.key }
         if (made?.first != sig) HomeModel.rearranged()
     }

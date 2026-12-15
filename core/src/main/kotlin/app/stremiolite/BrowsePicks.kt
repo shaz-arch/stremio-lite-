@@ -40,6 +40,9 @@ object BrowsePicks {
 
     fun owns(a: Addon) = a.id == ID
 
+    /** The rows a pick is made of (one for a copy, several for a mix); null if it isn't a pick. */
+    fun partsOf(c: Addon.Catalog): List<Pair<Addon, Addon.Catalog>>? = parts[c.id]
+
     /** For a row of yours made by combining: its id in the layout's combos (else null). */
     fun comboOf(e: Folders.Entry): String? = e.catalog.id.takeIf { owns(e.addon) && (it.startsWith("ub:") || it.startsWith("ui:")) }?.drop(3)
 
