@@ -168,7 +168,7 @@ object ComingRows {
             app.stremiolite.Addon.Catalog("series", "coming-soon", "Shows coming soon", emptyList()),
         ),
     )
-    fun with(list: List<app.stremiolite.Addon>) = if (list.isEmpty()) list else list + addon + ForYouRows.addon + GroupRows.addon()
+    fun with(list: List<app.stremiolite.Addon>) = if (list.isEmpty()) list else list + addon + ForYouRows.addon + GroupRows.addon() + ProfileNew.addon
 }
 
 /**

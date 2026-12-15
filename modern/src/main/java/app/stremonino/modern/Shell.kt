@@ -237,6 +237,8 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                         else if (page.catalog.id == "tastemap") TastePicksScreen(tv) { openTitle(it) }
                         else if (page.catalog.id.startsWith("group-")) { MatchesPage.picked = GroupsModel.byKey(page.catalog.id.removePrefix("group-"))?.members.orEmpty(); MatchesScreen(tv) { openTitle(it) } }
                         else BespokeScreen(tv) { openTitle(it) } }
+                    else if (page.addon.id == ProfileNew.ID) ProfileNewScreen(page.catalog.type, tv) { openTitle(it) }
+                    else if (page.addon.id == GroupRows.ID) { MatchesPage.picked = GroupsModel.byKey(page.catalog.id.removePrefix("group-"))?.members.orEmpty(); MatchesScreen(tv) { openTitle(it) } }
                     else if (page.addon === ForYouRows.addon) ForYouScreen(ForYouPage(page.catalog.id), tv, page.list) { openTitle(it) }
                     else CatalogueScreen(page, tv) { openTitle(it) }
                 Page.Search -> SearchScreen(tv) { openTitle(it) }
