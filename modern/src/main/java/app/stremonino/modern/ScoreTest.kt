@@ -24,7 +24,9 @@ object ScoreTest {
     class Row(val name: String, val actual: Double, val a: Double?, val b: Double?, val d: Double? = null, val why: String = "") {
         val c: Double? get() = when { a != null && b != null -> (a + b) / 2; else -> a ?: b }
     }
-    class Stat(val name: String, val n: Int, val mae: Double, val within1: Int, val said8: Int, val said8Right: Int, val loved: Int, val lovedFound: Int)
+    class Stat(val name: String, val n: Int, val mae: Double, val within1: Int, val said8: Int, val said8Right: Int, val loved: Int, val lovedFound: Int,
+               /** Of pairs you scored differently, how many it put the right way round; of your top quarter, how many it put in its own. */
+               val pairs: Int = 0, val pairsRight: Int = 0, val top: Int = 0, val topFound: Int = 0)
 
     var rows by mutableStateOf<List<Row>?>(null)
         private set
@@ -88,7 +90,27 @@ object ScoreTest {
             if (got.isEmpty()) 0.0 else got.map { kotlin.math.abs(it.second - it.first.actual) }.average(),
             got.count { kotlin.math.abs(it.second - it.first.actual) <= 1.0 },
             got.count { it.second >= 8.0 }, got.count { it.second >= 8.0 && it.first.actual >= 8.0 },
-            got.count { it.first.actual >= 8.0 }, got.count { it.first.actual >= 8.0 && it.second >= 8.0 })
+            got.count { it.first.actual >= 8.0 }, got.count { it.first.actual >= 8.0 && it.second >= 8.0 },
+            order(got).first, order(got).second, topOf(got).first, topOf(got).second)
+    }
+
+    private fun order(got: List<Pair<Row, Double>>): Pair<Int, Int> {
+        var n = 0; var right = 0.0
+        for (i in got.indices) for (j in i + 1 until got.size) {
+            val (x, gx) = got[i]; val (y, gy) = got[j]
+            if (x.actual == y.actual) continue
+            n++
+            right += if (gx == gy) 0.5 else if ((gx > gy) == (x.actual > y.actual)) 1.0 else 0.0
+        }
+        return n to right.toInt()
+    }
+
+    private fun topOf(got: List<Pair<Row, Double>>): Pair<Int, Int> {
+        if (got.size < 4) return 0 to 0
+        val k = (got.size + 3) / 4
+        val yours = got.sortedByDescending { it.first.actual }.take(k).map { it.first }.toSet()
+        val its = got.sortedByDescending { it.second }.take(k).map { it.first }.toSet()
+        return k to yours.count { it in its }
     }
 }
 
@@ -112,6 +134,8 @@ fun ScoreTestScreen(tv: Boolean) {
                             fontFamily = Body, fontSize = T.meta, color = Ink.text)
                         Text("Said 8+: ${s.said8} times, right ${s.said8Right} (${if (s.said8 == 0) 0 else s.said8Right * 100 / s.said8}%) · of the ${s.loved} you scored 8+, found ${s.lovedFound}",
                             fontFamily = Body, fontSize = T.meta, color = Ink.dim)
+                        Text("Order: put ${if (s.pairs == 0) 0 else s.pairsRight * 100 / s.pairs}% of pairs the right way round · of your top ${s.top}, put ${s.topFound} in its top ${s.top}",
+                            fontFamily = Body, fontSize = T.meta, color = Ink.text)
                     }
                 }
             } }

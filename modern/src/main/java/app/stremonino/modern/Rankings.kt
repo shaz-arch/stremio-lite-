@@ -568,6 +568,19 @@ object Predicted {
     fun mark(id: String, year: String = "", rating: String = ""): String? =
         of(id, year = year, rating = rating)?.takeIf { it.sure && it.percent >= 80 }?.let { words(it) }
 
+    /**
+     * Where a guessed (or given) [score] lands among the titles you've scored: the share it beats (ties half),
+     * and a word from your own quarters: top quarter "Likely favourite", then "Likely good", "Hit or miss",
+     * "Probably not". Relative, so it means the same however hard you score. Null before 5 scores.
+     */
+    fun standing(score: Double): Pair<Int, String>? {
+        val all = RankModel.all().map { it.score }
+        if (all.size < 5) return null
+        val beats = ((all.count { it < score } + 0.5 * all.count { it == score }) * 100 / all.size).toInt().coerceIn(0, 99)
+        val word = when { beats >= 75 -> "Likely favourite"; beats >= 50 -> "Likely good"; beats >= 25 -> "Hit or miss"; else -> "Probably not" }
+        return beats to word
+    }
+
     /** One wording for the chance, everywhere: "For you · 84%" (sure, 60% or more). */
     fun words(g: app.stremiolite.Predict.Guess): String = "For you · ${g.percent}%"
 
