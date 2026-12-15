@@ -47,7 +47,15 @@ object ScoreTest {
         val ranks = RankModel.all()
         val known = Predicted.knownNow()
         val tagsOf = ranks.associate { it.id to TagBoard.tags(it.id) }
-        val imdb = ranks.associate { it.id to (PosterFacts.ratingValue(it.id, "movie") ?: PosterFacts.ratingValue(it.id, "series")) }
+        // Each scored title's rating: looked up now for any not kept yet (its details, as its title page would).
+        val all = HomeModel.addonsNow()
+        val imdb = ranks.associate { r ->
+            val t = if (r.type == "movie") "movie" else "series"
+            r.id to (PosterFacts.ratingValue(r.id, t) ?: runCatching {
+                app.stremiolite.TitleDetails.load(all, HomeModel.metaSource(all, t, r.id), t, r.id).rating.trim().toDoubleOrNull()
+                    ?.takeIf { it > 0 }?.also { app.stremiolite.Predict.merit(r.id, it.toString()) }
+            }.getOrNull())
+        }
         val modernFrom = ProfileModel.written()?.modernFrom ?: 0
         return ranks.map { r ->
             val k = known.filter { it.id != r.id }
