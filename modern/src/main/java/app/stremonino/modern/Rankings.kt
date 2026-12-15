@@ -258,6 +258,13 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             .sortedByDescending { it.lastWatched }.take(15)
     }
     var scoringNew by remember { mutableStateOf<app.stremiolite.LibraryItems.Info?>(null) }
+    var notMine by remember { mutableStateOf<NotForMe.Item?>(null) }
+    notMine?.let { t ->
+        PanelShell(t.name, "Not for me · stopped at ${t.stoppedAt}%", { notMine = null }) {
+            Button("Open the title", Modifier.fillMaxWidth()) { notMine = null; onOpen(Meta(t.id, t.type, t.name, "", "", "", emptyList(), "", poster = Library.poster(t.id))) }
+            Button("Take it off Not for me", Modifier.fillMaxWidth(), kind = Kind.Quiet) { NotForMe.remove(t.id); notMine = null; ver++ }
+        }
+    }
     scoringNew?.let { s ->
         PanelShell("Score · ${s.name}", "Out of 10, in halves", { scoringNew = null }) {
             ScoreTitle(s.id, s.type, s.name, "", tv) { scoringNew = null; ver++ }
@@ -315,6 +322,26 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                                 PosterImage(t.id, t.type, Library.poster(t.id), Modifier.fillMaxSize())
                             }
                             Text(t.name, fontFamily = Body, fontSize = T.small, color = Ink.dim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+        // Not for me: started, then stopped (the prompt on leaving early). Tap one to open it or take it off.
+        val nfm = NotForMe.items()
+        if (nfm.isNotEmpty()) item(key = "nfm-${NotForMe.version}") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("NOT FOR ME · STARTED, THEN STOPPED (${nfm.size})", fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(nfm, key = { "nfm:" + it.id }) { t ->
+                        val ring = rememberFocus()
+                        val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+                        Column(Modifier.width(if (tv) 110.dp else 88.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).focusLook(ring, shape, grow = true).clip(shape).background(Ink.raised).clickable { notMine = t }) {
+                                PosterImage(t.id, t.type, Library.poster(t.id), Modifier.fillMaxSize())
+                            }
+                            Text(t.name, fontFamily = Body, fontSize = T.small, color = Ink.dim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text("stopped at ${t.stoppedAt}%", fontFamily = Mono, fontSize = T.small, color = Ink.dim.copy(alpha = 0.7f), maxLines = 1)
                         }
                     }
                 }

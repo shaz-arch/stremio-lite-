@@ -106,26 +106,27 @@ object QuickAsk {
     fun clear() { now = null }
 
     /**
-     * You stopped early (a film before 40%, or the first two episodes of a show before half way): "Not
-     * tonight, or not for you?" Not tonight: leaving it doesn't count against it. Not for me: it counts
-     * as not your taste. Within the question budget (AskBudget).
+     * You left the player early: from 2 minutes in, a film before a quarter of the way, or a show's first
+     * or second episode (any season) before half way. Not for me (one press): off Continue watching,
+     * out of the Basket's folders, kept in Your scores › Not for me. Just a break: nothing changes.
+     * Asked once per title; under 2 minutes is just a look, so nothing's asked.
      */
     fun dropped(id: String, type: String, name: String, videoId: String, pos: Long, dur: Long) {
-        if (!Extras.on || now != null || dur <= 0 || pos < 120_000 || !AskBudget.may()) return
-        val pct = pos * 100 / dur
-        val early = if (type == "movie") pct < 40 else {
+        if (now != null || dur <= 0 || pos < 120_000) return
+        if (NotForMe.has(id) || NotForMe.asked(id)) return
+        val pct = (pos * 100 / dur).toInt()
+        val early = if (type == "movie") pct < 25 else {
             val p = videoId.split(':')
-            pct < 50 && p.getOrNull(1) == "1" && (p.getOrNull(2)?.toIntOrNull() ?: 9) <= 2
+            pct < 50 && (p.getOrNull(p.size - 1)?.toIntOrNull() ?: 9) <= 2
         }
         if (!early) return
-        AskBudget.asked()
-        app.stremiolite.DebugLog.add("Asked: not tonight or not for you? ($name, stopped at $pct%)")
-        now = Ask("Not tonight, or not for you?", "You stopped $name early.", "Not tonight", "Not for me", budget = true, onNo = {
-            AskBudget.answered()
-            Account.authKey?.let { k -> app.stremiolite.AccountLibrary.put(k, app.stremiolite.Taste.with(app.stremiolite.AccountLibrary.raw(app.stremiolite.Taste.ID), id, type, name, app.stremiolite.Taste.DOWN, listOf("left:early"))) }
-            Playback.note("$name: not for you, noted")
+        NotForMe.markAsked(id)
+        app.stremiolite.DebugLog.add("Asked: not for me? ($name, stopped at $pct%)")
+        now = Ask("Stopping here?", "$name, stopped at $pct%", "Not for me", "Just a break", onNo = {
+            app.stremiolite.Signals.excuse(id, type, name); Playback.note("$name: kept where it was")
         }) {
-            AskBudget.answered(); app.stremiolite.Signals.excuse(id, type, name); Playback.note("$name: another time")
+            NotForMe.add(id, type, name, pct)
+            Playback.note("$name: not for me · off Continue watching and the Basket")
         }
     }
 
