@@ -87,15 +87,17 @@ object NowRows {
         } + listOfNotNull(mapRow())
     }
 
-    /** From your taste map: the new and coming titles that fit your map best (See all: its threads too). */
+    /** From your threads: a few new titles for each of your taste map's threads, for variety (See all: with Your Top 10). */
     private fun mapRow(): PosterRow? {
-        val p = TastePicks.result?.top?.takeIf { it.isNotEmpty() } ?: return null
+        val inTop = BespokeModel.lists?.get(app.stremiolite.Bespoke.NEW).orEmpty().mapTo(HashSet()) { it.id }
+        val th = TastePicks.result?.threads.orEmpty()
+        val p = th.flatMap { (theme, l) -> l.filter { it.id !in inTop }.take(3).map { it to theme } }.distinctBy { it.first.id }.takeIf { it.isNotEmpty() } ?: return null
         val r = made.getOrPut("tastemap") {
-            PosterRow(addon, app.stremiolite.Addon.Catalog("all", "tastemap", "From your taste map", emptyList()), "From your taste map", "New and coming, by how they fit your map")
+            PosterRow(addon, app.stremiolite.Addon.Catalog("all", "tastemap", "From your threads", emptyList()), "From your threads", "A few new ones for each thread on your taste map")
         }
-        if (r.items?.map { it.id } != p.map { it.id }) {
-            r.items = p.map { TastePicks.meta(it) }
-            r.captions = p.withIndex().associate { (i, x) -> x.id to "${i + 1}" + (if (x.why.isNotEmpty()) " · ${x.why}" else "") }
+        if (r.items?.map { it.id } != p.map { it.first.id }) {
+            r.items = p.map { TastePicks.meta(it.first) }
+            r.captions = p.associate { (x, theme) -> x.id to "$theme thread" }
         }
         return r
     }

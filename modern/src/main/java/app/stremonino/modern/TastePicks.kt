@@ -83,7 +83,12 @@ object TastePicks {
         val shapes = HashMap<String, String>()
         for (chunk in titles.chunked(10)) shapes.putAll(TasteMap.shapes(gemini, chunk))
         val strong = summary.threads.map { it.theme }.toSet()
+        // The kind gate: a kind you don't watch is left out here too.
+        val kindOf = HashMap<String, String?>()
         val scoredPool = pool.mapNotNull { f ->
+            val gate = KindGate.of(f.pick.id, f.genres.map { it.lowercase() })
+            if (gate?.capped == true) return@mapNotNull null
+            kindOf[f.pick.id] = gate?.name
             val sh = shapes[f.pick.id]?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return@mapNotNull null
             val t = sh.getJSONArray("t").let { a -> (0 until a.length()).map { a.optDouble(it).toFloat() } }
             val s = sh.getJSONArray("s").let { a -> (0 until a.length()).map { a.optDouble(it).toFloat() } }
@@ -95,7 +100,10 @@ object TastePicks {
         val used = top.mapTo(HashSet()) { it.id }
         val threads = summary.threads.take(4).mapNotNull { th ->
             val i = TasteMap.THEMES.indexOf(th.theme)
-            val l = scoredPool.filter { it.first.id !in used && it.second.getOrElse(i) { 0f } >= 2f }.take(4).map { it.first }
+            // The kinds this thread is made of (your Power thread: crime and drama, say): its picks are those kinds.
+            val kinds = th.ids.mapNotNull { app.stremiolite.Kinds.of(it) }.filter { it != "Other" }.toSet()
+            val l = scoredPool.filter { it.first.id !in used && it.second.getOrElse(i) { 0f } >= 2f &&
+                (kinds.isEmpty() || kindOf[it.first.id] == null || kindOf[it.first.id] in kinds) }.take(6).map { it.first }
             used += l.map { it.id }
             if (l.isEmpty()) null else th.theme to l
         }
@@ -105,18 +113,34 @@ object TastePicks {
     fun meta(p: Pick) = Meta(p.id, p.type, p.name, p.year, "", "", emptyList(), "", poster = Library.poster(p.id))
 }
 
-/** From your taste map, all of it: the top ten, then a few for each of your threads. */
+/**
+ * Your Top 10 (one list, ranked by the blend: kind, taste map, closeness, rating, era), then a few for
+ * each of your threads, for variety: each thread's picks are the kinds that thread is made of.
+ */
 @Composable
 fun TastePicksScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val r = TastePicks.result
-    androidx.compose.runtime.LaunchedEffect(Unit) { TastePicks.ensure() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { TastePicks.ensure(); BespokeModel.ensure() }
+    val top = BespokeModel.lists?.get(app.stremiolite.Bespoke.NEW).orEmpty()
+    val inTop = top.mapTo(HashSet()) { it.id }
     YouList(tv, TastePicksPage.list) {
-        item { ScreenTop("From your taste map", tv, back = { Pages.back() },
-            line = "New and coming films and shows, ranked by how they fit your taste map, and a few for each of your threads. Worked out once a day.") }
-        if (r == null) item { Text("Working it out (Gemini shapes the new titles first; a minute or so)…", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
-        else {
-            item { PickRow("Top 10 for your map", r.top, tv, onOpen, numbered = true) }
-            r.threads.forEach { (theme, l) -> item { PickRow("For your $theme thread", l, tv, onOpen) } }
+        item { ScreenTop("Your Top 10 and threads", tv, back = { Pages.back() },
+            line = "New and coming, ranked by your kinds, your taste map, the titles you scored, rating and how new. Then a few for each of your threads. Worked out once a day.") }
+        if (top.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Your Top 10", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 10.dp), contentPadding = PaddingValues(vertical = if (tv) 6.dp else 0.dp)) {
+                    items(top, key = { it.id }) { s ->
+                        val m = Meta(s.id, s.type, s.name, s.year, "", "", emptyList(), "", poster = Library.poster(s.id))
+                        Poster(m, tv, caption = Predicted.top10(s)) { onOpen(m) }
+                    }
+                }
+            }
+        }
+        if (r == null) item { Text("Threads: working them out (Gemini shapes the new titles first; a minute or so)…", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+        else r.threads.forEach { (theme, l) ->
+            val left = l.filter { it.id !in inTop }.take(4)
+            if (left.isNotEmpty()) item { PickRow("For your $theme thread", left, tv, onOpen) }
         }
     }
 }

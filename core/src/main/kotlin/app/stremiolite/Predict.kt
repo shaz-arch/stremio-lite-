@@ -19,7 +19,9 @@ object Predict {
                 val weight: Double = 1.0)
 
     /** The guess: the score you'd give it, and the chance you'll love it (give it 8 or more), 1 to 99. */
-    class Guess(val score: Double, val sure: Boolean, val percent: Int = 50, val parts: List<Part> = emptyList()) {
+    class Guess(val score: Double, val sure: Boolean, val percent: Int = 50, val parts: List<Part> = emptyList(),
+                /** A kind you don't watch (never, or put down as not for you): held at 50% at most, kept off Top 10s. */
+                val capped: Boolean = false) {
         /** "Taste 9 · Connected to Arcane · Rated 7.8 · New" */
         val why get() = parts.joinToString(" · ") { it.label }
         val shown get() = "~" + (if (score % 1.0 == 0.0) score.toInt().toString() else score.toString())
@@ -69,19 +71,32 @@ object Predict {
     class Part(val key: String, val score: Double, val weight: Double, val label: String)
 
     /**
+     * The kind gate's verdict on a title's kind for you: [score] out of 10 (how you score that kind, pulled
+     * down when you rarely watch it), and [capped] when it's a kind you never watch or keep stopping.
+     */
+    class Kind(val name: String, val score: Double, val capped: Boolean, val label: String)
+
+    /** Starting weights (shares of the blend); each then moves with how well it has predicted your scores. */
+    private const val W_KIND = 3.5
+    private const val W_MAP = 3.0
+    private const val W_CLOSE = 2.0
+    private const val W_MERIT = 1.0
+    private const val W_ERA = 0.5
+
+    /**
      * The composite guess for [id]: separate signals, each a score out of 10, blended by how much each
      * counts (learned from how well each one has predicted your scores):
-     *  - taste: how your closest scored titles went (the closest counting most);
-     *  - link: suggested as connected to a title you scored (that title's score);
-     *  - people: cast or creators from titles you scored;
-     *  - merit: what audiences rate it (on your scale);
-     *  - era: new, a well-loved classic, or older.
-     * Sure only when the signals agree and at least one is about you (taste, link or people).
-     * Null when nothing about you points at it.
+     *  - kind (35%): how you score its kind, pulled down when you rarely watch it (the gate: a kind you
+     *    never watch, or keep stopping, holds the chance at 50% and keeps it off Top 10s);
+     *  - map (30%): how it fits your taste map (the themes that land for you), when Gemini has shaped it;
+     *  - closeness (20%): how your closest scored titles went, and people from them;
+     *  - merit (10%): what audiences rate it (on your scale);
+     *  - era (5%): new, a well-loved classic, or older.
+     * Sure only when the signals agree and at least one is about you. Null when nothing about you points at it.
      */
     fun guess(id: String, tags: List<String>, people: List<String>, known: List<Known>, bias: Double, vec: FloatArray? = null,
               year: Int? = null, rating: Double? = null, modernFrom: Int = 0, nameOf: (String) -> String? = { null },
-              matched: Pair<Double, String>? = null, habit: Pair<Double, String>? = null): Guess? {
+              kind: Kind? = null, map: Pair<Double, String>? = null): Guess? {
         if (known.isEmpty()) return null
         val tc = tags.map { it.lowercase().trim() }.filter { it.isNotEmpty() }.toSet()
         val pc = people.filter { it != "-" }.toSet()
@@ -95,15 +110,7 @@ object Predict {
             var sum = 0.0; var weight = 0.0
             near.forEach { (k, c) -> val w = c * c * k.weight; sum += w * k.score; weight += w }
             val t = (sum + 0.15 * mean) / (weight + 0.15)
-            parts += Part("taste", t, 1.4 * near[0].second, "Taste ${show(t)}")
-        }
-        titles.filter { id in it.linked }.maxByOrNull { it.score }?.let { k ->
-            parts += Part("link", k.score, 1.2, "Connected to ${nameOf(k.id) ?: "one you scored"}")
-        }
-        // Found by Gemini as a match for titles you picked: connected to them, at their scores.
-        if (matched != null && parts.none { it.key == "link" && it.score >= matched.first }) {
-            parts.removeAll { it.key == "link" }
-            parts += Part("link", matched.first, 1.0, matched.second)
+            parts += Part("taste", t, W_CLOSE * (near[0].second / 0.7).coerceAtMost(1.0), "Close to ${nameOf(near[0].first.id) ?: "ones you scored"}")
         }
         if (pc.isNotEmpty()) {
             val sharing = titles.map { it to pc.count { p -> p in it.people } }.filter { it.second > 0 }
@@ -111,30 +118,32 @@ object Predict {
                 val n = sharing.sumOf { it.second }
                 val s = sharing.sumOf { it.first.score * it.second } / n
                 val top = sharing.maxByOrNull { it.second }!!.first
-                parts += Part("people", s, (0.4 + 0.2 * minOf(3, n)).coerceAtMost(1.0), "People from ${nameOf(top.id) ?: "one you scored"}")
+                parts += Part("people", s, (0.2 + 0.15 * minOf(3, n)).coerceAtMost(0.6), "People from ${nameOf(top.id) ?: "one you scored"}")
             }
         }
+        if (kind != null) parts += Part("kind", kind.score.coerceIn(1.0, 10.0), W_KIND, kind.label)
+        if (map != null) parts += Part("map", map.first.coerceIn(1.0, 10.0), W_MAP, map.second)
         if (parts.isEmpty()) return null
-        // How you finish this kind of title, against how you finish everything.
-        if (habit != null) parts += Part("habit", habit.first, 0.5, habit.second)
-        if (rating != null && rating > 0) parts += Part("merit", (mean + (rating - 7.0) * 1.2).coerceIn(1.0, 10.0), 0.6, "Rated " + rating)
+        if (rating != null && rating > 0) parts += Part("merit", (mean + (rating - 7.0) * 1.2).coerceIn(1.0, 10.0), W_MERIT, "Rated " + rating)
         if (year != null && year > 1900) {
             val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
             val from = if (modernFrom > 0) modernFrom else thisYear - 8
             val classic = (rating ?: 0.0) >= 7.5
             val (s, l) = when { year >= from -> mean + 0.5 to "New"; classic -> mean to "Classic"; else -> mean - 1.5 to "Older" }
-            parts += Part("era", s.coerceIn(1.0, 10.0), 0.35, l)
+            parts += Part("era", s.coerceIn(1.0, 10.0), W_ERA, l)
         }
 
         val learned = factors()
         val ws = parts.map { it.weight * (learned[it.key] ?: 1.0) }
         val total = parts.indices.sumOf { ws[it] * parts[it].score } / ws.sum() + bias
         val std = kotlin.math.sqrt(parts.indices.sumOf { ws[it] * (parts[it].score - total) * (parts[it].score - total) } / ws.sum())
-        val personal = parts.any { it.key == "link" } || (near.isNotEmpty() && near[0].second >= 0.5) || parts.any { it.key == "people" && it.weight >= 0.8 }
-        val sure = personal && parts.size >= 3 && std <= 1.3
+        val capped = kind?.capped == true
+        val personal = (kind != null && !capped) || map != null || (near.isNotEmpty() && near[0].second >= 0.5)
+        val sure = personal && !capped && parts.size >= 3 && std <= 1.3
         val z = (total - 7.75) / maxOf(0.7, (spread() + std) / 2)
         val p = 1.0 / (1.0 + kotlin.math.exp(-1.7 * z))
-        return Guess(Math.round(total.coerceIn(1.0, 10.0) * 2) / 2.0, sure, corrected((p * 100).toInt().coerceIn(1, 99)), parts)
+        val pct = corrected((p * 100).toInt().coerceIn(1, 99)).let { if (capped) minOf(it, 50) else it }
+        return Guess(Math.round(total.coerceIn(1.0, 10.0) * 2) / 2.0, sure, pct, parts, capped)
     }
 
     private fun show(d: Double): String { val h = Math.round(d * 2) / 2.0; return if (h % 1.0 == 0.0) h.toInt().toString() else h.toString() }

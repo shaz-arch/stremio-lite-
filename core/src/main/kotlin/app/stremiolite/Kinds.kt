@@ -84,6 +84,8 @@ object Kinds {
         "Sports documentaries" to "Real athletes, teams and races, behind the scenes.",
         "Documentaries" to "True stories and real people.",
         "Reality TV" to "Real lives, real drama.",
+        "Talk shows" to "Hosts, guests and chat.",
+        "Family & kids" to "Made for children and families.",
         "Animation" to "Drawn and animated stories.",
         "Superhero" to "Capes, powers and comic-book worlds.",
         "Crime & mystery" to "Crimes, cases and the people behind them.",
@@ -105,12 +107,15 @@ object Kinds {
         fun has(vararg n: String) = n.any { it in g }
         return when {
             has("documentary") -> if (SPORT.containsMatchIn(w)) "Sports documentaries" else "Documentaries"
-            has("reality", "talk") -> if (SPORT.containsMatchIn(w)) "Sports documentaries" else "Reality TV"
+            has("talk") -> "Talk shows"
+            has("reality") -> if (SPORT.containsMatchIn(w)) "Sports documentaries" else "Reality TV"
+            // Made for children: TMDB's Family or Kids, unless it's also crime or drama (a family drama is a drama).
+            has("family", "kids") && !has("crime", "drama", "documentary", "war") -> "Family & kids"
             has("animation") -> "Animation"
             HERO.containsMatchIn(w) -> "Superhero"
             has("crime", "mystery") -> "Crime & mystery"
             has("comedy") -> "Comedy"
-            has("science fiction", "fantasy", "sci-fi & fantasy") -> "Sci-fi & fantasy"
+            has("science fiction", "fantasy", "sci-fi & fantasy", "sci-fi") -> "Sci-fi & fantasy"
             has("horror", "thriller") -> "Thrillers & horror"
             has("action", "adventure", "action & adventure", "war", "war & politics", "western") -> "Action & adventure"
             has("drama", "family", "romance", "history", "music", "soap") -> "Drama"

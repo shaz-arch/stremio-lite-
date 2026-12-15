@@ -563,14 +563,17 @@ object Predicted {
      * behind it); nothing otherwise, so a weak guess never reads as "you won't like this".
      */
     fun mark(id: String, year: String = "", rating: String = ""): String? =
-        of(id, year = year, rating = rating)?.takeIf { it.sure && it.percent >= 80 }?.let { "For you · ${it.percent}%" }
+        of(id, year = year, rating = rating)?.takeIf { it.sure && it.percent >= 80 }?.let { words(it) }
+
+    /** One wording for the chance, everywhere: "For you · 84%" (sure, 60% or more). */
+    fun words(g: app.stremiolite.Predict.Guess): String = "For you · ${g.percent}%"
 
     /** A Bespoke list's line under a poster: its place (Your Top 10), the mark if it has one, and why it's new. */
     /** Your Top 10's line: "1 ▲3 · 84% · in cinemas" (the chance only when the Taste lab is sure). */
     fun top10(e: app.stremiolite.Bespoke.Item): String {
         val g = of(e.id, year = e.year)?.takeIf { it.sure && it.percent >= 60 }
         return listOfNotNull(if (e.rank > 0) e.rank.toString() + (if (e.moved.isNotEmpty()) " ${e.moved}" else "") else null,
-            g?.let { "${it.percent}%" }, e.note.ifEmpty { null }).joinToString(" · ")
+            g?.let { words(it) }, e.note.ifEmpty { null }).joinToString(" · ")
     }
 
     fun caption(e: app.stremiolite.Bespoke.Item): String =
@@ -579,11 +582,13 @@ object Predicted {
 
     fun of(id: String, extraTags: List<String> = emptyList(), year: String = "", rating: String = ""): app.stremiolite.Predict.Guess? {
         if (RankModel.of(id) != null) return null
-        // The composite: taste, connected, people, rating, era (the era as your profile has it).
+        // The blend: kind (the gate), taste map, closeness, rating, era (the era as your profile has it).
+        val known = known()
+        val mean = known.map { it.score }.takeIf { it.isNotEmpty() }?.average() ?: 7.0
         val g = app.stremiolite.Predict.guess(id, app.stremiolite.Flavour.known(id).orEmpty() + extraTags,
-            app.stremiolite.Interests.people(id).orEmpty(), known(), app.stremiolite.Predict.bias(), app.stremiolite.Embed.known(id),
+            app.stremiolite.Interests.people(id).orEmpty(), known, app.stremiolite.Predict.bias(), app.stremiolite.Embed.known(id),
             year.take(4).toIntOrNull(), app.stremiolite.Predict.merit(id, rating), ProfileModel.written()?.modernFrom ?: 0,
-            { k -> RankModel.of(k)?.name }, matched[id], Habit.finishing(id)) ?: return null
+            { k -> RankModel.of(k)?.name }, KindGate.of(id, extraTags), MapFit.part(id, mean)) ?: return null
         runCatching { app.stremiolite.Predict.noted(id, g) }
         return g
     }

@@ -156,6 +156,8 @@ object BespokeModel {
             .mapNotNull { f ->
                 val g = runCatching { Predicted.of(f.pick.id, f.genres.map { it.lowercase() }, f.pick.year) }.getOrNull()
                 if (g != null && g.sure && g.percent < 30) return@mapNotNull null
+                // The kind gate: a kind you don't watch never makes your Top 10.
+                if (g?.capped == true) return@mapNotNull null
                 guesses[f.pick.id] = g
                 val m = fit(f.pick.id, f.genres)
                 val value = (g?.score ?: 6.5) + (if (g != null && g.sure) g.percent / 100.0 else 0.0) + 0.15 * kotlin.math.ln(1.0 + f.popularity)
@@ -272,7 +274,7 @@ object TitleChance {
             val same = ranks.filter { it.type == r.type }
             return "Your score ${r.shown} · #${same.indexOfFirst { it.id == id } + 1} of your " + (if (r.type == "movie") "films" else "shows")
         }
-        return Predicted.of(id, genres.map { it.lowercase() }, year, rating)?.takeIf { it.sure && it.percent >= 60 }?.let { if (it.percent >= 80) "For you · ${it.percent}%" else "${it.percent}% you'll love it" }
+        return Predicted.of(id, genres.map { it.lowercase() }, year, rating)?.let { g -> if (g.capped) "Not your usual kind" else g.takeIf { it.sure && it.percent >= 60 }?.let { Predicted.words(it) } }
     }
 
     /** Your answer to a chance (in Playlist): about right, more my thing, less my thing. */

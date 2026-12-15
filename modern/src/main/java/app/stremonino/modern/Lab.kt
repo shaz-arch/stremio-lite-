@@ -457,6 +457,7 @@ object KindColour {
         "Documentaries" to Color(0xFF12A594), "Reality TV" to Color(0xFFD6409F), "Crime & mystery" to Color(0xFFB8455A),
         "Comedy" to Color(0xFFF5A524), "Sci-fi & fantasy" to Color(0xFF3E8EF0), "Thrillers & horror" to Color(0xFF6E6ADE),
         "Action & adventure" to Color(0xFFEF6C2E), "Drama" to Color(0xFF8B8D98),
+        "Talk shows" to Color(0xFFA18072), "Family & kids" to Color(0xFF7CC4E4),
     )
     fun of(kind: String): Color = MAP[kind] ?: Color(0xFF8B8D98)
 }

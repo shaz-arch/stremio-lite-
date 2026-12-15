@@ -43,7 +43,7 @@ import org.json.JSONObject
 
 /** Your taste map, summed up for the screens that show it (the Basket, Your profile, the TV's read-only map). */
 object TasteSummary {
-    class Thread(val theme: String, val titles: List<String>)
+    class Thread(val theme: String, val titles: List<String>, val ids: List<String> = emptyList())
     /** [wheel]: 12 themes, 0–3. [dark]: 0–10. [sits]: your average on each spectrum, 0–10. */
     class S(val count: Int, val wheel: List<Float>, val dark: Float, val threads: List<Thread>, val sits: List<Float>) {
         val top get() = wheel.mapIndexed { i, v -> v to i }.sortedByDescending { it.first }.take(3).filter { it.first > 0.3f }.map { TasteMap.THEMES[it.second].lowercase() }
@@ -82,7 +82,8 @@ object TasteSummary {
 
     fun of(): S? = runCatching {
         val all = JSONObject(TasteMapStore.load()).optJSONObject("entries") ?: return null
-        val list = all.keys().asSequence().mapNotNull { all.optJSONObject(it) }.toList()
+        // Each entry with its id alongside (a copy, so the stored map isn't changed).
+        val list = all.keys().asSequence().mapNotNull { k -> all.optJSONObject(k)?.let { JSONObject(it.toString()).put("__id", k) } }.toList()
         if (list.isEmpty()) return null
         fun arr(o: JSONObject, k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optDouble(it).toFloat() } }.orEmpty()
         fun landed(o: JSONObject) = o.optJSONArray("landed")?.let { a -> (0 until a.length()).map { a.optInt(it) } }.orEmpty()
@@ -102,10 +103,11 @@ object TasteSummary {
         if (tw == 0f) return null
         val maxT = t.maxOrNull()?.takeIf { it > 0f } ?: 1f
         val threads = TasteMap.THEMES.mapIndexed { i, name ->
-            Thread(name, list.filter { o ->
+            val inIt = list.filter { o ->
                 val l = landed(o)
                 if (l.isNotEmpty()) i in l else (o.optDouble("score").takeIf { !it.isNaN() } ?: 0.0) >= mean && (arr(o, "t").getOrNull(i) ?: 0f) >= 2f
-            }.map { it.optString("name") })
+            }
+            Thread(name, inIt.map { it.optString("name") }, inIt.map { it.optString("__id") })
         }.filter { it.titles.size >= 2 }.sortedByDescending { it.titles.size }
         S(list.size, t.map { it / maxT * 3f }, s[0] / tw, threads, s.map { it / tw })
     }.getOrNull()
@@ -200,13 +202,12 @@ fun ProfileHubScreen(tv: Boolean) {
                         }
                     }
                 }
-                HubCard("From your taste map", cardW, { Pages.open(TastePicksPage) }) {
+                HubCard("Your Top 10", cardW, { Pages.open(TastePicksPage) }) {
                     val r = TastePicks.result
-                    if (r == null || r.top.isEmpty()) Snap("New and coming, ranked by how they fit your map. Worked out once a day, once your map has a few titles.")
-                    else {
-                        r.top.take(4).forEachIndexed { i, p -> Snap("${i + 1}  ${p.name}" + (if (p.why.isNotEmpty()) " · ${p.why}" else "")) }
-                        if (r.threads.isNotEmpty()) Snap("Threads: " + r.threads.joinToString(", ") { it.first })
-                    }
+                    val top = BespokeModel.lists?.get(app.stremiolite.Bespoke.NEW).orEmpty()
+                    if (top.isEmpty()) Snap("New and coming, ranked for you: your kinds, your taste map, what you scored.")
+                    else top.take(4).forEach { e -> Snap("${e.rank}  ${e.name}" + (Predicted.top10(e).substringAfter(" · ", "").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")) }
+                    if (r != null && r.threads.isNotEmpty()) Snap("Threads: " + r.threads.joinToString(", ") { it.first })
                 }
                 HubCard("Your scores", cardW, { Pages.open(RankingsPage) }) {
                     Snap(if (ranks.isEmpty()) "Score what you've watched" else "${ranks.size} scored" + (if (toScore > 0) " · $toScore to score" else ""))
