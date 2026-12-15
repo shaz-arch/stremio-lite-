@@ -212,6 +212,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
         line("Timings", "this device's speed ›", tv) { Pages.open(TimingsPage) }
         line("Debug log", "what each check did ›", tv) { Pages.open(DebugLogPage) }
         line("Matches litmus tests", LitmusPage.summary() + " ›", tv) { Pages.open(LitmusPage) }
+        line("Your kind of thing", KindCheckPage.summary() + " ›", tv) { Pages.open(KindCheckPage) }
         line("Which score is right?", "the Taste lab's % against your groups ›", tv) { Pages.open(ScoreTestPage) }
     }
     val sections = listOf(

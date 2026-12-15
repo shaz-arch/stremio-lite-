@@ -609,7 +609,7 @@ private fun Heads(
                 @Suppress("UNUSED_VARIABLE") val ages = AgeNow.version
                 LaunchedEffect(m.id) { AgeNow.ask(m.id.substringBefore(':'), f?.type ?: m.type) }
                 LaunchedEffect(m.id) { runCatching { app.stremiolite.Signals.opened(m.id.substringBefore(':'), m.type, m.name) } }
-                ForYouTag(m.id, f?.type ?: m.type, f?.genres ?: m.genres, f?.year ?: m.year, f?.rating ?: m.rating)
+                ForYouTag(m.id, f?.type ?: m.type)
                 FactLines(f?.type ?: m.type, f?.year ?: m.year, f?.runtime ?: m.runtime, f?.rating ?: m.rating,
                     AgeNow.of(m.id.substringBefore(':'), f?.certification.orEmpty()),
                     if ((f?.type ?: m.type) == "series") f?.statusText.orEmpty() else "", f?.genres ?: m.genres,
