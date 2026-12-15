@@ -80,6 +80,18 @@ object TasteSummary {
         }
     }.getOrNull()
 
+    /** The themes a title of yours is strongest on (the ones that landed for you first), from your map: "Power · Family". */
+    fun themes(): Map<String, String> = runCatching {
+        val all = JSONObject(TasteMapStore.load()).optJSONObject("entries") ?: return emptyMap()
+        all.keys().asSequence().mapNotNull { k ->
+            val o = all.optJSONObject(k) ?: return@mapNotNull null
+            val t = o.optJSONArray("t")?.let { a -> (0 until a.length()).map { a.optDouble(it) } }.orEmpty()
+            val landed = o.optJSONArray("landed")?.let { a -> (0 until a.length()).map { a.optInt(it) } }.orEmpty()
+            val strong = landed + t.indices.filter { t[it] >= 2.0 && it !in landed }.sortedByDescending { t[it] }
+            k to strong.take(2).mapNotNull { TasteMap.THEMES.getOrNull(it) }.joinToString(" · ")
+        }.filter { it.second.isNotEmpty() }.toMap()
+    }.getOrDefault(emptyMap())
+
     fun of(): S? = runCatching {
         val all = JSONObject(TasteMapStore.load()).optJSONObject("entries") ?: return null
         // Each entry with its id alongside (a copy, so the stored map isn't changed).
@@ -178,6 +190,12 @@ fun ProfileHubScreen(tv: Boolean) {
         val skip = ToScore.skipped()
         AccountLibrary.infos().count { it.id.startsWith("tt") && it.type != "other" && (it.filmWatched || it.lastWatched > 0) && it.id !in scored && it.id !in skip }
     }
+    val toScoreList = remember(Library.version) {
+        val scored = ranks.mapTo(HashSet()) { it.id }
+        val skip = ToScore.skipped()
+        AccountLibrary.infos().filter { it.id.startsWith("tt") && it.type != "other" && (it.filmWatched || it.lastWatched > 0) && it.id !in scored && it.id !in skip }
+            .sortedByDescending { it.lastWatched }
+    }
     val groups = remember(fv) { GroupsModel.rows() }
     val stats = HabitsModel.keptLines
     val taste = remember(Library.version) { TasteSummary.of() }
@@ -202,35 +220,6 @@ fun ProfileHubScreen(tv: Boolean) {
                         }
                     }
                 }
-                HubCard("Your Top 10 · by your groups", cardW, { Pages.open(ProfileTopPage) }) {
-                    val t = ProfileNew.top10()
-                    if (t.isEmpty()) Snap("The best of what's new, through your groups, then your threads in each.")
-                    else t.take(4).forEachIndexed { i, p -> Snap("${i + 1}  ${p.name} · ${p.group}" + (if (p.thread.isNotEmpty()) " · ${p.thread}" else "")) }
-                }
-                HubCard("Your Top 10", cardW, { Pages.open(TastePicksPage) }) {
-                    val r = TastePicks.result
-                    val top = BespokeModel.lists?.get(app.stremiolite.Bespoke.NEW).orEmpty()
-                    if (top.isEmpty()) Snap("New and coming, ranked for you: your kinds, your taste map, what you scored.")
-                    else top.take(4).forEach { e -> Snap("${e.rank}  ${e.name}" + (Predicted.top10(e).substringAfter(" · ", "").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")) }
-                    if (r != null && r.threads.isNotEmpty()) Snap("Threads: " + r.threads.joinToString(", ") { it.first })
-                }
-                HubCard("Your scores", cardW, { Pages.open(RankingsPage) }) {
-                    Snap(if (ranks.isEmpty()) "Score what you've watched" else "${ranks.size} scored" + (if (toScore > 0) " · $toScore to score" else ""))
-                    ranks.take(4).forEach { r ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(r.shown, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.meta, color = Ink.amber, modifier = Modifier.width(34.dp))
-                            Text(r.name, fontFamily = Body, fontSize = T.meta, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-                HubCard("Your stats", cardW, { Pages.open(HabitsPage) }) {
-                    if (stats.isEmpty()) Snap("What you watch, when, and what you finish") else stats.take(4).forEach { Snap(it) }
-                }
-                HubCard("Your lists", cardW, { Pages.open(YourListsPage) }) {
-                    val filled = YourLists.DEFS.mapNotNull { d -> YourLists.of(d.key).takeIf { it.isNotEmpty() }?.let { d.title to it } }
-                    if (filled.isEmpty()) Snap("Favourites, surprises, not for you")
-                    filled.take(4).forEach { (t, l) -> Snap("$t: " + l.joinToString(", ") { it.name }) }
-                }
                 HubCard("Your groups", cardW, { Pages.open(ProfilePage) }) {
                     if (groups.isEmpty()) Snap("By kind, as you score")
                     groups.take(5).forEach { g ->
@@ -239,6 +228,38 @@ fun ProfileHubScreen(tv: Boolean) {
                             Text("${g.name} · ${g.members.size}", fontFamily = Body, fontSize = T.meta, color = Ink.text, maxLines = 1)
                         }
                     }
+                }
+                listOf("" to "Your Top 10", "movie" to "Your Top 10 films", "series" to "Your Top 10 shows").forEach { (ty, name) ->
+                    HubCard(name, cardW, { Pages.open(ProfileTopPage(ty)) }) {
+                        val t = ProfileNew.top10(ty)
+                        if (t.isEmpty()) Snap(if (ProfileNew.result == null) "Working it out…" else "The best of what's new, through your groups, then your threads in each.")
+                        else t.take(4).forEachIndexed { i, p -> Snap("${i + 1}  ${p.name} · ${p.group}" + (if (p.thread.isNotEmpty()) " · ${p.thread}" else "")) }
+                    }
+                }
+                HubCard("Your recent scores", cardW, { Pages.open(RankingsPage) }) {
+                    val recent = remember(Library.version) {
+                        val at = Shared.text("rankedAt").split(';').mapNotNull { e -> val i = e.lastIndexOf('='); if (i <= 0) null else e.substring(0, i) to (e.substring(i + 1).toLongOrNull() ?: 0L) }.toMap()
+                        ranks.sortedByDescending { at[it.id] ?: 0L }
+                    }
+                    Snap(if (ranks.isEmpty()) "Score what you've watched" else "${ranks.size} scored")
+                    recent.take(4).forEach { r ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(r.shown, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.meta, color = Ink.amber, modifier = Modifier.width(34.dp))
+                            Text(r.name, fontFamily = Body, fontSize = T.meta, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                HubCard("Watched, not scored yet", cardW, { Pages.open(RankingsPage) }) {
+                    Snap(if (toScoreList.isEmpty()) "Nothing waiting" else "${toScoreList.size} to score")
+                    toScoreList.take(4).forEach { Text(it.name, fontFamily = Body, fontSize = T.meta, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                HubCard("Your stats", cardW, { Pages.open(HabitsPage) }) {
+                    if (stats.isEmpty()) Snap("What you watch, when, and what you finish") else stats.take(4).forEach { Snap(it) }
+                }
+                HubCard("Your lists", cardW, { Pages.open(YourListsPage) }) {
+                    val filled = YourLists.DEFS.mapNotNull { d -> YourLists.of(d.key).takeIf { it.isNotEmpty() }?.let { d.title to it } }
+                    if (filled.isEmpty()) Snap("Favourites, surprises, not for you")
+                    filled.take(4).forEach { (t, l) -> Snap("$t: " + l.joinToString(", ") { it.name }) }
                 }
             }
         }
@@ -286,10 +307,33 @@ fun TasteMapViewScreen(tv: Boolean) {
             }
             item { Text("Your threads", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, modifier = Modifier.padding(top = 8.dp)) }
             if (taste.threads.isEmpty()) item { ListLine("None yet", "a theme shows once it's strong in two of your titles", tv) {} }
-            taste.threads.forEach { th -> item { ListLine("${th.theme} · ${th.titles.size}", th.titles.joinToString(", "), tv) {} } }
+            taste.threads.forEach { th -> item { ListLine("${th.theme} · ${th.titles.size}", th.titles.take(4).joinToString(", ") + " ›", tv) { Pages.open(ThreadPage(th.theme)) } } }
         }
     }
 }
 
 /** 0–10 as a little track: ━━━━●━━━━━ */
 private fun bar(v: Float): String { val at = (v / 10f * 9f).toInt().coerceIn(0, 9); return (0 until 10).joinToString("") { if (it == at) "●" else "━" } }
+
+
+/** One of your threads: every title of yours in it, highest scored first. */
+class ThreadPage(val theme: String) : Page()
+
+@Composable
+fun ThreadScreen(p: ThreadPage, tv: Boolean, onOpen: (app.stremiolite.Meta) -> Unit) {
+    val th = remember(p.theme) { TasteSummary.of()?.threads?.firstOrNull { it.theme == p.theme } }
+    val themes = remember { TasteSummary.themes() }
+    val items = remember(p.theme) {
+        th?.ids.orEmpty().zip(th?.titles.orEmpty()).map { (id, name) -> Triple(id, name, RankModel.of(id)) }
+            .sortedByDescending { it.third?.score ?: 0.0 }
+    }
+    YouList(tv, p.list) {
+        item { ScreenTop("${p.theme} thread", tv, back = { Pages.back() }, line = "${items.size} of your titles, where ${p.theme.lowercase()} lands for you, highest scored first.") }
+        items.forEach { (id, name, r) -> item(key = id) {
+            ListLine(name, listOfNotNull(r?.shown, themes[id]).joinToString("  ·  ") + " ›", tv) {
+                val type = r?.type ?: app.stremiolite.Facts.known(id)?.let { if (it.seasons.isNotEmpty()) "series" else "movie" } ?: "movie"
+                onOpen(app.stremiolite.Meta(id, type, name, r?.year.orEmpty(), "", "", emptyList(), "", poster = Library.poster(id)))
+            }
+        } }
+    }
+}

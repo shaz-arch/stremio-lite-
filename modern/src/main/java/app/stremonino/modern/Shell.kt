@@ -273,7 +273,8 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is ProfileHubPage -> ProfileHubScreen(tv)
                 is TasteMapViewPage -> TasteMapViewScreen(tv)
                 is TastePicksPage -> TastePicksScreen(tv) { openTitle(it) }
-                is ProfileTopPage -> ProfileTopScreen(tv) { openTitle(it) }
+                is ProfileTopPage -> ProfileTopScreen(page.type, tv) { openTitle(it) }
+                is ThreadPage -> ThreadScreen(page, tv) { openTitle(it) }
                 is YourListPage -> YourListScreen(page, tv)
                 is DownloadPage -> DownloadScreen(page, tv)
                 is ComingSoonPage -> ComingSoonScreen(page, tv) { openTitle(it) }

@@ -363,12 +363,14 @@ fun RankingsScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             }
             return@LazyColumn
         }
+        val themesOf = TasteSummary.themes()
         groups.forEach { (head, list) ->
             if (head.isNotEmpty()) item(key = "h:$head") { Text(head, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 10.dp)) }
             items(list, key = { head + it.id }) { r ->
                 val place = all.filter { it.type == r.type }.indexOfFirst { it.id == r.id } + 1
                 val on = r.id in picked
-                Button((if (picking) (if (on) "✓  " else "○  ") else "#$place  ") + Predicted.named(r.name, r.year) + "   " + r.shown,
+                Button((if (picking) (if (on) "✓  " else "○  ") else "#$place  ") + Predicted.named(r.name, r.year) + "   " + r.shown +
+                    (themesOf[r.id]?.let { "   ·   $it" } ?: ""),
                     Modifier.fillMaxWidth(), primary = on) {
                     if (picking) picked = if (on) picked - r.id else picked + r.id else open = r
                 }

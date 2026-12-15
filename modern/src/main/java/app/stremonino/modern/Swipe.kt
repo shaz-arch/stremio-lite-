@@ -57,7 +57,7 @@ object RatingFilter {
 
     /** A title's rating: the row's own, else TMDB's (kept facts); null when not known. */
     fun rating(m: app.stremiolite.Meta): Double? = m.rating.toDoubleOrNull()?.takeIf { it > 0 }
-        ?: app.stremiolite.Predict.merit(m.id, "") ?: app.stremiolite.Facts.known(m.id)?.vote?.takeIf { it > 0 }
+        ?: app.stremiolite.Predict.merit(m.id, "")
     fun keep(m: app.stremiolite.Meta, where: String): Boolean = !on(where) || (rating(m)?.let { it >= min } ?: true)
 
     /** Every other catalogue row's titles, as set: under the rating hidden, or highest first. */

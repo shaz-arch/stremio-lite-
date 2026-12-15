@@ -40,7 +40,7 @@ object ProfileNew {
     class Pick(val id: String, val type: String, val name: String, val year: String, val poster: String,
                val group: String, val thread: String, val like: String, val fit: Double, val rating: Double = 0.0) {
         val why get() = listOf(group, thread, if (like.isNotEmpty()) "like $like" else "").filter { it.isNotEmpty() }.joinToString(" · ")
-        fun meta() = Meta(id, type, name, year, if (rating > 0) rating.toString() else "", "", emptyList(), "", poster = poster.ifEmpty { Library.poster(id) })
+        fun meta() = Meta(id, type, name, year, if (rating > 0) String.format(java.util.Locale.UK, "%.1f", rating) else "", "", emptyList(), "", poster = poster.ifEmpty { Library.poster(id) })
     }
     class Result(val picks: Map<String, List<Pick>>, val counts: Map<String, String>, val at: Long, val sig: String)
 
@@ -58,6 +58,7 @@ object ProfileNew {
         loaded = true
         result = runCatching {
             val o = JSONObject(app.stremiolite.Platform.storage.get(STORE, "now") ?: return)
+            if (o.optInt("v") < 2) return   // from before IMDb ratings: worked out again
             val p = o.getJSONObject("picks")
             val c = o.optJSONObject("counts")
             Result(p.keys().asSequence().associateWith { t ->
@@ -77,7 +78,7 @@ object ProfileNew {
                 .put("group", x.group).put("thread", x.thread).put("like", x.like).put("fit", x.fit).put("rating", x.rating))
         } }) }
         val c = JSONObject(); r.counts.forEach { (k, v) -> c.put(k, v) }
-        app.stremiolite.Platform.storage.edit(STORE, mapOf("now" to JSONObject().put("at", r.at).put("sig", r.sig).put("picks", p).put("counts", c).toString()))
+        app.stremiolite.Platform.storage.edit(STORE, mapOf("now" to JSONObject().put("v", 2).put("at", r.at).put("sig", r.sig).put("picks", p).put("counts", c).toString()))
     }
 
     /** Worked out again when a day old, when your groups change, or [force]. */
@@ -112,6 +113,21 @@ object ProfileNew {
         val o = TasteMap.kept(id)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
         val t = arr(o, "t"); val s = arr(o, "s")
         return if (t.size == 12 && s.size == 4) t to s else null
+    }
+
+    /**
+     * A title's IMDb rating (the same one its page shows): the row's own, else one kept from before, else
+     * Cinemeta's (looked up once, kept); TMDB's audience score only when IMDb has none.
+     */
+    private fun imdb(m: Meta): Double {
+        m.rating.toDoubleOrNull()?.takeIf { it > 0 }?.let { app.stremiolite.Predict.merit(m.id, it.toString()); return it }
+        app.stremiolite.Predict.merit(m.id, "")?.let { return it }
+        val got = runCatching {
+            JSONObject(app.stremiolite.Http.get("https://v3-cinemeta.strem.io/meta/${if (m.type == "series") "series" else "movie"}/${m.id}.json"))
+                .optJSONObject("meta")?.optString("imdbRating")?.toDoubleOrNull()?.takeIf { it > 0 }
+        }.getOrNull()
+        if (got != null) { app.stremiolite.Predict.merit(m.id, got.toString()); return got }
+        return app.stremiolite.Facts.known(m.id)?.vote?.takeIf { it > 0 } ?: 0.0
     }
 
     private fun work(key: String, gemini: String, s: String): Result? {
@@ -172,7 +188,7 @@ object ProfileNew {
                     g.members.maxByOrNull { cos(x, it.second) }?.let { (id, v) -> likeSim = cos(x, v); like = RankModel.of(id)?.name?.replace(Regex("\\s*\\(\\d{4}\\)"), "").orEmpty() }
                 } else if (lean != null && gemini.isNotBlank()) return@mapNotNull null   // couldn't shape it: left out, not guessed
                 val groupAvg = g.row.members.map { it.score }.average()
-                val rating = m.rating.toDoubleOrNull()?.takeIf { it > 0 } ?: app.stremiolite.Facts.known(m.id)?.vote ?: 0.0
+                val rating = imdb(m)
                 val score = (groupAvg - rankMean) + fit * 4 + likeSim * 1.5 + rating / 10 * 0.5
                 Pick(m.id, m.type, m.name, m.year, m.poster, g.row.name, thread, like, score, rating)
             }.sortedByDescending { it.fit }
@@ -219,8 +235,8 @@ object ProfileNew {
     fun picksFor(type: String): List<Pick>? = result?.picks?.get(type)?.filter { RatingFilter.keep(it.meta(), RatingFilter.PROFILE) }
 
     /** Your Top 10: the best sandwiches, at most 3 from any one group. */
-    fun top10(): List<Pick> {
-        val all = result?.picks?.get("top").orEmpty().filter { RatingFilter.keep(it.meta(), RatingFilter.TOP) }
+    fun top10(type: String = ""): List<Pick> {
+        val all = result?.picks?.get("top").orEmpty().filter { (type.isEmpty() || it.type == type) && RatingFilter.keep(it.meta(), RatingFilter.TOP) }
         val per = HashMap<String, Int>()
         return all.filter { p -> val n = per[p.group] ?: 0; if (n >= 3) false else { per[p.group] = n + 1; true } }.take(10)
     }
@@ -254,15 +270,15 @@ fun ProfileNewScreen(type: String, tv: Boolean, onOpen: (Meta) -> Unit) {
 }
 
 
-object ProfileTopPage : Page()
+class ProfileTopPage(val type: String = "") : Page()
 
 /** Taste lab › Your Top 10: the ten best sandwiches (group · thread · like), at most three from a group. */
 @Composable
-fun ProfileTopScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
+fun ProfileTopScreen(type: String, tv: Boolean, onOpen: (Meta) -> Unit) {
     val r = ProfileNew.result
     @Suppress("UNUSED_VARIABLE") val rv = RatingFilter.version
     androidx.compose.runtime.LaunchedEffect(Unit) { ProfileNew.ensure() }
-    val l = ProfileNew.top10()
+    val l = ProfileNew.top10(type)
     androidx.compose.foundation.lazy.LazyColumn(
         androidx.compose.ui.Modifier.fillMaxSize().then(if (tv) androidx.compose.ui.Modifier else androidx.compose.ui.Modifier.statusBarsPadding()),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Space.side(tv), vertical = Space.top(tv)),
@@ -270,7 +286,7 @@ fun ProfileTopScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ScreenTop("Your Top 10 · by your groups", tv, back = { Pages.back() },
+                ScreenTop(when (type) { "movie" -> "Your Top 10 films"; "series" -> "Your Top 10 shows"; else -> "Your Top 10" }, tv, back = { Pages.back() },
                     line = "What's new and coming, through your groups, then your threads in each, best fit first; at most three from any one group.")
                 r?.counts?.get("top")?.let { Text(it + (if (RatingFilter.on(RatingFilter.TOP)) " · ${RatingFilter.label()}" else ""), fontFamily = Mono, fontSize = T.small, color = Ink.amber) }
                 if (r?.picks?.containsKey("top") != true) Text("Working it out (a minute or two: the new titles are looked up and shaped first)…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
