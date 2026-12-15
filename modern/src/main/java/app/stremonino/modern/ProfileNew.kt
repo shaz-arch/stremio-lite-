@@ -247,7 +247,7 @@ fun ProfileNewScreen(type: String, tv: Boolean, onOpen: (Meta) -> Unit) {
                 if (r == null) Text("Working it out (Gemini shapes the titles that pass your groups first; a minute or two)…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
             }
         }
-        l.forEach { p -> item(key = p.id) { MetaLine(p.meta(), p.why, tv) { onOpen(p.meta()) } } }
+        l.forEach { p -> item(key = p.id) { MetaLine(p.meta(), "", tv, extra = p.why + (if (p.rating > 0) "  ·  IMDb " + p.rating else "")) { onOpen(p.meta()) } } }
     }
 }
 
@@ -274,6 +274,6 @@ fun ProfileTopScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 if (r == null) Text("Working it out (a minute or two)…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
             }
         }
-        l.forEachIndexed { i, p -> item(key = p.id) { MetaLine(p.meta(), "${i + 1} · " + p.why, tv) { onOpen(p.meta()) } } }
+        l.forEachIndexed { i, p -> item(key = p.id) { MetaLine(p.meta(), "", tv, extra = "${i + 1} · " + p.why + (if (p.rating > 0) "  ·  IMDb " + p.rating else "")) { onOpen(p.meta()) } } }
     }
 }
