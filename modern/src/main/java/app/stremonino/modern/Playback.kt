@@ -581,7 +581,9 @@ object Playback {
         if (f == null || f.done || subtitle() != null) { launch(s, w, startAt, playing); return }
         status = "Finding subtitles…"
         var went = false
-        val go = { if (!went) { went = true; launch(s, w, startAt, playing) } }
+        val mine = round
+        // Only for this play: never after a Back, or after the player has come and gone.
+        val go = { if (!went && round == mine && !cancelled) { went = true; launch(s, w, startAt, playing) } }
         f.listen { if (f.done || subtitle() != null) go() }
         app.stremiolite.Platform.async.later(20_000) { go() }
     }
@@ -758,6 +760,8 @@ object Playback {
     fun returned(data: Intent?) {
         // Back from the player: the lights come back up.
         readySince = 0L; countFrom = 0L; lightsUpAt = System.currentTimeMillis()
+        // Anything still waiting from before the player opened (a subtitle wait, a count) does nothing now.
+        round++; waiting = null
         val raw = prefs.getString("pending", null)
         val launched = prefs.getLong("launched", 0)
         // A locked profile's watching time for today; the bedtime watch stops.
@@ -854,7 +858,9 @@ fun GettingReady() {
     val since = Playback.readySince
     val count = Playback.countFrom
     // Back while getting ready stops it (and the player doesn't open afterwards).
-    androidx.activity.compose.BackHandler(enabled = since != 0L) { Playback.cancel() }
+    // Keyed on each play: registered afresh, so it comes before the pages' own Back (registered earlier
+    // it came last, and Back went to the page while the curtain carried on to the player).
+    androidx.compose.runtime.key(since) { androidx.activity.compose.BackHandler(enabled = since != 0L) { Playback.cancel() } }
     val up = Playback.lightsUpAt
     var now by androidx.compose.runtime.remember { mutableStateOf(System.currentTimeMillis()) }
     androidx.compose.runtime.LaunchedEffect(since, up, count) {

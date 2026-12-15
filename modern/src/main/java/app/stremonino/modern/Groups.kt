@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import app.stremiolite.AccountLibrary
+import app.stremiolite.Meta
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -104,7 +105,50 @@ object GroupsModel {
                 FlavourModel.want(list.map { app.stremiolite.Flavour.Title(it.id, it.name, it.year, it.type) })
             }
             version++
+            runCatching { GroupRows.changed() }
             ensure()
         }
+    }
+}
+
+
+/**
+ * Your groups as rows of their own, in the Index (folder "Your groups"): each kind you've scored
+ * (Crime & mystery, Sci-fi & fantasy…) with its matches. Put the ones you want on Browse the usual
+ * way (Arrange); none are put there for you. A stand-in add-on as [ComingRows].
+ */
+object GroupRows {
+    const val ID = "stremonino.groups"
+    private var made: Pair<String, app.stremiolite.Addon>? = null
+    private val shown = java.util.Collections.newSetFromMap(java.util.WeakHashMap<PosterRow, Boolean>())
+
+    /** The add-on, its rows your groups now (the same add-on while they're the same). */
+    fun addon(): app.stremiolite.Addon {
+        val rows = runCatching { GroupsModel.rows() }.getOrDefault(emptyList())
+        val sig = rows.joinToString(",") { it.key }
+        made?.let { if (it.first == sig) return it.second }
+        val a = app.stremiolite.Addon(ID, false, "Your groups", "1", "https://stremonino.local/groups/manifest.json",
+            listOf("movie", "series"), listOf("catalog"),
+            rows.map { app.stremiolite.Addon.Catalog("all", "group-" + it.key, "Your groups: " + it.name, emptyList()) })
+        made = sig to a
+        return a
+    }
+
+    /** A row's titles: the group's matches, once found (found now if not). */
+    fun fill(r: PosterRow) {
+        synchronized(shown) { shown += r }
+        val g = GroupsModel.byKey(r.catalog.id.removePrefix("group-")) ?: return
+        val list = GroupsModel.of(g)
+        if (list == null) { GroupsModel.ensure(); return }
+        r.stale = false
+        r.items = list.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) }
+    }
+
+    /** Groups found or changed: the rows showing them filled again (and the Index's list of them). */
+    fun changed() {
+        val now = synchronized(shown) { shown.toList() }
+        now.forEach { if (it.items == null) fill(it) }
+        val sig = runCatching { GroupsModel.rows() }.getOrDefault(emptyList()).joinToString(",") { it.key }
+        if (made?.first != sig) HomeModel.rearranged()
     }
 }

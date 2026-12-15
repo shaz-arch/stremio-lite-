@@ -1555,6 +1555,14 @@ internal fun BasketHome(
                 ScreenTop("Basket", LocalTv.current, actions = { RefreshAllLine(LocalTv.current) })
                 StreamBanner(LocalTv.current)
                 if (QueueNav.note.isNotEmpty()) Text(QueueNav.note, fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+                // What the number on the Basket icon counts.
+                val need = BasketModel.needsYou()
+                if (need > 0) {
+                    val ready = all[WFolder.READY].orEmpty().count { ReadySeen.isNew(it.titleId) }
+                    Text(listOfNotNull(ready.takeIf { it > 0 }?.let { "$it new in Ready" },
+                        (need - ready).takeIf { it > 0 }?.let { "$it in Continue watching with no stream that plays now" }).joinToString(" · ") + " (the number on the Basket)",
+                        fontFamily = Mono, fontSize = T.small, color = Ink.amber)
+                }
             }
         }
         // Rotation (once you've given titles a tier): picks from your tiers for now; else the one thing to put on.

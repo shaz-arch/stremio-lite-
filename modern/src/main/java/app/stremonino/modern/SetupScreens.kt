@@ -366,10 +366,6 @@ private fun Step(i: Int, tv: Boolean) {
             "home" -> {
                 note("Browse and the Index: order, folders and hidden rows.")
                 line("Arrange Browse", "›", tv) { ArrangeModel.start(); Pages.open(ArrangeEditPage(true)) }
-                val genres = Shared.flag("genreRowsShown")
-                line("Add-ons' genre rows (Action, Comedy…)", if (genres) "shown" else "hidden: your groups instead", tv) {
-                    Shared.change({ Shared.putFlag("genreRowsShown", !genres) }) { Setup.changed() }
-                }
                 val hide = Shared.flag("hideWatched")
                 line("Watched films in lists", if (hide) "hidden" else "shown", tv) {
                     Shared.change({ Shared.putFlag("hideWatched", !hide) }) { Setup.changed() }

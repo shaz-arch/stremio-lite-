@@ -31,7 +31,10 @@ class MainActivity : ComponentActivity() {
         if (event.keyCode == swallowKey) { if (event.action == android.view.KeyEvent.ACTION_UP) swallowKey = -1; return true }
         UiSounds.key(event)
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
-            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+            // Getting ready or the count: Back stops it, before anything else.
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) {
+                if (Playback.readySince != 0L) Playback.cancel() else onBackPressedDispatcher.onBackPressed()
+            }
             return true
         }
         return super.dispatchKeyEvent(event)

@@ -84,40 +84,9 @@ object NowRows {
                 ModernPlatform.async({ app.stremiolite.Events.offer(items.map { it.id }); items.associate { it.id to Predicted.top10(it) } }) { res -> res.getOrNull()?.let { r.captions = it } }
             }
             r
-        } + listOfNotNull(mapRow()) + groupRows(l[app.stremiolite.Bespoke.NEW].orEmpty().mapTo(HashSet()) { it.id })
+        } + listOfNotNull(mapRow())
     }
 
-    /**
-     * Your groups as rows: your own genres (Crime & mystery, Sci-fi & fantasy…), each filled with its
-     * matches, a title only in the group it's closest to, none from Your Top 10. They take the place of
-     * the add-ons' genre rows (hidden while you have groups; Settings › Browse shows them again).
-     */
-    private fun groupRows(skip: Set<String>): List<PosterRow> {
-        @Suppress("UNUSED_VARIABLE") val v = GroupsModel.version
-        GroupsModel.ensure()
-        val groups = GroupsModel.rows()
-        val lists = groups.mapNotNull { g -> GroupsModel.of(g)?.takeIf { it.isNotEmpty() }?.let { g to it } }.toMap()
-        if (lists.isEmpty()) { groupsShown = 0; return emptyList() }
-        val home = homes(lists)
-        val out = lists.mapNotNull { (g, l) ->
-            val mine = l.filter { it.id !in skip && home[it.id] == g.key }
-            if (mine.size < 3) return@mapNotNull null
-            val r = groupRow(g)
-            fill(r, mine.map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) }, emptyMap())
-            r
-        }
-        groupsShown = out.size
-        return out
-    }
-
-    /** How many group rows Browse has (the add-ons' genre rows are hidden only while it has some). */
-    @Volatile var groupsShown = 0
-        private set
-
-    private val GENRE = Regex("\\b(action|adventure|animation|animated|anime|comedy|comedies|crime|documentar(y|ies)|drama|dramas|family|fantasy|horror|mystery|romance|romantic|sci-?fi|science fiction|thriller|thrillers|war|western|reality|kids|superhero)\\b", RegexOption.IGNORE_CASE)
-
-    /** An add-on's genre row ("Action Movies", "Comedy"): hidden while your groups stand in for them, unless shown in Settings. */
-    fun hidden(r: PosterRow): Boolean = groupsShown > 0 && !Shared.flag("genreRowsShown") && GENRE.containsMatchIn(r.catalog.name)
 
     /** From your threads: a few new titles for each of your taste map's threads, for variety (See all: with Your Top 10). */
     private fun mapRow(): PosterRow? {
