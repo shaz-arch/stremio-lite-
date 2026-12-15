@@ -21,7 +21,7 @@ import app.stremiolite.Predict
  *     of the tags it shares, the ones on few of your titles counting most).
  */
 object ScoreTest {
-    class Row(val name: String, val actual: Double, val a: Double?, val b: Double?, val d: Double? = null, val why: String = "") {
+    class Row(val name: String, val actual: Double, val a: Double?, val b: Double?, val d: Double? = null, val why: String = "", val e: Double? = null) {
         val c: Double? get() = when { a != null && b != null -> (a + b) / 2; else -> a ?: b }
     }
     class Stat(val name: String, val n: Int, val mae: Double, val within1: Int, val said8: Int, val said8Right: Int, val loved: Int, val lovedFound: Int,
@@ -47,6 +47,7 @@ object ScoreTest {
         val ranks = RankModel.all()
         val known = Predicted.knownNow()
         val tagsOf = ranks.associate { it.id to TagBoard.tags(it.id) }
+        val imdb = ranks.associate { it.id to (PosterFacts.ratingValue(it.id, "movie") ?: PosterFacts.ratingValue(it.id, "series")) }
         val modernFrom = ProfileModel.written()?.modernFrom ?: 0
         return ranks.map { r ->
             val k = known.filter { it.id != r.id }
@@ -78,12 +79,16 @@ object ScoreTest {
             // D: your tags, from every other scored title.
             val board = TagBoard.board(ranks.filter { it.id != r.id }.map { it.score to tagsOf[it.id].orEmpty() })
             val d = TagBoard.guess(tagsOf[r.id].orEmpty(), board)
-            Row(Predicted.named(r.name, r.year), r.score, a, b, d?.first, d?.second.orEmpty())
+            // E: its IMDb rating alone, moved onto your scale (your average, plus how far it sits from your titles' average rating).
+            val others = ranks.filter { it.id != r.id }
+            val rated = others.mapNotNull { o -> imdb[o.id]?.let { o.score to it } }
+            val e = imdb[r.id]?.takeIf { rated.size >= 3 }?.let { it - rated.map { x -> x.second }.average() + rated.map { x -> x.first }.average() }
+            Row(Predicted.named(r.name, r.year), r.score, a, b, d?.first, d?.second.orEmpty(), e)
         }
     }
 
     fun stats(rows: List<Row>): List<Stat> = listOf<Pair<String, (Row) -> Double?>>(
-        "A · Taste lab %" to { it.a }, "B · Your groups" to { it.b }, "C · A and B" to { it.c }, "D · Your tags" to { it.d },
+        "A · Taste lab %" to { it.a }, "B · Your groups" to { it.b }, "C · A and B" to { it.c }, "D · Your tags" to { it.d }, "E · IMDb rating only" to { it.e },
     ).map { (name, f) ->
         val got = rows.mapNotNull { r -> f(r)?.let { r to it } }
         Stat(name, got.size,
@@ -122,7 +127,7 @@ fun ScoreTestScreen(tv: Boolean) {
     androidx.compose.runtime.LaunchedEffect(Unit) { if (ScoreTest.rows == null) ScoreTest.run() }
     YouList(tv, ScoreTestPage.list) {
         item { ScreenTop("Which score is right?", tv, back = { Pages.back() },
-            line = "Each title you've scored is hidden in turn and guessed from the rest. A: the Taste lab's % (kind, taste map, closeness, rating, how new). B: your groups (its group, and how alike it is to that group's titles). C: A and B. D: your tags (the averages of the tags it shares with your titles).") }
+            line = "Each title you've scored is hidden in turn and guessed from the rest. A: the Taste lab's % (kind, taste map, closeness, rating, how new). B: your groups (its group, and how alike it is to that group's titles). C: A and B. D: your tags (the averages of the tags it shares with your titles). E: its IMDb rating alone, as a baseline.") }
         item { ListLine(if (ScoreTest.running) "Testing…" else "Test again", "${RankModel.all().size} scored titles", tv) { ScoreTest.run() } }
         if (rows != null) {
             ScoreTest.stats(rows).forEach { s -> item(key = s.name) {
@@ -139,10 +144,10 @@ fun ScoreTestScreen(tv: Boolean) {
                     }
                 }
             } }
-            item { Text("Each title: your score, then A · B · C · D", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text) }
+            item { Text("Each title: your score, then A · B · C · D · E", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text) }
             fun f(d: Double?) = d?.let { "%.1f".format(java.util.Locale.UK, it) } ?: "–"
-            rows.sortedByDescending { r -> listOfNotNull(r.a, r.b, r.d).maxOfOrNull { kotlin.math.abs(it - r.actual) } ?: 0.0 }.forEach { r ->
-                item(key = "r:" + r.name) { ListLine(r.name + (if (r.why.isNotEmpty()) "\nD from: " + r.why else ""), "${f(r.actual)}   ·   A ${f(r.a)}  B ${f(r.b)}  C ${f(r.c)}  D ${f(r.d)}", tv) {} }
+            rows.sortedByDescending { r -> listOfNotNull(r.a, r.b, r.d, r.e).maxOfOrNull { kotlin.math.abs(it - r.actual) } ?: 0.0 }.forEach { r ->
+                item(key = "r:" + r.name) { ListLine(r.name + (if (r.why.isNotEmpty()) "\nD from: " + r.why else ""), "${f(r.actual)}   ·   A ${f(r.a)}  B ${f(r.b)}  C ${f(r.c)}  D ${f(r.d)}  E ${f(r.e)}", tv) {} }
             }
         }
     }

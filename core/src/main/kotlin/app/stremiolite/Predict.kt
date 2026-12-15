@@ -28,7 +28,7 @@ object Predict {
     }
 
     /** How far off its guesses usually are (from what you went on to give them); 1.2 until it knows. */
-    private fun spread(): Double {
+    fun spread(): Double {
         val m = misses()
         if (m.size < 3) return 1.2
         val rms = kotlin.math.sqrt(m.map { (it.second - it.first) * (it.second - it.first) }.average())

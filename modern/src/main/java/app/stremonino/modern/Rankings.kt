@@ -569,16 +569,20 @@ object Predicted {
         of(id, year = year, rating = rating)?.takeIf { it.sure && it.percent >= 80 }?.let { words(it) }
 
     /**
-     * Where a guessed (or given) [score] lands among the titles you've scored: the share it beats (ties half),
-     * and a word from your own quarters: top quarter "Likely favourite", then "Likely good", "Hit or miss",
-     * "Probably not". Relative, so it means the same however hard you score. Null before 5 scores.
+     * What a guessed [score] means against the titles you've scored, however hard you score: a word from where it
+     * likely lands ("Likely favourite" for your top quarter, "Likely good" for your top half, "Hit or miss",
+     * "Probably not") and the chance it lands in your top half, i.e. above your middle score (from how far off
+     * guesses usually run). Null before 5 scores.
      */
     fun standing(score: Double): Pair<Int, String>? {
-        val all = RankModel.all().map { it.score }
+        val all = RankModel.all().map { it.score }.sorted()
         if (all.size < 5) return null
-        val beats = ((all.count { it < score } + 0.5 * all.count { it == score }) * 100 / all.size).toInt().coerceIn(0, 99)
-        val word = when { beats >= 75 -> "Likely favourite"; beats >= 50 -> "Likely good"; beats >= 25 -> "Hit or miss"; else -> "Probably not" }
-        return beats to word
+        fun at(q: Double) = all[((all.size - 1) * q).toInt()]
+        val s = app.stremiolite.Predict.spread()
+        fun p(line: Double) = 1.0 / (1.0 + kotlin.math.exp(-1.7 * (score - line) / s))
+        val good = p(at(0.5)); val fav = p(at(0.75))
+        val word = when { fav >= 0.5 -> "Likely favourite"; good >= 0.5 -> "Likely good"; good >= 0.25 -> "Hit or miss"; else -> "Probably not" }
+        return (good * 100).toInt().coerceIn(1, 99) to word
     }
 
     /** One wording for the chance, everywhere: "For you · 84%" (sure, 60% or more). */
