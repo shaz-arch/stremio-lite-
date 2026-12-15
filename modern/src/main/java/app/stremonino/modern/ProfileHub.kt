@@ -54,9 +54,9 @@ object TasteSummary {
      * How well a title's shape (themes 0–3, spectrums 0–10) fits your map, 0–1: how far it leans the way
      * your higher scores lean, against your own average and the average title (as on the map page).
      */
-    fun fitter(): ((List<Float>, List<Float>) -> Float)? = runCatching {
+    fun fitter(without: String = ""): ((List<Float>, List<Float>) -> Float)? = runCatching {
         val all = JSONObject(TasteMapStore.load()).optJSONObject("entries") ?: return null
-        val list = all.keys().asSequence().mapNotNull { all.optJSONObject(it) }.filter { !it.optDouble("score").isNaN() }.toList()
+        val list = all.keys().asSequence().filter { it != without }.mapNotNull { all.optJSONObject(it) }.filter { !it.optDouble("score").isNaN() }.toList()
         if (list.size < 3) return null
         fun arr(o: JSONObject, k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optDouble(it).toFloat() } }.orEmpty()
         fun vec(t: List<Float>, s: List<Float>, landed: Set<Int>) = t.mapIndexed { i, v -> (v + if (i in landed) 1.5f else 0f) / 3f } + s.map { it / 10f }

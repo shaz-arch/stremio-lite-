@@ -31,6 +31,8 @@ object Ink {
     val text get() = if (light) Color(0xFF221B11) else Color(0xFFF4EBDD)
     val dim get() = if (light) Color(0xFF6B5E4A) else Color(0xFFB3A58E)
     val green get() = if (light) Color(0xFF2E7D32) else Color(0xFF7BC67E)
+    /** The Taste lab's chance for you ("For you · 92%"): a bright blue beside the amber and green. */
+    val blue get() = if (light) Color(0xFF1565C0) else Color(0xFF5BB8FF)
     val amber get() = if (light) Color(0xFF9A6410) else Color(0xFFF2B53F)
     val onAmber get() = if (light) Color(0xFFFFFFFF) else Color(0xFF1A1206)
     /** A soft amber wash behind a lit card, the picked stream or the episode you're on. */

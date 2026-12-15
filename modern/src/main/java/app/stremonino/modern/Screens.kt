@@ -353,6 +353,7 @@ private fun InfoBand(marks: Map<String, String>) {
             }
             Text(m.name, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.screen, color = Ink.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ForYouTag(m.id, m.type, m.genres, m.year, m.rating)
             // The same two lines as the title page: the facts, then the genres (a press of ▶‖ says what it did there for a moment).
             @Suppress("UNUSED_VARIABLE") val ages = AgeNow.version
             FactLines(m.type, m.year, m.runtime, m.rating, AgeNow.of(m.id), BrowseFocus.status[m.id].orEmpty(), m.genres, flash = BrowseFocus.flash,

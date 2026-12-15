@@ -519,6 +519,7 @@ object Predicted {
 
     @Volatile private var cached: Pair<Long, List<app.stremiolite.Predict.Known>>? = null
 
+    internal fun knownNow(): List<app.stremiolite.Predict.Known> = known()
     private fun known(): List<app.stremiolite.Predict.Known> {
         cached?.let { if (System.currentTimeMillis() - it.first < 5_000) return it.second }
         val ranks = RankModel.all()

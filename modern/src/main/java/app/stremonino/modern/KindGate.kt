@@ -20,9 +20,9 @@ object KindGate {
     /** The original languages of what you've scored and watched, and how many titles' languages are known. */
     @Volatile private var langs: Pair<Set<String>, Int> = emptySet<String>() to 0
 
-    private fun stats(): Map<String, Stat> {
-        cached?.let { if (System.currentTimeMillis() - it.first < 30_000) return it.second }
-        val ranks = RankModel.all()
+    private fun stats(without: String = ""): Map<String, Stat> {
+        if (without.isEmpty()) cached?.let { if (System.currentTimeMillis() - it.first < 30_000) return it.second }
+        val ranks = RankModel.all().filter { it.id != without }
         meanCached = ranks.map { it.score }.takeIf { it.isNotEmpty() }?.average() ?: 7.0
         val scores = HashMap<String, MutableList<Double>>()
         val watched = HashMap<String, Int>()
@@ -30,7 +30,7 @@ object KindGate {
         val counted = HashSet<String>()
         ranks.forEach { r -> Kinds.of(r.id)?.let { k -> scores.getOrPut(k) { ArrayList() } += r.score; watched[k] = (watched[k] ?: 0) + 1; counted += r.id } }
         runCatching {
-            app.stremiolite.AccountLibrary.infos().filter { (it.filmWatched || it.lastWatched > 0) && it.id !in counted }.forEach { i ->
+            app.stremiolite.AccountLibrary.infos().filter { (it.filmWatched || it.lastWatched > 0) && it.id !in counted && it.id != without }.forEach { i ->
                 Kinds.of(i.id)?.let { k -> watched[k] = (watched[k] ?: 0) + 1 }
             }
         }
@@ -39,14 +39,14 @@ object KindGate {
             .distinct().mapNotNull { app.stremiolite.Facts.known(it)?.lang?.takeIf { l -> l.isNotBlank() } }
         langs = seenLangs.toSet() to seenLangs.size
         val out = (scores.keys + watched.keys + stopped.keys).associateWith { k -> Stat(scores[k].orEmpty(), watched[k] ?: 0, stopped[k] ?: 0) }
-        cached = System.currentTimeMillis() to out
+        if (without.isEmpty()) cached = System.currentTimeMillis() to out
         return out
     }
 
     /** The kind of [id] (its facts, else [genres]) and how it goes for you; null when its kind isn't known. */
-    fun of(id: String, genres: List<String> = emptyList(), lang: String = ""): Predict.Kind? {
+    fun of(id: String, genres: List<String> = emptyList(), lang: String = "", without: String = ""): Predict.Kind? {
         val kind = Kinds.of(id) ?: genres.takeIf { it.isNotEmpty() }?.let { Kinds.of(it, app.stremiolite.Flavour.known(id).orEmpty()) } ?: return null
-        val all = stats()
+        val all = stats(without)
         if (all.isEmpty()) return null
         // A language you don't watch in (once enough titles' languages are known to say).
         val l = lang.ifBlank { app.stremiolite.Facts.known(id)?.lang.orEmpty() }
@@ -89,6 +89,13 @@ object MapFit {
         return f
     }
 
+    fun fitWith(id: String, f: (List<Float>, List<Float>) -> Float): Float? {
+        val sh = app.stremiolite.TasteMap.kept(id)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() } ?: return null
+        val t = sh.optJSONArray("t")?.let { a -> (0 until a.length()).map { a.optDouble(it).toFloat() } } ?: return null
+        val s = sh.optJSONArray("s")?.let { a -> (0 until a.length()).map { a.optDouble(it).toFloat() } } ?: return null
+        return if (t.size == 12 && s.size == 4) f(t, s) else null
+    }
+
     /** [id]'s fit (0 to 1), or null with no shape or no map yet. */
     fun fit(id: String): Float? {
         val sh = app.stremiolite.TasteMap.kept(id)?.let { runCatching { org.json.JSONObject(it) }.getOrNull() } ?: return null
@@ -99,8 +106,8 @@ object MapFit {
     }
 
     /** The map's part: your usual score, up to three points either way by how well it fits. */
-    fun part(id: String, mean: Double): Pair<Double, String>? {
-        val f = fit(id) ?: return null
+    fun part(id: String, mean: Double, fitter: ((List<Float>, List<Float>) -> Float)? = null): Pair<Double, String>? {
+        val f = (if (fitter != null) fitWith(id, fitter) else fit(id)) ?: return null
         return (mean + (f - 0.5) * 6.0) to "Taste map fit ${(f * 100).toInt()}%"
     }
 }
