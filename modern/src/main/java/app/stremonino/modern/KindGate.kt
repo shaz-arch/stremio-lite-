@@ -59,8 +59,11 @@ object KindGate {
         val most = all.values.maxOf { it.watched }.coerceAtLeast(1)
         if (st == null || st.watched == 0) return Predict.Kind(kind, mean - 2.5, true, "$kind: not your usual kind")
         if (st.stopped >= 2 && st.stopped >= st.watched) return Predict.Kind(kind, mean - 2.5, true, "$kind: not your usual kind")
-        // Its scores, steadied towards your usual score (two of your usual score in with them).
-        val base = (st.scores.sum() + 2 * mean) / (st.scores.size + 2)
+        // Its scores, steadied only a little towards your usual score; and your best in it lifts the whole kind
+        // (a 10 for The Last Dance says you love sports documentaries, even with nothing else to go on).
+        val steady = (st.scores.sum() + mean) / (st.scores.size + 1)
+        val best = st.scores.maxOrNull() ?: steady
+        val base = maxOf(steady, (best + steady) / 2)
         val rare = st.watched.toDouble() / most < 0.15 && st.scores.size < 3
         // Rarely watched and scored below your usual: off the Top 10, as a kind you don't watch. Never a kind
         // you've scored three or more of, or score at your usual or above (your sports documentaries, say).

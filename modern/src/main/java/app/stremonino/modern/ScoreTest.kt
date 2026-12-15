@@ -66,7 +66,9 @@ object ScoreTest {
                     .sortedByDescending { it.second }.take(4)
                 var sum = 0.5 * groupMean; var w = 0.5
                 near.forEach { (m, c) -> val x = c * c * 4; sum += x * m.score; w += x }
-                sum / w
+                var g = sum / w
+                near.filter { it.second >= 0.55 }.maxOfOrNull { (m, c) -> m.score - (1 - c) * 3 }?.let { if (it > g) g = it }
+                g
             }.getOrNull()
             Row(Predicted.named(r.name, r.year), r.score, a, b)
         }

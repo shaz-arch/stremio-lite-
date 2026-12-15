@@ -109,7 +109,10 @@ object Predict {
         if (near.isNotEmpty()) {
             var sum = 0.0; var weight = 0.0
             near.forEach { (k, c) -> val w = c * c * k.weight; sum += w * k.score; weight += w }
-            val t = (sum + 0.15 * mean) / (weight + 0.15)
+            var t = (sum + 0.15 * mean) / (weight + 0.15)
+            // A very close match to one you scored highly pulls it up towards that score (the closer, the more),
+            // instead of being averaged down with the rest.
+            near.filter { it.second >= 0.55 }.maxOfOrNull { (k, c) -> k.score - (1 - c) * 3 }?.let { pull -> if (pull > t) t = pull }
             parts += Part("taste", t, W_CLOSE * (near[0].second / 0.7).coerceAtMost(1.0), "Close to ${nameOf(near[0].first.id) ?: "ones you scored"}")
         }
         if (pc.isNotEmpty()) {
