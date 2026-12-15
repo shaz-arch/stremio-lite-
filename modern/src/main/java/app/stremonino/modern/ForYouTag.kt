@@ -137,11 +137,7 @@ object KindCheckPage : Page() {
     }
 
     private fun check(tmdb: String, c: Case): Result {
-        val kind = if (c.tv) "tv" else "movie"
-        val hit = app.stremiolite.WhereToWatch.get(tmdb, "/search/$kind?query=" + java.net.URLEncoder.encode(c.name, "UTF-8") + (if (c.tv) "&first_air_date_year=" else "&year=") + c.year)
-            .optJSONArray("results")?.optJSONObject(0)?.optLong("id") ?: return Result(c, false, "TMDB didn't find it", "")
-        val id = app.stremiolite.WhereToWatch.get(tmdb, "/$kind/$hit/external_ids").optString("imdb_id")
-        if (!id.startsWith("tt")) return Result(c, false, "TMDB has no IMDb id for it", "")
+        val id = app.stremiolite.Litmus.imdbOf(tmdb, app.stremiolite.Litmus.Start(c.name, c.year, c.tv)) ?: return Result(c, false, "TMDB didn't find it", "")
         app.stremiolite.Facts.fetch(tmdb, listOf(id to (if (c.tv) "series" else "movie")), max = 1)
         val f = app.stremiolite.Facts.known(id) ?: return Result(c, false, "couldn't look up its facts", "")
         val near = YourSimilar.all(id)

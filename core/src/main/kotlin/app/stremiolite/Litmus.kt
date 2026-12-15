@@ -47,6 +47,14 @@ object Litmus {
 
     private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
+    /** Blocking: the IMDb id of the title TMDB finds for [s]; null when it's not there or has none. */
+    fun imdbOf(tmdb: String, s: Start): String? {
+        val kind = if (s.tv) "tv" else "movie"
+        val hit = WhereToWatch.get(tmdb, "/search/$kind?query=" + java.net.URLEncoder.encode(s.name, "UTF-8") +
+            (if (s.tv) "&first_air_date_year=" else "&year=") + s.year).optJSONArray("results")?.optJSONObject(0)?.optLong("id") ?: return null
+        return WhereToWatch.get(tmdb, "/$kind/$hit/external_ids").optString("imdb_id").takeIf { it.startsWith("tt") }
+    }
+
     /** Blocking: one test. */
     fun run(gemini: String, tmdb: String, t: Test): Result {
         val started = System.currentTimeMillis()
