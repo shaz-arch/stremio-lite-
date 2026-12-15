@@ -1514,7 +1514,8 @@ class PlayerActivity : ComponentActivity() {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (ui.from >= 0 && OnScreen.FROM !in hid) Text(PlayClock.of(ui.from), Modifier.alpha(a(OnScreen.FROM)), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                             Row {
-                                if (OnScreen.AT !in hid) Text(PlayClock.of(at), Modifier.alpha(a(OnScreen.AT)), fontFamily = Mono, fontSize = T.label, color = amber)
+                                // Its seconds tuck away as the controls fade, as time left's do; kept on, the rest stays dimmed.
+                                if (OnScreen.AT !in hid) FadingClock(PlayClock.of(at), a(OnScreen.AT), shownA, white, amber)
                                 if (ui.dur > 0 && OnScreen.LENGTH !in hid) Text((if (OnScreen.AT !in hid) "  ·  " else "") + PlayClock.of(ui.dur), Modifier.alpha(a(OnScreen.LENGTH)), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
                             }
                         }
@@ -1665,14 +1666,14 @@ class PlayerActivity : ComponentActivity() {
      * so "-2:27" glides up to its sign (which never moves).
      */
     @Composable
-    private fun FadingClock(text: String, leftA: Float, shownA: Float, white: Color) {
+    private fun FadingClock(text: String, leftA: Float, shownA: Float, white: Color, ink: Color = white.copy(alpha = 0.75f)) {
         val cut = text.lastIndexOf(':').let { if (it < 0) text.length else it }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(text.substring(0, cut), Modifier.alpha(leftA), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+            Text(text.substring(0, cut), Modifier.alpha(leftA), fontFamily = Mono, fontSize = T.label, color = ink)
             if (cut < text.length) Text(text.substring(cut), Modifier.alpha(shownA).clipToBounds().layout { m, c ->
                 val p = m.measure(c.copy(minWidth = 0))
                 layout((p.width * shownA).toInt(), p.height) { p.place(0, 0) }
-            }, fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f), maxLines = 1, softWrap = false)
+            }, fontFamily = Mono, fontSize = T.label, color = ink, maxLines = 1, softWrap = false)
         }
     }
 
