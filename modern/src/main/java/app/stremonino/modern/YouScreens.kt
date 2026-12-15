@@ -259,6 +259,18 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             // AIOMetadata (where the rows come from), then the Index (every row) and Browse (your picks from it).
             item(key = "catalogue") { CatalogueCards(tv) }
             toggle("Show watched films", !Shared.flag("hideWatched"), tv) { Shared.putFlag("hideWatched", !Shared.flag("hideWatched")); Shared.send(); ver++ }
+            if (!tv) toggle("Trailers on the Browse billboard", HeroTrailers.on, tv) { HeroTrailers.flip(); ver++ }
+            // The rating filter: an IMDb rating to keep to, and where it applies.
+            @Suppress("UNUSED_VARIABLE") val rv = RatingFilter.version
+            choice("Rating filter (IMDb)", RatingFilter.label(), tv) { RatingFilter.nextMin() }
+            if (RatingFilter.min > 0) {
+                fun yn(w: String) = RatingFilter.applies(w)
+                toggle("  On Your profile rows", yn(RatingFilter.PROFILE), tv) { RatingFilter.toggle(RatingFilter.PROFILE) }
+                toggle("  On Your groups rows", yn(RatingFilter.GROUPS), tv) { RatingFilter.toggle(RatingFilter.GROUPS) }
+                toggle("  On Your Top 10 by your groups", yn(RatingFilter.TOP), tv) { RatingFilter.toggle(RatingFilter.TOP) }
+                toggle("  On every other row and list", yn(RatingFilter.ALL), tv) { RatingFilter.toggle(RatingFilter.ALL) }
+                if (yn(RatingFilter.ALL)) choice("  Those rows: under the rating", if (RatingFilter.allMode == "hide") "hidden" else "kept, highest first", tv) { RatingFilter.flipAllMode() }
+            }
             val combos = Shared.layout().combos.size
             line("Combined rows", (if (combos == 0) "mix rows into one" else "$combos") + " ›", tv) {
                 HomeModel.loadOnce(); ArrangeModel.start(); Pages.open(if (combos == 0) ArrangePage.ComboEdit(null) else ArrangePage.Combos)

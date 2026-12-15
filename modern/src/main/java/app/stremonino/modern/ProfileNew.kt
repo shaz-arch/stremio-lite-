@@ -85,7 +85,9 @@ object ProfileNew {
         load()
         val r = result
         val s = sig()
-        if (busy || s.isEmpty() || (!force && r != null && r.sig == s && System.currentTimeMillis() - r.at < 20 * 3_600_000L)) return
+        // A result from before Your Top 10 was part of it: worked out again.
+        val whole = r?.picks?.containsKey("top") == true
+        if (busy || s.isEmpty() || (!force && r != null && whole && r.sig == s && System.currentTimeMillis() - r.at < 20 * 3_600_000L)) return
         val key = Shared.text("tmdbKey"); val gemini = Shared.text("geminiKey")
         if (key.isBlank()) return
         busy = true
@@ -271,7 +273,8 @@ fun ProfileTopScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                 ScreenTop("Your Top 10 · by your groups", tv, back = { Pages.back() },
                     line = "What's new and coming, through your groups, then your threads in each, best fit first; at most three from any one group.")
                 r?.counts?.get("top")?.let { Text(it + (if (RatingFilter.on(RatingFilter.TOP)) " · ${RatingFilter.label()}" else ""), fontFamily = Mono, fontSize = T.small, color = Ink.amber) }
-                if (r == null) Text("Working it out (a minute or two)…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                if (r?.picks?.containsKey("top") != true) Text("Working it out (a minute or two: the new titles are looked up and shaped first)…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                else if (l.isEmpty()) Text("Nothing came through all the layers this time" + (if (RatingFilter.on(RatingFilter.TOP)) " (with the rating filter at ${RatingFilter.label()})" else "") + ".", fontFamily = Body, fontSize = T.label, color = Ink.dim)
             }
         }
         l.forEachIndexed { i, p -> item(key = p.id) { MetaLine(p.meta(), "", tv, extra = "${i + 1} · " + p.why + (if (p.rating > 0) "  ·  IMDb " + p.rating else "")) { onOpen(p.meta()) } } }

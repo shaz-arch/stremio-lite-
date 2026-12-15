@@ -367,17 +367,6 @@ private fun Step(i: Int, tv: Boolean) {
                 note("Browse and the Index: order, folders and hidden rows.")
                 line("Arrange Browse", "›", tv) { ArrangeModel.start(); Pages.open(ArrangeEditPage(true)) }
                 line("Trailers on the Browse billboard (phone)", if (HeroTrailers.on) "on" else "off", tv) { HeroTrailers.flip() }
-                @Suppress("UNUSED_VARIABLE") val rv = RatingFilter.version
-                line("Rating filter: keep to IMDb", RatingFilter.label(), tv) { RatingFilter.nextMin() }
-                if (RatingFilter.min > 0) {
-                    fun yn(w: String) = if (RatingFilter.applies(w)) "on" else "off"
-                    line("  · Your profile rows", yn(RatingFilter.PROFILE), tv) { RatingFilter.toggle(RatingFilter.PROFILE) }
-                    line("  · Your groups rows", yn(RatingFilter.GROUPS), tv) { RatingFilter.toggle(RatingFilter.GROUPS) }
-                    line("  · Your Top 10 (Taste lab)", yn(RatingFilter.TOP), tv) { RatingFilter.toggle(RatingFilter.TOP) }
-                    line("  · Every other catalogue row", yn(RatingFilter.ALL), tv) { RatingFilter.toggle(RatingFilter.ALL) }
-                    if (RatingFilter.applies(RatingFilter.ALL))
-                        line("    there: under it", if (RatingFilter.allMode == "hide") "hidden" else "kept, highest rated first", tv) { RatingFilter.flipAllMode() }
-                }
                 val hide = Shared.flag("hideWatched")
                 line("Watched films in lists", if (hide) "hidden" else "shown", tv) {
                     Shared.change({ Shared.putFlag("hideWatched", !hide) }) { Setup.changed() }
