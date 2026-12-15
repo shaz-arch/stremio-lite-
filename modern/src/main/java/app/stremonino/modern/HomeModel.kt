@@ -185,7 +185,7 @@ object HomeModel {
             }) { res ->
                 r.loading = false
                 // The same posters as last time: left as they are (no second redraw of the row).
-                res.onSuccess { freshDone(); val fresh = RatingFilter.catalogue(it.distinctBy { m -> m.id }); if (r.items?.map { m -> m.id + m.poster + m.name } != fresh.map { m -> m.id + m.poster + m.name }) { r.items = fresh; ahead(fresh) } }
+                res.onSuccess { freshDone(); val fresh = it.distinctBy { m -> m.id }; if (r.items?.map { m -> m.id + m.poster + m.name } != fresh.map { m -> m.id + m.poster + m.name }) { r.items = fresh; ahead(fresh) } }
                     .onFailure { if (r.items == null) r.failed = true }
             }
         }

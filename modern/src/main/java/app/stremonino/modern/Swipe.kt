@@ -50,14 +50,13 @@ object RatingFilter {
     private fun set(k: String, v: String) {
         Shared.putText(k, v); version++
         Shared.change({ Shared.putText(k, v) }) { }
-        // Rows already showing: filtered again (add-on rows fetched again on their next showing).
-        runCatching { ProfileNew.refillNow(); GroupRows.refilter(); HomeModel.rows.forEach { it.stale = true } }
+        // Rows already showing: filtered again.
+        runCatching { ProfileNew.refillNow(); GroupRows.refilter() }
     }
     fun label() = if (min <= 0) "off" else "IMDb " + (if (min % 1.0 == 0.0) min.toInt().toString() else min.toString()) + "+"
 
     /** A title's rating: the row's own, else TMDB's (kept facts); null when not known. */
-    fun rating(m: app.stremiolite.Meta): Double? = m.rating.toDoubleOrNull()?.takeIf { it > 0 }
-        ?: app.stremiolite.Predict.merit(m.id, "")
+    fun rating(m: app.stremiolite.Meta): Double? = PosterFacts.ratingValue(m.id, m.type, m.rating)
     fun keep(m: app.stremiolite.Meta, where: String): Boolean = !on(where) || (rating(m)?.let { it >= min } ?: true)
 
     /** Every other catalogue row's titles, as set: under the rating hidden, or highest first. */

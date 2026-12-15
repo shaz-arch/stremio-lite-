@@ -171,11 +171,26 @@ object PosterFacts {
     private val waiting = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, String>>()
     @Volatile private var running = 0
 
-    fun rating(id: String, type: String): String? {
+    /**
+     * The one rating a title shows everywhere (poster, title page, the rating filter): the title page's own
+     * (its details, kept once seen), else MDBList's IMDb, else what the row sent. One decimal.
+     */
+    fun rating(id: String, type: String, row: String = ""): String? {
         val t = if (type == "movie") "movie" else "series"
         val tt = id.substringBefore(':')
-        val fromDetails = app.stremiolite.TitleDetails.known(t, tt)?.rating?.trim()?.takeIf { it.isNotEmpty() && it != "0" && it != "0.0" }
-        return fromDetails ?: app.stremiolite.Ratings.known(tt)?.scores?.get("imdb")?.value?.takeIf { it > 0 }?.let { String.format(java.util.Locale.UK, "%.1f", it) }
+        fun ok(s: String?) = s?.trim()?.toDoubleOrNull()?.takeIf { it > 0 }
+        val v = ok(app.stremiolite.TitleDetails.known(t, tt)?.rating)?.also { app.stremiolite.Predict.merit(tt, it.toString()) }
+            ?: app.stremiolite.Predict.merit(tt, "")
+            ?: app.stremiolite.Ratings.known(tt)?.scores?.get("imdb")?.value?.takeIf { it > 0 }
+            ?: ok(row)
+        return v?.let { String.format(java.util.Locale.UK, "%.1f", it) }
+    }
+    fun ratingValue(id: String, type: String, row: String = ""): Double? = rating(id, type, row)?.toDoubleOrNull()
+
+    /** Asks for a title's details (its rating) if they aren't kept yet. */
+    fun want(id: String, type: String) {
+        val tt = id.substringBefore(':')
+        if (app.stremiolite.Predict.merit(tt, "") == null && app.stremiolite.TitleDetails.known(if (type == "movie") "movie" else "series", tt) == null) ask(id, type)
     }
 
     fun ask(id: String, type: String) {
@@ -191,7 +206,9 @@ object PosterFacts {
             running++
             ModernPlatform.async({
                 val all = HomeModel.addonsNow()
-                app.stremiolite.TitleDetails.load(all, HomeModel.metaSource(all, type, id), type, id)
+                val f = app.stremiolite.TitleDetails.load(all, HomeModel.metaSource(all, type, id), type, id)
+                // Kept, so the poster shows the title page's rating after the details are gone from memory.
+                f.rating.trim().toDoubleOrNull()?.takeIf { it > 0 }?.let { app.stremiolite.Predict.merit(id, it.toString()) }
             }) { synchronized(this) { running-- }; version++; pump() }
         }
     }
@@ -590,7 +607,10 @@ fun RowOfPosters(row: PosterRow, tv: Boolean, pad: Dp, marks: Map<String, String
             if (!tv) Text("See all ›", fontFamily = Body, fontSize = T.meta, color = Ink.amber, maxLines = 1)
         }
         @Suppress("UNUSED_VARIABLE") val kv = Kids.version
-        val metas = row.items?.let { Kids.visible(it) }
+        @Suppress("UNUSED_VARIABLE") val rfv = RatingFilter.version + PosterFacts.version
+        // The rating filter on add-on rows, as they show (our own rows filter themselves).
+        val ours = row.addon.id.startsWith("stremonino.") && !app.stremiolite.BrowsePicks.owns(row.addon) || Synthetic.of(row.addon, row.catalog) != null
+        val metas = row.items?.let { Kids.visible(it) }?.let { if (ours) it else RatingFilter.catalogue(it) }
         if (metas == null || metas.isEmpty()) {
             val note = when {
                 row.failed -> "Couldn't load this row."
@@ -741,9 +761,10 @@ fun PosterStrip(id: String, type: String, year: String, rating: String, modifier
     val rel = remember(id, film, released, dv) { ReleaseWord.of(id, type, released, film) }
     // A row that sent no rating: the title's details (looked up quietly, a few at a time) or MDBList's.
     @Suppress("UNUSED_VARIABLE") val fv = PosterFacts.version
-    val r = rating.trim().takeIf { it.isNotEmpty() && it != "0" && it != "0.0" } ?: PosterFacts.rating(id, type)
-    if (r == null || (type == "series" && app.stremiolite.TitleDetails.known("series", id.substringBefore(':')) == null))
-        androidx.compose.runtime.LaunchedEffect(id) { kotlinx.coroutines.delay(1_200); PosterFacts.ask(id, type) }
+    // The title page's rating when it's known (looked up quietly), so the poster and the page agree.
+    val r = PosterFacts.rating(id, type, rating)
+    androidx.compose.runtime.LaunchedEffect(id) { kotlinx.coroutines.delay(1_200); PosterFacts.want(id, type)
+        if (type == "series" && app.stremiolite.TitleDetails.known("series", id.substringBefore(':')) == null) PosterFacts.ask(id, type) }
     if (kind.isEmpty() && rel.isEmpty() && r == null) return
     val fs = PosterTag.size
     androidx.compose.foundation.layout.Row(

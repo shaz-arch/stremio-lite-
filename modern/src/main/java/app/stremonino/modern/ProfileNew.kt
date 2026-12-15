@@ -58,7 +58,7 @@ object ProfileNew {
         loaded = true
         result = runCatching {
             val o = JSONObject(app.stremiolite.Platform.storage.get(STORE, "now") ?: return)
-            if (o.optInt("v") < 2) return   // from before IMDb ratings: worked out again
+            if (o.optInt("v") < 3) return   // from before IMDb ratings: worked out again
             val p = o.getJSONObject("picks")
             val c = o.optJSONObject("counts")
             Result(p.keys().asSequence().associateWith { t ->
@@ -78,7 +78,7 @@ object ProfileNew {
                 .put("group", x.group).put("thread", x.thread).put("like", x.like).put("fit", x.fit).put("rating", x.rating))
         } }) }
         val c = JSONObject(); r.counts.forEach { (k, v) -> c.put(k, v) }
-        app.stremiolite.Platform.storage.edit(STORE, mapOf("now" to JSONObject().put("v", 2).put("at", r.at).put("sig", r.sig).put("picks", p).put("counts", c).toString()))
+        app.stremiolite.Platform.storage.edit(STORE, mapOf("now" to JSONObject().put("v", 3).put("at", r.at).put("sig", r.sig).put("picks", p).put("counts", c).toString()))
     }
 
     /** Worked out again when a day old, when your groups change, or [force]. */
@@ -119,15 +119,15 @@ object ProfileNew {
      * A title's IMDb rating (the same one its page shows): the row's own, else one kept from before, else
      * Cinemeta's (looked up once, kept); TMDB's audience score only when IMDb has none.
      */
+    /** A title's rating as its page shows it (its details, looked up once and kept); the row's if there's none. */
     private fun imdb(m: Meta): Double {
-        m.rating.toDoubleOrNull()?.takeIf { it > 0 }?.let { app.stremiolite.Predict.merit(m.id, it.toString()); return it }
-        app.stremiolite.Predict.merit(m.id, "")?.let { return it }
-        val got = runCatching {
-            JSONObject(app.stremiolite.Http.get("https://v3-cinemeta.strem.io/meta/${if (m.type == "series") "series" else "movie"}/${m.id}.json"))
-                .optJSONObject("meta")?.optString("imdbRating")?.toDoubleOrNull()?.takeIf { it > 0 }
-        }.getOrNull()
-        if (got != null) { app.stremiolite.Predict.merit(m.id, got.toString()); return got }
-        return app.stremiolite.Facts.known(m.id)?.vote?.takeIf { it > 0 } ?: 0.0
+        PosterFacts.ratingValue(m.id, m.type)?.let { return it }
+        runCatching {
+            val all = HomeModel.addonsNow()
+            val f = app.stremiolite.TitleDetails.load(all, HomeModel.metaSource(all, m.type, m.id), m.type, m.id)
+            f.rating.trim().toDoubleOrNull()?.takeIf { it > 0 }?.let { app.stremiolite.Predict.merit(m.id, it.toString()); return it }
+        }
+        return m.rating.toDoubleOrNull()?.takeIf { it > 0 } ?: 0.0
     }
 
     private fun work(key: String, gemini: String, s: String): Result? {

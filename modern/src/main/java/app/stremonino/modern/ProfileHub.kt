@@ -229,30 +229,36 @@ fun ProfileHubScreen(tv: Boolean) {
                         }
                     }
                 }
-                listOf("" to "Your Top 10", "movie" to "Your Top 10 films", "series" to "Your Top 10 shows").forEach { (ty, name) ->
-                    HubCard(name, cardW, { Pages.open(ProfileTopPage(ty)) }) {
-                        val t = ProfileNew.top10(ty)
-                        if (t.isEmpty()) Snap(if (ProfileNew.result == null) "Working it out…" else "The best of what's new, through your groups, then your threads in each.")
-                        else t.take(4).forEachIndexed { i, p -> Snap("${i + 1}  ${p.name} · ${p.group}" + (if (p.thread.isNotEmpty()) " · ${p.thread}" else "")) }
-                    }
+                // Side by side on a TV (stacked on a phone, where three across would be too narrow to read).
+                listOf("" to "Your Top 10", "movie" to "Your Top 10 films", "series" to "Your Top 10 shows").let { tops ->
+                    if (tv) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        tops.forEach { (ty, name) -> TopTile(ty, name, Modifier.weight(1f)) }
+                    } else tops.forEach { (ty, name) -> TopTile(ty, name, cardW) }
                 }
-                HubCard("Your recent scores", cardW, { Pages.open(RankingsPage) }) {
-                    val recent = remember(Library.version) {
-                        val at = Shared.text("rankedAt").split(';').mapNotNull { e -> val i = e.lastIndexOf('='); if (i <= 0) null else e.substring(0, i) to (e.substring(i + 1).toLongOrNull() ?: 0L) }.toMap()
-                        ranks.sortedByDescending { at[it.id] ?: 0L }
-                    }
-                    Snap(if (ranks.isEmpty()) "Score what you've watched" else "${ranks.size} scored")
-                    recent.take(4).forEach { r ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(r.shown, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.meta, color = Ink.amber, modifier = Modifier.width(34.dp))
-                            Text(r.name, fontFamily = Body, fontSize = T.meta, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val recentTile: @Composable (Modifier) -> Unit = { w ->
+                    HubCard("Your recent scores", w, { Pages.open(RankingsPage) }) {
+                        val recent = remember(Library.version) {
+                            val at = Shared.text("rankedAt").split(';').mapNotNull { e -> val i = e.lastIndexOf('='); if (i <= 0) null else e.substring(0, i) to (e.substring(i + 1).toLongOrNull() ?: 0L) }.toMap()
+                            ranks.sortedByDescending { at[it.id] ?: 0L }
+                        }
+                        Snap(if (ranks.isEmpty()) "Score what you've watched" else "${ranks.size} scored")
+                        recent.take(5).forEach { r ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(r.shown, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = T.meta, color = Ink.amber, modifier = Modifier.width(34.dp))
+                                Text(r.name, fontFamily = Body, fontSize = T.meta, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
-                HubCard("Watched, not scored yet", cardW, { Pages.open(RankingsPage) }) {
-                    Snap(if (toScoreList.isEmpty()) "Nothing waiting" else "${toScoreList.size} to score")
-                    toScoreList.take(4).forEach { Text(it.name, fontFamily = Body, fontSize = T.meta, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                val toScoreTile: @Composable (Modifier) -> Unit = { w ->
+                    HubCard("Watched, not scored yet", w, { Pages.open(RankingsPage) }) {
+                        Snap(if (toScoreList.isEmpty()) "Nothing waiting" else "${toScoreList.size} to score")
+                        toScoreList.take(5).forEach { Text(it.name, fontFamily = Body, fontSize = T.meta, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
                 }
+                if (tv) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    recentTile(Modifier.weight(1f)); toScoreTile(Modifier.weight(1f))
+                } else { recentTile(cardW); toScoreTile(cardW) }
                 HubCard("Your stats", cardW, { Pages.open(HabitsPage) }) {
                     if (stats.isEmpty()) Snap("What you watch, when, and what you finish") else stats.take(4).forEach { Snap(it) }
                 }
@@ -263,6 +269,15 @@ fun ProfileHubScreen(tv: Boolean) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TopTile(ty: String, name: String, w: Modifier) {
+    HubCard(name, w, { Pages.open(ProfileTopPage(ty)) }) {
+        val t = ProfileNew.top10(ty)
+        if (t.isEmpty()) Snap(if (ProfileNew.result == null) "Working it out…" else "The best of what's new, through your groups, then your threads in each.")
+        else t.take(5).forEachIndexed { i, p -> Text("${i + 1}  ${p.name}", fontFamily = Body, fontSize = T.meta, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 
