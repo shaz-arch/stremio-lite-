@@ -95,19 +95,38 @@ object Playback {
     var readyStep by mutableStateOf("")
     /** When the lights came back up (back from the player), for the fade back in. */
     var lightsUpAt by mutableStateOf(0L)
-    /** Every play takes the same three seconds from the press (the lights going down), however soon the stream is ready. */
+    /** When the 3 · 2 · 1 began (0: still getting ready). It starts once the stream is ready to play. */
+    var countFrom by mutableStateOf(0L)
+        private set
+    /** The lights-down count: three seconds from the moment it's ready, every time, straight into the player. */
     const val COUNTDOWN = 3_000L
+    /** Getting ready longer than this: given up, the lights back up (never a curtain left frozen). */
+    const val GIVE_UP = 40_000L
+    /** Goes up with each stop (Back): a count or a wait from before it does nothing. */
+    private var round = 0
 
-    /** The curtain: from Play, until the player opens. */
-    private fun lightsDown() { if (readySince == 0L) { readySince = System.currentTimeMillis(); lightsUpAt = 0L } }
+    /** The curtain: from Play, "Getting ready" until the stream is ready, then the 3 · 2 · 1. */
+    private fun lightsDown() { if (readySince == 0L) { readySince = System.currentTimeMillis(); countFrom = 0L; lightsUpAt = 0L } }
     /** Nothing to play after all: the lights straight back up. */
-    private fun lightsUp() { readySince = 0L }
-    /** Waits for the rest of the three seconds, then [run]s; false when they've passed (go on now). */
+    private fun lightsUp() { readySince = 0L; countFrom = 0L }
+    /** Ready: the 3 · 2 · 1 starts (if it hasn't), and [run] waits for its end; false when it's over (go on now). */
     private fun hold(run: () -> Unit): Boolean {
-        val left = if (readySince == 0L) 0L else readySince + COUNTDOWN - System.currentTimeMillis()
+        if (readySince == 0L) return false
+        val now = System.currentTimeMillis()
+        if (countFrom == 0L) countFrom = now
+        val left = countFrom + COUNTDOWN - now
         if (left <= 50) return false
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(run, left)
+        val mine = round
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (round == mine && !cancelled) run() }, left)
         return true
+    }
+    /** Getting ready that never got there: the lights up, said in the line and the Debug log. */
+    fun gaveUp() {
+        if (readySince == 0L) return
+        app.stremiolite.DebugLog.add("Getting ready: gave up after ${GIVE_UP / 1000} s (${readyStep.ifEmpty { status }})")
+        cancelled = true; round++; waiting = null
+        lightsUp(); readyStep = ""
+        status = "Didn't start in time: press Play to try again"
     }
     var fetch by mutableStateOf<StreamFetch?>(null)
         private set
@@ -131,8 +150,8 @@ object Playback {
     /** Back while getting ready: the lights back up, and the player doesn't open. */
     fun cancel() {
         if (readySince == 0L) return
-        cancelled = true
-        readySince = 0L; readyStep = ""; status = ""
+        cancelled = true; round++; waiting = null
+        readySince = 0L; countFrom = 0L; readyStep = ""; status = ""
         app.stremiolite.DebugLog.add("Getting ready: stopped (Back)")
     }
     private lateinit var prefs: SharedPreferences
@@ -166,31 +185,51 @@ object Playback {
         return true
     }
 
+    /** Play best waiting for the search: [w] from [startAt] (null: not waiting). */
+    private var waiting: Pair<Watch, Long>? = null
+
     fun playBest(w: Watch, startAt: Long) {
+        // Already getting ready for this one: a second press does nothing (it used to start it again).
+        if (readySince != 0L && videoId == w.videoId && !cancelled) {
+            app.stremiolite.DebugLog.add("Play best: ${w.title}: already getting ready (press ignored)"); return
+        }
         Autoplay.stop()   // one thing playing: a countdown left running can't start something else later
         if (kidsStop(w) { playBest(w, startAt) }) return
+        // A Back before this one is over: this press plays (the flag left set kept the player from opening).
+        cancelled = false; round++
         toPlayer = Perf.start("Play best: press to player")
         lightsDown()
-        val f = fetch.takeIf { videoId == w.videoId && it?.done == true }
-        if (f != null) { tried.clear(); next(w, startAt); return }
+        tried.clear()
+        if (fetch?.done == true && videoId == w.videoId) { waiting = null; next(w, startAt); return }
         // The title page's search still going: that one, waited for (not thrown away and started again).
-        if (fetch == null || videoId != w.videoId) begin(w) else { cancelled = false; tried.clear() }
+        if (fetch == null || videoId != w.videoId) begin(w)
         status = "Finding streams…"
-        val mine = fetch
-        if (mine?.done == true) { tried.clear(); next(w, startAt); return }
-        // Once only: the search reports in many times (each add-on, the check after), and each could
-        // otherwise open the player again.
-        var went = false
-        mine?.listen {
-            if (fetch !== mine || went || cancelled) return@listen
+        waiting = w to startAt
+        follow()
+    }
+
+    /**
+     * Play best waits on whichever search is current for its episode: if the title page starts
+     * another (or the one waited on is replaced), the wait moves to it, so a finished search is
+     * never missed. Once only: the search reports in many times.
+     */
+    private fun follow() {
+        val (w, startAt) = waiting ?: return
+        val mine = fetch ?: return
+        if (videoId != w.videoId) return
+        if (mine.done) { waiting = null; next(w, startAt); return }
+        mine.listen {
+            val now = waiting ?: return@listen
+            if (cancelled || now.first.videoId != w.videoId) return@listen
+            if (fetch !== mine) return@listen   // the new search has its own wait ([begin] calls this)
             if (!mine.done) status = "Finding streams… ${mine.found.size} so far"
-            else { went = true; next(w, startAt) }
+            else { waiting = null; next(w, now.second) }
         }
     }
 
     /** One stream chosen from the list. */
     fun play(w: Watch, s: Stream, startAt: Long) {
-        cancelled = false
+        cancelled = false; round++; waiting = null
         Autoplay.stop()
         if (kidsStop(w) { play(w, s, startAt) }) return
         retry = null
@@ -207,6 +246,7 @@ object Playback {
      */
     fun playFile(w: Watch, url: String, subFile: String?, subUrl: String?, subLang: String, startAt: Long) {
         if (kidsStop(w) { playFile(w, url, subFile, subUrl, subLang, startAt) }) return
+        if (readySince == 0L) { cancelled = false; round++ }
         lightsDown()
         if (hold { playFile(w, url, subFile, subUrl, subLang, startAt) }) return
         videoId = w.videoId; titleId = w.id
@@ -295,7 +335,10 @@ object Playback {
         if (early != null) app.stremiolite.DebugLog.add("Play best: ${w.title}: using the streams found during the credits (${early.found.size}${if (early.done) "" else ", still looking"})")
         val searchStart = System.currentTimeMillis()
         verified = 0
-        fetch = f.listen {
+        fetch = f
+        // Play best waiting on a search this one replaces: it waits on this one now.
+        if (waiting?.first?.videoId == w.videoId) app.stremiolite.Platform.async.later(0) { follow() }
+        f.listen {
             answers++
             if (f.done && doneAt == 0L) {
                 doneAt = System.currentTimeMillis()
@@ -714,7 +757,7 @@ object Playback {
     /** The player closed: judge how it went and file it. */
     fun returned(data: Intent?) {
         // Back from the player: the lights come back up.
-        readySince = 0L; lightsUpAt = System.currentTimeMillis()
+        readySince = 0L; countFrom = 0L; lightsUpAt = System.currentTimeMillis()
         val raw = prefs.getString("pending", null)
         val launched = prefs.getLong("launched", 0)
         // A locked profile's watching time for today; the bedtime watch stops.
@@ -776,7 +819,8 @@ object Playback {
             when {
                 nw == null -> {}
                 Sleep.stopsNext() -> { status = "Watched ✓ · Sleep timer: stopped before the next episode"; SleepArm.set(null); return }
-                PlaySettings.autoplay -> { status = "Watched ✓"; Autoplay.begin(nw); return }
+                // Left the player in the credits (Back): Up next waits for you, with no count.
+                PlaySettings.autoplay -> { status = "Watched ✓"; Autoplay.begin(nw, counting = o.finished); return }
             }
         }
         // Watched to the end (and nothing counting down): After watching, with the next episode if there is one.
@@ -801,28 +845,32 @@ object Playback {
 }
 
 /**
- * The curtain. From Play: the lights go down over three seconds (the page dims like a cinema), with a
- * 3 · 2 · 1 count in the middle and what it's doing under it; every play takes the same three seconds
- * however soon the stream's ready, then the player opens (if it isn't ready yet, "Getting ready"
- * carries on). Back from the player, the lights come up again: the page fades in from dark.
+ * The curtain. From Play: "Getting ready" (half dark, what it's doing under it) until the stream is
+ * ready; then the lights go down over a 3 · 2 · 1, the same three seconds every time, straight into
+ * the player. Back from the player, the lights come up again: the page fades in from dark.
  */
 @androidx.compose.runtime.Composable
 fun GettingReady() {
     val since = Playback.readySince
+    val count = Playback.countFrom
     // Back while getting ready stops it (and the player doesn't open afterwards).
     androidx.activity.compose.BackHandler(enabled = since != 0L) { Playback.cancel() }
     val up = Playback.lightsUpAt
     var now by androidx.compose.runtime.remember { mutableStateOf(System.currentTimeMillis()) }
-    androidx.compose.runtime.LaunchedEffect(since, up) {
+    androidx.compose.runtime.LaunchedEffect(since, up, count) {
         while (true) {
             now = System.currentTimeMillis()
-            if (since != 0L && now - since > 45_000) { Playback.readySince = 0L; break }
+            if (since != 0L && count == 0L && now - since > Playback.GIVE_UP) { Playback.gaveUp(); break }
+            if (since != 0L && count != 0L && now - count > Playback.GIVE_UP) { Playback.gaveUp(); break }
             if (since == 0L && (up == 0L || now - up > 2_000)) break
             androidx.compose.runtime.withFrameNanos { }
         }
     }
+    // Getting ready: half dark (the page still showing through). Ready: the lights go down over the 3 · 2 · 1.
+    val half = 0.55f
     val dark = when {
-        since != 0L -> ((now - since) / Playback.COUNTDOWN.toFloat()).coerceIn(0f, 1f) * 0.92f
+        since != 0L && count == 0L -> ((now - since) / 500f).coerceIn(0f, 1f) * half
+        since != 0L -> half + ((now - count) / Playback.COUNTDOWN.toFloat()).coerceIn(0f, 1f) * (0.97f - half)
         up != 0L && now - up < 1_800 -> 0.92f * (1f - ((now - up) / 1_800f).coerceIn(0f, 1f))
         else -> 0f
     }
@@ -830,7 +878,7 @@ fun GettingReady() {
     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = dark)),
         contentAlignment = androidx.compose.ui.Alignment.Center) {
         if (since == 0L) return@Box
-        val left = Playback.COUNTDOWN - (now - since)
+        val left = if (count == 0L) -1L else Playback.COUNTDOWN - (now - count)
         val spin = ((now - since) % 1_100) / 1_100f * 360f
         androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
@@ -845,9 +893,12 @@ fun GettingReady() {
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = T.heading, color = Ink.onScrim)
             }
             val line = Playback.readyStep.ifEmpty { Playback.status }
-            androidx.compose.material3.Text(if (left > 0) "Lights down" else "Getting ready", fontFamily = Display,
+            val head = when { left > 0 -> "Lights down"; count != 0L -> "Opening the player"; else -> "Getting ready" }
+            androidx.compose.material3.Text(head, fontFamily = Display,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = T.title, color = Ink.onScrim)
-            if (line.isNotEmpty()) androidx.compose.material3.Text(line, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim.copy(alpha = 0.7f), maxLines = 1)
+            if (line.isNotEmpty() && left <= 0) androidx.compose.material3.Text(line, fontFamily = Mono, fontSize = T.small, color = Ink.onScrim.copy(alpha = 0.7f), maxLines = 1)
+            if (count == 0L && now - since > 12_000) androidx.compose.material3.Text("Taking longer than usual · Back to stop", fontFamily = Mono,
+                fontSize = T.small, color = Ink.onScrim.copy(alpha = 0.5f), maxLines = 1)
         }
     }
 }

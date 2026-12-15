@@ -103,11 +103,16 @@ object Autoplay {
         return "S%02dE%02d".format(s, e)
     }
 
-    fun begin(w: Watch) {
+    /**
+     * Up next for [w]. [counting]: the episode played to its end, so it starts by itself after the
+     * count. Without (you left the player in the credits): Up next waits for you, no count.
+     */
+    fun begin(w: Watch, counting: Boolean = true) {
         next = w
-        left = SECONDS
+        left = if (counting) SECONDS else 0
         val mine = ++run
         Playback.look(w)   // streams found while the countdown runs
+        if (!counting) return
         fun tick() {
             if (mine != run || next == null) return
             if (left <= 1) { go(); return }

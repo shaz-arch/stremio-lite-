@@ -236,6 +236,8 @@ class PlayerActivity : ComponentActivity() {
         var visible by mutableStateOf(true)
         var playing by mutableStateOf(false)
         var loading by mutableStateOf(true)
+        /** The picture's first frame is up: the black cover over it fades away. */
+        var shown by mutableStateOf(false)
         var pos by mutableLongStateOf(0L)
         var dur by mutableLongStateOf(0L)
         var buffered by mutableLongStateOf(0L)
@@ -255,6 +257,8 @@ class PlayerActivity : ComponentActivity() {
         var next by mutableIntStateOf(0)
         /** Up next without a timer (paused at the end, or the controls up after it was put aside). */
         var nextStill by mutableStateOf(false)
+        /** Near the end, before the credits: Next episode offered (no count) with the controls up or paused. */
+        var nextEarly by mutableStateOf(false)
         var thumb by mutableStateOf<ImageBitmap?>(null)
         /** The film's own chapters, your moments in it, and where you've jumped from lately (newest first, with when). */
         var chapters by mutableStateOf<List<Chapters.Chapter>>(emptyList())
@@ -317,7 +321,6 @@ class PlayerActivity : ComponentActivity() {
         val p = build(r)
         player = p
         val v = PlayerView(this).apply {
-            alpha = 0f
             useController = false
             isFocusable = false
             setShutterBackgroundColor(android.graphics.Color.BLACK)
@@ -436,8 +439,9 @@ class PlayerActivity : ComponentActivity() {
                 }
                 if (state == Player.STATE_READY && !started) {
                     started = true
-                    // The picture fades in, from the dark of Getting ready.
-                    view?.animate()?.alpha(1f)?.setDuration(700)?.start()
+                    // The picture fades in, from the dark of Getting ready. (A black cover drawn over the video
+                    // fades out: the video's own surface ignores a view's alpha, which is why no fade showed.)
+                    ui.shown = true
                     DebugLog.add("Player: ${r.title}: picture after ${System.currentTimeMillis() - opened} ms")
                     hideSoon()
                     // The preview strip starts a little after the film, so its start isn't slowed.
@@ -577,6 +581,9 @@ class PlayerActivity : ComponentActivity() {
         // At the end, once the count is over or put aside: Up next again, still, whenever the controls are up
         // or it's paused (Back puts it away until the next press).
         ui.nextStill = inEnd && nextAt == 0L && !stillAway && (ui.visible || paused)
+        // Before the credits, in the last stretch (the last 15%, at most 8 minutes): Next episode, if you're ready.
+        val earlyFrom = credits - minOf(8 * 60_000L, credits * 15 / 100)
+        ui.nextEarly = !inEnd && ui.pos >= earlyFrom && (ui.visible || paused)
         // From the credits on, the next episode's streams are found already, so it starts at once.
         if (inEnd) Playback.lookAhead()
         if (nextAt != 0L) {
@@ -856,7 +863,8 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) scrub(-30_000); return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down) scrub(30_000); return true }
             // Down: the controls (what stays on screen is set in the panel, and kept); Menu: the panel.
-            KeyEvent.KEYCODE_DPAD_DOWN -> { if (down && e.repeatCount == 0) show(); return true }
+            // With Next episode offered before the credits, Down (controls already up) plays it.
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (down && e.repeatCount == 0) { if (ui.nextEarly && ui.visible) { DebugLog.add("Player: next episode before the credits"); goNext() } else show() }; return true }
             KeyEvent.KEYCODE_MENU -> { if (down) openPanel(); return true }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_INFO -> {
                 // Up shows the controls; Up again (with them showing) is choosing a spot.
@@ -1430,6 +1438,9 @@ class PlayerActivity : ComponentActivity() {
             grabView?.let { gv -> AndroidView({ gv }, Modifier.align(Alignment.Center).size(2.dp)) }
             AndroidView({ view }, Modifier.fillMaxSize())
             if (ui.pip) return@Box
+            val cover by androidx.compose.animation.core.animateFloatAsState(if (ui.shown) 0f else 1f,
+                androidx.compose.animation.core.tween(1_000), label = "cover")
+            if (cover > 0.001f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = cover)))
             if (ui.loading) Text(if (started) "buffering…" else "loading…", fontFamily = Mono, fontSize = T.meta, color = white,
                 modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(6.dp)).background(Ink.scrim).padding(horizontal = 12.dp, vertical = 6.dp))
             AnimatedVisibility(ui.visible, Modifier.fillMaxSize(), enter = fadeIn(Motion.fade(180)), exit = fadeOut(Motion.fade(260))) {
@@ -1607,6 +1618,15 @@ class PlayerActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+            // Before the credits: Next episode, no count (the credits' Up next still comes if not taken).
+            if (ui.nextEarly && ui.next <= 0 && !ui.nextStill) Row(Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else if (ui.ring) 72.dp else 48.dp)
+                .clip(RoundedCornerShape(12.dp)).background(Ink.scrim).border(1.dp, amber.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                .clickable { DebugLog.add("Player: next episode before the credits"); goNext() }.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("next episode", fontFamily = Mono, fontSize = T.small, color = amber)
+                Text(r.nextLabel ?: "", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.label, color = white)
+                Text(if (tv) "▼ play" else "▶ play", fontFamily = Mono, fontSize = T.small, color = white.copy(alpha = 0.7f))
             }
             // Up next, bottom right.
             if (ui.next > 0 || ui.nextStill) Column(Modifier.align(Alignment.BottomEnd).padding(end = side, bottom = if (ui.visible) 150.dp else if (ui.ring) 72.dp else 48.dp)

@@ -39,10 +39,10 @@ fun UpNextBar(tv: Boolean) {
         LaunchedEffect(w.videoId) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } }
         Text("Up next", fontFamily = Mono, fontSize = T.meta, color = Ink.amber)
         Text(w.name + " · " + w.label, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
-        Text("Starting in ${Autoplay.left} s", fontFamily = Body, fontSize = T.body, color = Ink.dim)
+        if (Autoplay.left > 0) Text("Starting in ${Autoplay.left} s", fontFamily = Body, fontSize = T.body, color = Ink.dim)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button("Play now", Modifier.focusRequester(focus), primary = true) { Autoplay.go() }
-            Button("Stop") { Autoplay.stop(); Playback.note("Autoplay stopped") }
+            Button(if (Autoplay.left > 0) "Play now" else "Play next episode", Modifier.focusRequester(focus), primary = true) { Autoplay.go() }
+            Button(if (Autoplay.left > 0) "Stop" else "Not now") { Autoplay.stop(); Playback.note(if (Autoplay.left > 0) "Autoplay stopped" else "") }
         }
     }
 }
