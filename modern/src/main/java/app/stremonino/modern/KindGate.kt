@@ -62,8 +62,9 @@ object KindGate {
         // Its scores, steadied towards your usual score (two of your usual score in with them).
         val base = (st.scores.sum() + 2 * mean) / (st.scores.size + 2)
         val rare = st.watched.toDouble() / most < 0.15 && st.scores.size < 3
-        // Rarely watched and not scored above your usual: off the Top 10, as a kind you don't watch.
-        if (st.watched.toDouble() / all.values.sumOf { it.watched }.coerceAtLeast(1) < 0.08 && base < mean + 0.3)
+        // Rarely watched and scored below your usual: off the Top 10, as a kind you don't watch. Never a kind
+        // you've scored three or more of, or score at your usual or above (your sports documentaries, say).
+        if (st.scores.size < 3 && st.watched.toDouble() / all.values.sumOf { it.watched }.coerceAtLeast(1) < 0.08 && base < mean - 0.3)
             return Predict.Kind(kind, base - 1.5, true, "$kind: not your usual kind")
         val score = base - (if (rare) 1.0 else 0.0) - minOf(2.0, 0.7 * st.stopped)
         val label = when {

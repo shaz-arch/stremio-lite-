@@ -23,7 +23,8 @@ fun ForYouTag(id: String, type: String, genres: List<String>, year: String, rati
             val g = runCatching { Predicted.of(tt, genres.map { it.lowercase() }, year, rating) }.getOrNull()
             when {
                 g == null -> "Not sure yet"
-                g.capped -> "Not your usual kind"
+                g.capped -> g.parts.firstOrNull { it.key == "kind" }?.label?.substringAfter(": ", "")?.ifEmpty { null }?.replaceFirstChar { it.uppercase() }
+                    ?: g.parts.firstOrNull { it.key == "kind" }?.label ?: "Not your usual kind"
                 g.sure -> "For you · ${g.percent}%"
                 else -> "Not sure yet · ${g.percent}%"
             }
