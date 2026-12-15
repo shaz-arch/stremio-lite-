@@ -16,10 +16,12 @@ import app.stremiolite.Predict
  * turn and guessed from the rest, then the guess is set against the score you gave it.
  *  A: the Taste lab's % (kind, taste map, closeness, rating, how new);
  *  B: your groups (the group it's in, and how alike it is to that group's titles: genres, keywords, people);
- *  C: the two together.
+ *  C: the two together;
+ *  D: your tags (each scored title gives its score to each of its tags; a title is guessed from the averages
+ *     of the tags it shares, the ones on few of your titles counting most).
  */
 object ScoreTest {
-    class Row(val name: String, val actual: Double, val a: Double?, val b: Double?) {
+    class Row(val name: String, val actual: Double, val a: Double?, val b: Double?, val d: Double? = null, val why: String = "") {
         val c: Double? get() = when { a != null && b != null -> (a + b) / 2; else -> a ?: b }
     }
     class Stat(val name: String, val n: Int, val mae: Double, val within1: Int, val said8: Int, val said8Right: Int, val loved: Int, val lovedFound: Int)
@@ -42,6 +44,7 @@ object ScoreTest {
     private fun work(): List<Row> {
         val ranks = RankModel.all()
         val known = Predicted.knownNow()
+        val tagsOf = ranks.associate { it.id to TagBoard.tags(it.id) }
         val modernFrom = ProfileModel.written()?.modernFrom ?: 0
         return ranks.map { r ->
             val k = known.filter { it.id != r.id }
@@ -70,12 +73,15 @@ object ScoreTest {
                 near.filter { it.second >= 0.55 }.maxOfOrNull { (m, c) -> m.score - (1 - c) * 3 }?.let { if (it > g) g = it }
                 g
             }.getOrNull()
-            Row(Predicted.named(r.name, r.year), r.score, a, b)
+            // D: your tags, from every other scored title.
+            val board = TagBoard.board(ranks.filter { it.id != r.id }.map { it.score to tagsOf[it.id].orEmpty() })
+            val d = TagBoard.guess(tagsOf[r.id].orEmpty(), board)
+            Row(Predicted.named(r.name, r.year), r.score, a, b, d?.first, d?.second.orEmpty())
         }
     }
 
     fun stats(rows: List<Row>): List<Stat> = listOf<Pair<String, (Row) -> Double?>>(
-        "A · Taste lab %" to { it.a }, "B · Your groups" to { it.b }, "C · both" to { it.c },
+        "A · Taste lab %" to { it.a }, "B · Your groups" to { it.b }, "C · A and B" to { it.c }, "D · Your tags" to { it.d },
     ).map { (name, f) ->
         val got = rows.mapNotNull { r -> f(r)?.let { r to it } }
         Stat(name, got.size,
@@ -94,7 +100,7 @@ fun ScoreTestScreen(tv: Boolean) {
     androidx.compose.runtime.LaunchedEffect(Unit) { if (ScoreTest.rows == null) ScoreTest.run() }
     YouList(tv, ScoreTestPage.list) {
         item { ScreenTop("Which score is right?", tv, back = { Pages.back() },
-            line = "Each title you've scored is hidden in turn and guessed from the rest. A: the Taste lab's % (kind, taste map, closeness, rating, how new). B: your groups (its group, and how alike it is to that group's titles). C: both.") }
+            line = "Each title you've scored is hidden in turn and guessed from the rest. A: the Taste lab's % (kind, taste map, closeness, rating, how new). B: your groups (its group, and how alike it is to that group's titles). C: A and B. D: your tags (the averages of the tags it shares with your titles).") }
         item { ListLine(if (ScoreTest.running) "Testing…" else "Test again", "${RankModel.all().size} scored titles", tv) { ScoreTest.run() } }
         if (rows != null) {
             ScoreTest.stats(rows).forEach { s -> item(key = s.name) {
@@ -109,11 +115,59 @@ fun ScoreTestScreen(tv: Boolean) {
                     }
                 }
             } }
-            item { Text("Each title: your score, then A · B · C", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text) }
+            item { Text("Each title: your score, then A · B · C · D", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text) }
             fun f(d: Double?) = d?.let { "%.1f".format(java.util.Locale.UK, it) } ?: "–"
-            rows.sortedByDescending { r -> listOfNotNull(r.a, r.b).maxOfOrNull { kotlin.math.abs(it - r.actual) } ?: 0.0 }.forEach { r ->
-                item(key = "r:" + r.name) { ListLine(r.name, "${f(r.actual)}   ·   A ${f(r.a)}  B ${f(r.b)}  C ${f(r.c)}", tv) {} }
+            rows.sortedByDescending { r -> listOfNotNull(r.a, r.b, r.d).maxOfOrNull { kotlin.math.abs(it - r.actual) } ?: 0.0 }.forEach { r ->
+                item(key = "r:" + r.name) { ListLine(r.name + (if (r.why.isNotEmpty()) "\nD from: " + r.why else ""), "${f(r.actual)}   ·   A ${f(r.a)}  B ${f(r.b)}  C ${f(r.c)}  D ${f(r.d)}", tv) {} }
             }
         }
+    }
+}
+
+
+/**
+ * Your tags: each title you've scored gives its score to each of its tags (TMDB's genres and keywords, its
+ * main people, the themes on your taste map). Each tag keeps an average and a count. A title is guessed from
+ * the tags it shares: the ones on few of your titles count most (they tell titles apart), the ones on most of
+ * them hardly at all (they only say your usual score), genres a little less than keywords.
+ */
+object TagBoard {
+    class Tag(val avg: Double, val n: Int)
+    class Board(val tags: Map<String, Tag>, val mean: Double, val titles: Int)
+
+    /** A title's tags: "g:drama", "k:basketball", "p:michael jordan", "t:power". */
+    fun tags(id: String): Set<String> {
+        val f = app.stremiolite.Facts.known(id)
+        val out = HashSet<String>()
+        f?.genres?.forEach { out += "g:" + it.lowercase() }
+        f?.keywords?.forEach { out += "k:" + it.lowercase() }
+        (f?.people.orEmpty().take(6) + app.stremiolite.Interests.people(id).orEmpty().take(6)).forEach { out += "p:" + it.lowercase() }
+        TasteSummary.themes()[id]?.split(" · ")?.forEach { if (it.isNotBlank()) out += "t:" + it.lowercase() }
+        return out
+    }
+
+    fun board(scored: List<Pair<Double, Set<String>>>): Board {
+        val mean = scored.map { it.first }.takeIf { it.isNotEmpty() }?.average() ?: 7.0
+        val sums = HashMap<String, Pair<Double, Int>>()
+        scored.forEach { (s, tags) -> tags.forEach { t -> val (a, n) = sums[t] ?: (0.0 to 0); sums[t] = (a + s) to (n + 1) } }
+        // A tag from one title counts a little less than one several back up: its average is steadied
+        // slightly towards your usual score (a single 10 reads as about 9.5).
+        return Board(sums.mapValues { (_, v) -> Tag((v.first + 0.3 * mean) / (v.second + 0.3), v.second) }, mean, scored.size)
+    }
+
+    /** The guess for a title with these [tags], and the tags that carried it most; null with none in common. */
+    fun guess(tags: Set<String>, b: Board): Pair<Double, String>? {
+        val shared = tags.mapNotNull { t -> b.tags[t]?.let { t to it } }
+        if (shared.isEmpty()) return null
+        var sum = 0.0; var w = 0.0
+        val weights = shared.map { (t, tag) ->
+            val share = tag.n.toDouble() / b.titles.coerceAtLeast(1)
+            val x = (1.0 / kotlin.math.sqrt(tag.n.toDouble())) * (if (share > 0.4) 0.2 else 1.0) * (if (t.startsWith("g:")) 0.5 else 1.0)
+            sum += x * tag.avg; w += x
+            Triple(t, tag, x)
+        }
+        val why = weights.sortedByDescending { it.third * kotlin.math.abs(it.second.avg - b.mean) }.take(3)
+            .joinToString(", ") { it.first.substringAfter(':') + " " + "%.1f".format(java.util.Locale.UK, it.second.avg) }
+        return (sum / w) to why
     }
 }
