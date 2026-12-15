@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -356,7 +357,15 @@ class PlayerActivity : ComponentActivity() {
         }
         setContent {
             androidx.compose.runtime.CompositionLocalProvider(LocalTv provides tv) {
-                PlayerScreen(v, r)
+                // The whole screen fades in from black on opening (the bars and lines with it); the picture
+                // itself stays covered until its first frame, then fades in too.
+                var on by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                androidx.compose.runtime.LaunchedEffect(Unit) { on = true }
+                val all by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(1_200), label = "open")
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = all }) { PlayerScreen(v, r) }
+                    if (all < 0.999f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 1f - all)))
+                }
             }
         }
         tick()

@@ -420,21 +420,25 @@ private fun Hero(onOpen: (Meta) -> Unit) {
     var at by remember { mutableIntStateOf(0) }
     // A trailer on its way or playing holds the card on its title; it turns over once it's done.
     var looking by remember { mutableStateOf(false) }
+    var touched by remember { mutableStateOf(0L) }
     val (t, label) = picks[at % picks.size]
     val (id, type, name) = t
     LaunchedEffect(picks.size) {
         while (true) {
             kotlinx.coroutines.delay(6_000)
             while (looking || (TrailerPlayer.place == "hero" && TrailerPlayer.titleId != null)) kotlinx.coroutines.delay(400)
+            if (System.currentTimeMillis() - touched < 8_000L) continue
             at = (at + 1) % picks.size
         }
     }
     // The title on the card: after a moment, its trailer plays in the card (on Wi-Fi, You › Watching).
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val titleOpen = TitleOpen.id != null
-    LaunchedEffect(id, titleOpen, TrailerPreviews.on) {
+    LaunchedEffect(id, titleOpen, TrailerPreviews.on, HeroTrailers.on) {
         looking = false
         if (titleOpen) return@LaunchedEffect
+        // Trailers on the billboard: off unless switched on (Settings › Browse); it just turns over the pictures.
+        if (!HeroTrailers.on) { TrailerPlayer.stopIf("hero"); return@LaunchedEffect }
         if (TrailerPlayer.take(id, "hero")) return@LaunchedEffect
         TrailerPlayer.stopIf("hero", "title")
         if (!id.startsWith("tt") || !TrailerPreviews.allowedNow(ctx, false)) return@LaunchedEffect
@@ -451,7 +455,11 @@ private fun Hero(onOpen: (Meta) -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     val wide = if (id.startsWith("tt")) "https://images.metahub.space/background/medium/$id/img" else ""
     val meta = Meta(id, type, name, "", "", "", emptyList(), "", poster = Library.poster(id))
-    Box(Modifier.fillMaxWidth().height(190.dp).clip(shape).background(Ink.raised).clickable { onOpen(meta) }) {
+    Box(Modifier.fillMaxWidth().height(190.dp).clip(shape).background(Ink.raised)
+        .then(if (picks.size < 2) Modifier else Modifier.swipeSides(
+            prev = { touched = System.currentTimeMillis(); TrailerPlayer.stopIf("hero"); at = (at - 1 + picks.size) % picks.size },
+            next = { touched = System.currentTimeMillis(); TrailerPlayer.stopIf("hero"); at = (at + 1) % picks.size }))
+        .clickable { onOpen(meta) }) {
         if (ours) TrailerSurface(Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().then(if (ours) Modifier.graphicsLayer { alpha = veil } else Modifier)) {
             if (wide.isNotEmpty()) AsyncImage(model = wide, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

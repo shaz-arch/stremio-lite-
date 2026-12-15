@@ -362,6 +362,7 @@ object MyQueue {
             r.onSuccess { (got, fresh) ->
                 fresh?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.forEach { AccountLibrary.took(it) } }
                 checkNote = if (got.isEmpty()) "Checked: nothing new yet." else "Checked: ${got.size} ready ✓ (see Ready)"
+                app.stremiolite.DebugLog.add("Waiting check (app open): " + if (got.isEmpty()) "nothing new" else "${got.size} now available: " + got.joinToString(", ") { it.name })
             }.onFailure { checkNote = "Couldn't check: " + Http.describe(it) }
         }
     }
@@ -1819,16 +1820,25 @@ private fun billboard(all: Map<WFolder, List<Queue.Item>>): List<Slide> {
 @Composable
 private fun Billboard(slides: List<Slide>, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
     val onTv = LocalTv.current
-    var at by remember(slides.size) { mutableStateOf(0) }
+    var at by remember { mutableStateOf(0) }
     var held by remember { mutableStateOf(false) }
+    // A swipe (phone) turns it by hand; it carries on by itself a little after.
+    var touched by remember { mutableStateOf(0L) }
     LaunchedEffect(slides.size, held) {
         if (slides.size < 2 || held) return@LaunchedEffect
         // A TV turns it more slowly (each turn decodes a wide picture).
-        while (true) { kotlinx.coroutines.delay(if (onTv) 10_000L else 6_000L); at = (at + 1) % slides.size }
+        while (true) {
+            kotlinx.coroutines.delay(if (onTv) 10_000L else 6_000L)
+            if (System.currentTimeMillis() - touched < 8_000L) continue
+            at = (at + 1) % slides.size
+        }
     }
     val shape = RoundedCornerShape(16.dp)
     val ring = rememberFocus()
-    val s = slides.getOrNull(at.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))
+    val s = slides.getOrNull(if (slides.isEmpty()) 0 else at % slides.size)
+    // The picture changes only when the slide does (the list is made afresh as the Basket changes, and each
+    // new copy of the same slide used to start the fade again: the flicker).
+    val shownKey = s?.let { it.id.ifEmpty { it.label + it.name } }
     var moreLit by remember { mutableStateOf(false) }
     LaunchedEffect(ring.on) { if (!ring.on) moreLit = false }
     fun openShown() { s?.let { x -> x.open?.invoke() ?: onOpen(Meta(x.id, x.type, x.name, "", "", "", emptyList(), "", poster = Library.poster(x.id))) } }
@@ -1856,8 +1866,12 @@ private fun Billboard(slides: List<Slide>, pad: androidx.compose.ui.unit.Dp, onO
                     else -> false
                 }
             }
+            .then(if (onTv || slides.size < 2) Modifier else Modifier.swipeSides(
+                prev = { touched = System.currentTimeMillis(); at = (at - 1 + slides.size) % slides.size },
+                next = { touched = System.currentTimeMillis(); at = (at + 1) % slides.size }))
             .combinedClickable(onClick = { press() }, onLongClick = { Pages.open(TasteLabPage) })) {
-            androidx.compose.animation.Crossfade(s, animationSpec = Motion.fade(900), label = "picked") { x ->
+            androidx.compose.animation.Crossfade(shownKey, animationSpec = Motion.fade(900), label = "picked") { k ->
+                val x = slides.firstOrNull { it.id.ifEmpty { it.label + it.name } == k }
                 Box(Modifier.fillMaxSize()) {
                     if (x != null && x.id.isEmpty()) {
                         // A trend: words on the card.
@@ -1886,8 +1900,9 @@ private fun Billboard(slides: List<Slide>, pad: androidx.compose.ui.unit.Dp, onO
             }
             if (slides.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 slides.indices.forEach { i ->
-                    val w by androidx.compose.animation.core.animateDpAsState(if (i == at && !moreLit) 18.dp else 6.dp, Motion.glide(300), label = "dot")
-                    Box(Modifier.width(w).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i == at && !moreLit) Ink.amber else Ink.onScrim.copy(alpha = 0.5f)))
+                    val cur = i == at % slides.size && !moreLit
+                    val w by androidx.compose.animation.core.animateDpAsState(if (cur) 18.dp else 6.dp, Motion.glide(300), label = "dot")
+                    Box(Modifier.width(w).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (cur) Ink.amber else Ink.onScrim.copy(alpha = 0.5f)))
                 }
             }
         }

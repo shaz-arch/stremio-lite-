@@ -98,6 +98,11 @@ object WaitingCheck {
         runCatching { feed(c, key, told) }
         val now = System.currentTimeMillis()
         runCatching { HomeModel.dir?.let { java.io.File(it, "waiting-checked").writeText(now.toString()); java.io.File(it, "background-ran").writeText(now.toString()) } }
+        // Said in the Debug log (this device's), so when a title became ready can be seen afterwards.
+        runCatching {
+            app.stremiolite.DebugLog.add("Background check: " + (if (ready.isEmpty()) "nothing new in Waiting" else "${ready.size} now available: " + ready.joinToString(", ") { it.name }) +
+                (if (told.isNotEmpty()) " · ${told.size} new episode alerts" else "") + " (notified)".takeIf { ready.isNotEmpty() }.orEmpty())
+        }
         return listOfNotNull(
             if (ready.isEmpty()) "nothing new in Waiting" else "${ready.size} now available",
             told.size.takeIf { it > 0 }?.let { "$it new episode alerts" },

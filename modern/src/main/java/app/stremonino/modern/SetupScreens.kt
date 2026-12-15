@@ -366,6 +366,7 @@ private fun Step(i: Int, tv: Boolean) {
             "home" -> {
                 note("Browse and the Index: order, folders and hidden rows.")
                 line("Arrange Browse", "›", tv) { ArrangeModel.start(); Pages.open(ArrangeEditPage(true)) }
+                line("Trailers on the Browse billboard (phone)", if (HeroTrailers.on) "on" else "off", tv) { HeroTrailers.flip() }
                 val hide = Shared.flag("hideWatched")
                 line("Watched films in lists", if (hide) "hidden" else "shown", tv) {
                     Shared.change({ Shared.putFlag("hideWatched", !hide) }) { Setup.changed() }
