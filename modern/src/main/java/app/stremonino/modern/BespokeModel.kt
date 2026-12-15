@@ -154,7 +154,7 @@ object BespokeModel {
         val guesses = HashMap<String, app.stremiolite.Predict.Guess?>()
         val ranked = fresh.filter { it.pick.id.startsWith("tt") && it.pick.id !in down && !(it.pick.type == "movie" && Library.info(it.pick.id)?.filmWatched == true) }
             .mapNotNull { f ->
-                val g = runCatching { Predicted.of(f.pick.id, f.genres.map { it.lowercase() }, f.pick.year) }.getOrNull()
+                val g = runCatching { Predicted.of(f.pick.id, f.genres.map { it.lowercase() }, f.pick.year, lang = f.lang) }.getOrNull()
                 if (g != null && g.sure && g.percent < 30) return@mapNotNull null
                 // The kind gate: a kind you don't watch never makes your Top 10.
                 if (g?.capped == true) return@mapNotNull null
@@ -165,11 +165,24 @@ object BespokeModel {
             }.sortedByDescending { it.third }
         val top = ArrayList<Triple<app.stremiolite.ForYou.Fresh, TasteScore.Match, Double>>()
         var comingCount = 0
+        // Your taste map as a filter: a title Gemini has shaped has to fit your map better than average. Not
+        // shaped yet: only if there aren't ten that are (they're shaped once a day, with Taste map picks).
+        val mapOn = runCatching { TasteSummary.fitter() }.getOrNull() != null
+        val later = ArrayList<Triple<app.stremiolite.ForYou.Fresh, TasteScore.Match, Double>>()
         for (t in ranked) {
+            if (top.size >= 10) break
+            val fit = if (mapOn) MapFit.fit(t.first.pick.id) else null
+            if (mapOn && fit != null && fit < 0.5f) continue
+            if (mapOn && fit == null) { later += t; continue }
+            if (t.first.coming) { if (comingCount >= 3) continue; comingCount++ }
+            top += t
+        }
+        for (t in later) {
             if (top.size >= 10) break
             if (t.first.coming) { if (comingCount >= 3) continue; comingCount++ }
             top += t
         }
+        top.sortByDescending { it.third }
         val moved = Top10Moves.moves(top.map { it.first.pick.id })
         val new = top.mapIndexed { i, (f, m, _) ->
             val g = guesses[f.pick.id]

@@ -130,7 +130,7 @@ object ForYou {
      * cinemas", "new on streaming", "new episodes", "trending"), its date and how popular it is.
      */
     class Fresh(val pick: Pick, val genres: List<String>, val note: String, val date: String = "", val popularity: Double = 0.0,
-                val coming: Boolean = false)
+                val coming: Boolean = false, /** Its original language ("en", "hi", "ko"). */ val lang: String = "")
     @Volatile private var fresh: Pair<Long, List<Fresh>>? = null
 
     private val SHORT_MONTH = java.text.SimpleDateFormat("d MMM", java.util.Locale.UK)
@@ -169,7 +169,7 @@ object ForYou {
                 val r = Rec(o.optLong("id").toString(), if (tv) "tv" else "movie", name, date.take(4))
                 val g = o.optJSONArray("genre_ids")?.let { ids -> (0 until ids.length()).mapNotNull { TasteScore.genre(ids.optInt(it)) } }.orEmpty()
                 val p = runCatching { pick(key, r) }.getOrNull() ?: return@forEach
-                if (p.id !in out) out[p.id] = Fresh(p, g, src.note(o), date, o.optDouble("popularity", 0.0), coming)
+                if (p.id !in out) out[p.id] = Fresh(p, g, src.note(o), date, o.optDouble("popularity", 0.0), coming, o.optString("original_language"))
             }
         }
         val list = out.values.toList()
@@ -180,7 +180,7 @@ object ForYou {
     private fun store(list: List<Fresh>) = runCatching {
         val a = JSONArray()
         list.forEach { f ->
-            a.put(pj(f.pick).put("genres", JSONArray(f.genres)).put("note", f.note).put("date", f.date).put("pop", f.popularity).put("coming", f.coming))
+            a.put(pj(f.pick).put("genres", JSONArray(f.genres)).put("note", f.note).put("date", f.date).put("pop", f.popularity).put("coming", f.coming).put("lang", f.lang))
         }
         Platform.storage.edit("fresh", mapOf("list" to JSONObject().put("at", System.currentTimeMillis()).put("items", a).toString()))
     }
@@ -191,7 +191,7 @@ object ForYou {
         o.getLong("at") to (0 until a.length()).map { i ->
             val x = a.getJSONObject(i)
             val g = x.optJSONArray("genres")?.let { ga -> (0 until ga.length()).map { ga.optString(it) } }.orEmpty()
-            Fresh(pr(x), g, x.optString("note"), x.optString("date"), x.optDouble("pop", 0.0), x.optBoolean("coming"))
+            Fresh(pr(x), g, x.optString("note"), x.optString("date"), x.optDouble("pop", 0.0), x.optBoolean("coming"), x.optString("lang"))
         }
     }.getOrNull()
 

@@ -8,13 +8,17 @@ import app.stremiolite.Predict
  * you, from what you've scored and watched, and what you've put down as Not for me.
  *  - a kind you watch and score well: its scores (steadied towards your usual score);
  *  - a kind you rarely watch: pulled down a point; each Not for me in it, a little more;
- *  - a kind you've never watched, or mostly stop: capped ("not your usual kind"): 50% at most, never in a Top 10.
+ *  - a kind you've never watched, or mostly stop, or rarely watch and don't score above your usual: capped
+ *    ("not your usual kind"): 50% at most, never in a Top 10;
+ *  - a language you've never watched a title in (Hindi, Korean…): capped the same way.
  */
 object KindGate {
     class Stat(val scores: List<Double>, val watched: Int, val stopped: Int)
 
     @Volatile private var cached: Pair<Long, Map<String, Stat>>? = null
     @Volatile private var meanCached = 7.0
+    /** The original languages of what you've scored and watched, and how many titles' languages are known. */
+    @Volatile private var langs: Pair<Set<String>, Int> = emptySet<String>() to 0
 
     private fun stats(): Map<String, Stat> {
         cached?.let { if (System.currentTimeMillis() - it.first < 30_000) return it.second }
@@ -31,17 +35,25 @@ object KindGate {
             }
         }
         NotForMe.ids().forEach { id -> Kinds.of(id)?.let { k -> stopped[k] = (stopped[k] ?: 0) + 1 } }
+        val seenLangs = (ranks.map { it.id } + runCatching { app.stremiolite.AccountLibrary.infos().filter { it.filmWatched || it.lastWatched > 0 }.map { it.id } }.getOrDefault(emptyList()))
+            .distinct().mapNotNull { app.stremiolite.Facts.known(it)?.lang?.takeIf { l -> l.isNotBlank() } }
+        langs = seenLangs.toSet() to seenLangs.size
         val out = (scores.keys + watched.keys + stopped.keys).associateWith { k -> Stat(scores[k].orEmpty(), watched[k] ?: 0, stopped[k] ?: 0) }
         cached = System.currentTimeMillis() to out
         return out
     }
 
     /** The kind of [id] (its facts, else [genres]) and how it goes for you; null when its kind isn't known. */
-    fun of(id: String, genres: List<String> = emptyList()): Predict.Kind? {
+    fun of(id: String, genres: List<String> = emptyList(), lang: String = ""): Predict.Kind? {
         val kind = Kinds.of(id) ?: genres.takeIf { it.isNotEmpty() }?.let { Kinds.of(it, app.stremiolite.Flavour.known(id).orEmpty()) } ?: return null
-        if (kind == "Other") return null
         val all = stats()
         if (all.isEmpty()) return null
+        // A language you don't watch in (once enough titles' languages are known to say).
+        val l = lang.ifBlank { app.stremiolite.Facts.known(id)?.lang.orEmpty() }
+        val (mine, known) = langs
+        if (l.isNotBlank() && l != "en" && known >= 5 && l !in mine)
+            return Predict.Kind(kind, meanCached - 2.5, true, "Not your usual language")
+        if (kind == "Other") return null
         val mean = meanCached
         val st = all[kind]
         val most = all.values.maxOf { it.watched }.coerceAtLeast(1)
@@ -50,6 +62,9 @@ object KindGate {
         // Its scores, steadied towards your usual score (two of your usual score in with them).
         val base = (st.scores.sum() + 2 * mean) / (st.scores.size + 2)
         val rare = st.watched.toDouble() / most < 0.15 && st.scores.size < 3
+        // Rarely watched and not scored above your usual: off the Top 10, as a kind you don't watch.
+        if (st.watched.toDouble() / all.values.sumOf { it.watched }.coerceAtLeast(1) < 0.08 && base < mean + 0.3)
+            return Predict.Kind(kind, base - 1.5, true, "$kind: not your usual kind")
         val score = base - (if (rare) 1.0 else 0.0) - minOf(2.0, 0.7 * st.stopped)
         val label = when {
             rare -> "$kind: rarely yours"

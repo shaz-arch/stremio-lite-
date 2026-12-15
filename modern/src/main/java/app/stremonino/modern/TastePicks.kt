@@ -77,7 +77,8 @@ object TastePicks {
         val pool = app.stremiolite.ForYou.fresh(key, region)
             .filter { f -> f.pick.id.startsWith("tt") && f.pick.id !in scored && f.pick.id !in onMap }
             .filter { f -> Library.info(f.pick.id)?.let { it.filmWatched || it.lastWatched > 0 } != true }
-            .sortedByDescending { it.popularity }.take(60)
+            .filter { f -> KindGate.of(f.pick.id, f.genres.map { it.lowercase() }, f.lang)?.capped != true }
+            .sortedByDescending { it.popularity }.take(120)
         if (pool.isEmpty()) return null
         val titles = pool.map { TasteMap.Title(it.pick.id, it.pick.type, it.pick.name, it.pick.year) }
         val shapes = HashMap<String, String>()
@@ -86,7 +87,7 @@ object TastePicks {
         // The kind gate: a kind you don't watch is left out here too.
         val kindOf = HashMap<String, String?>()
         val scoredPool = pool.mapNotNull { f ->
-            val gate = KindGate.of(f.pick.id, f.genres.map { it.lowercase() })
+            val gate = KindGate.of(f.pick.id, f.genres.map { it.lowercase() }, f.lang)
             if (gate?.capped == true) return@mapNotNull null
             kindOf[f.pick.id] = gate?.name
             val sh = shapes[f.pick.id]?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return@mapNotNull null

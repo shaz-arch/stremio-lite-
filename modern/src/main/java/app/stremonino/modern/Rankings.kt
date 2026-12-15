@@ -580,7 +580,7 @@ object Predicted {
         listOfNotNull(if (e.rank > 0) e.rank.toString() + (if (e.moved.isNotEmpty()) " ${e.moved}" else "") else null,
             mark(e.id, e.year), e.note.ifEmpty { null }).joinToString(" · ")
 
-    fun of(id: String, extraTags: List<String> = emptyList(), year: String = "", rating: String = ""): app.stremiolite.Predict.Guess? {
+    fun of(id: String, extraTags: List<String> = emptyList(), year: String = "", rating: String = "", lang: String = ""): app.stremiolite.Predict.Guess? {
         if (RankModel.of(id) != null) return null
         // The blend: kind (the gate), taste map, closeness, rating, era (the era as your profile has it).
         val known = known()
@@ -588,7 +588,7 @@ object Predicted {
         val g = app.stremiolite.Predict.guess(id, app.stremiolite.Flavour.known(id).orEmpty() + extraTags,
             app.stremiolite.Interests.people(id).orEmpty(), known, app.stremiolite.Predict.bias(), app.stremiolite.Embed.known(id),
             year.take(4).toIntOrNull(), app.stremiolite.Predict.merit(id, rating), ProfileModel.written()?.modernFrom ?: 0,
-            { k -> RankModel.of(k)?.name }, KindGate.of(id, extraTags), MapFit.part(id, mean)) ?: return null
+            { k -> RankModel.of(k)?.name }, KindGate.of(id, extraTags, lang), MapFit.part(id, mean)) ?: return null
         runCatching { app.stremiolite.Predict.noted(id, g) }
         return g
     }
