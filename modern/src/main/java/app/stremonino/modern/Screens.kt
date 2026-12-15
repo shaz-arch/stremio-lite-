@@ -131,7 +131,7 @@ fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
             }
         }
         val kind = if (tv) "" else BrowseFocus.kind
-        items(HomeModel.rows.filter { kind.isEmpty() || it.catalog.type == kind }, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
+        items(HomeModel.rows.filter { (kind.isEmpty() || it.catalog.type == kind) && !NowRows.hidden(it) }, key = { it.key }) { row -> RowOfPosters(row, tv, pad, marks, onOpen) }
     }
     }
     }
