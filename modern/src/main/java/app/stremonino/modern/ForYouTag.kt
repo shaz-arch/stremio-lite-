@@ -69,7 +69,28 @@ object YourSimilar {
         cached?.let { if (it.first == at) return it.second }
         return RankModel.all().mapNotNull { r -> facts(r.id)?.let { r to it } }.also { cached = at to it }
     }
-    fun forget() { cached = null }
+    fun forget() { cached = null; gaveUp = null }
+
+    // Not for me: what you started and stopped, and "Everyone loves it, not me". A score you gave says more than either.
+    @Volatile private var gaveUp: Pair<Pair<Int, Int>, List<Pair<String, app.stremiolite.Alike.Title>>>? = null
+    private fun notMine(): List<Triple<String, String, String>> {
+        val scored = RankModel.all().mapTo(HashSet()) { it.id }
+        return (NotForMe.items().map { Triple(it.id, it.type, it.name) } + YourLists.of("notme").map { Triple(it.id, it.type, it.name) })
+            .filter { it.first.startsWith("tt") && it.first !in scored }.distinctBy { it.first }
+    }
+    private fun stopped(): List<Pair<String, app.stremiolite.Alike.Title>> {
+        val at = (Library.version + NotForMe.version + YourLists.version) to FactsModel.version
+        gaveUp?.let { if (it.first == at) return it.second }
+        return notMine().mapNotNull { (id, _, name) -> facts(id)?.let { name to it } }.also { gaveUp = at to it }
+    }
+
+    /** The titles that weren't for you that [id] is like, by the same rules, each with what they share. */
+    fun against(id: String): List<Pair<String, app.stremiolite.Alike.Link>> {
+        val mine = facts(id) ?: return emptyList()
+        val self = app.stremiolite.Facts.known(id)?.name
+        return stopped().filter { it.first != self }.map { (n, t) -> n to app.stremiolite.Alike.link(mine, t) }.filter { it.second.passes }
+            .sortedByDescending { it.second.things.size }
+    }
 
     /** Every scored title that shares anything specific with [id], the most in common first. */
     fun all(id: String): List<Near> {
@@ -79,8 +100,13 @@ object YourSimilar {
             .sortedWith(compareByDescending<Near> { it.link.passes }.thenByDescending { it.link.shelf }.thenByDescending { it.link.things.size }.thenByDescending { it.score })
     }
 
-    /** The one [id] is most like that you scored well, or null. */
-    fun best(id: String): Near? = all(id).firstOrNull { it.link.passes && it.score >= LIKED }
+    /** The one [id] is most like that you scored well; null with none, or when it's closer to what wasn't for you. */
+    fun best(id: String): Near? {
+        if (NotForMe.has(id)) return null
+        val liked = all(id).filter { it.link.passes && it.score >= LIKED }
+        if (liked.isEmpty() || app.stremiolite.Alike.held(liked.map { it.link.things.size }, against(id).map { it.second.things.size })) return null
+        return liked.first()
+    }
 
     /** ("Your kind of thing", "Like The Last Dance 10 · basketball, NBA"), ("You scored 8.5", ""), or null. */
     fun line(id: String): Pair<String, String>? {
@@ -94,7 +120,7 @@ object YourSimilar {
     private val asked = java.util.Collections.synchronizedSet(HashSet<String>())
     suspend fun ready() {
         val todo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            RankModel.all().filter { it.id !in asked && !full(it.id) }.map { it.id to it.type }
+            (RankModel.all().map { it.id to it.type } + notMine().map { it.first to it.second }).filter { it.first !in asked && !full(it.first) }
         }
         if (todo.isEmpty() || Shared.text("tmdbKey").isBlank()) return
         todo.forEach { asked += it.first }
@@ -151,13 +177,15 @@ object KindCheckPage : Page() {
         val best = YourSimilar.best(id)
         val shelves = app.stremiolite.Alike.shelves(f.genres, f.keywords, f.name, f.about, f.cert, f.lang)
         // The link asked for (Break Point), or any you scored well.
-        val found = if (c.like.isEmpty()) best else near.firstOrNull { it.link.passes && it.name.startsWith(c.like) }
+        val found = if (c.like.isEmpty() || best == null) best else near.firstOrNull { it.link.passes && it.name.startsWith(c.like) }
         val detail = "Kind: " + (app.stremiolite.Alike.kind(app.stremiolite.Kinds.of(id), shelves) ?: "?") + (if (shelves.isEmpty()) "" else "\nShelf: " + shelves.joinToString(", ")) +
             (if (f.cert.isEmpty()) "" else "\nAge rating: " + f.cert) + "\nKeywords: " + f.keywords.joinToString(", ").ifEmpty { "none on TMDB" } +
             "\n\nIn common with your scores:\n" + near.take(6).joinToString("\n") { n ->
                 "${n.name} ${YourSimilar.num(n.score)} (${n.kind}): ${n.link.things.joinToString(", ")}" +
                     (if (n.link.passes) " ✓" else if (!n.link.sameKind) " · another kind" else " · not enough")
-            }.ifEmpty { "nothing specific" }
+            }.ifEmpty { "nothing specific" } +
+            YourSimilar.against(id).take(4).let { l -> if (l.isEmpty()) "" else "\n\nLike what wasn't for you:\n" + l.joinToString("\n") { (n, k) -> n + ": " + k.things.joinToString(", ") } +
+                (if (best == null && near.any { it.link.passes && it.score >= 7 }) "\nso the line is held back" else "") }
         return Result(c, (found != null) == c.want, best?.let { YourSimilar.like(it) } ?: "no line", detail)
     }
 }

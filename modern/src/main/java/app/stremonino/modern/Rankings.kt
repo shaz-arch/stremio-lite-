@@ -148,6 +148,16 @@ fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean
     LaunchedEffect(comparing == null) { if (autoFocus || comparing != null) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } } }
     // Saved: said so (its score and place) for a moment, then done.
     var saved by remember(id) { mutableStateOf("") }
+    // What made the difference, asked only when the score is a point or more from IMDb's (1 above, -1 below).
+    var why by remember(id) { mutableStateOf(0) }
+    // Its facts (who made it, what it's about), so that question has real answers to choose from.
+    LaunchedEffect(id) {
+        val tt = id.substringBefore(':')
+        PosterFacts.want(tt, if (type == "movie") "movie" else "series")
+        if (tt.startsWith("tt") && !YourSimilar.full(tt)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { app.stremiolite.Facts.fetch(Shared.text("tmdbKey"), listOf(tt to type), max = 1, full = true) }
+        }
+    }
     fun finish() {
         val me = RankModel.of(id)
         val place = me?.let { m -> RankModel.all().filter { it.type == m.type }.indexOfFirst { it.id == id } + 1 } ?: 0
@@ -159,6 +169,7 @@ fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean
         Text(saved, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.amber)
         return
     }
+    if (why != 0) { WhyQuestion(id, why) { why = 0; finish() }; return }
     val c = comparing
     if (c == null) {
         Text("Your score for $name", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text)
@@ -174,12 +185,14 @@ fun ScoreTitle(id: String, type: String, name: String, year: String, tv: Boolean
             val o = if (ask && n == null && Shared.text("openAskDay") != today) me?.let { RankModel.other(it) }?.also { Shared.putText("openAskDay", today) } else null
             if (me != null && n != null) comparing = me to n
             else if (me != null && o != null) { openAsk = true; comparing = me to o }
-            else finish()
+            else { why = WhyModel.ask(id, type, score); if (why == 0) finish() }
         }
         ScoreDial(score, { score = it }, tv, focus) { save() }
+        Text(app.stremiolite.GuidedRank.word(score), fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.body, color = Ink.text)
+        if (had != null) remember(id) { WhyModel.line(id) }?.let { Text(it, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button("Save", primary = true) { save() }
-            if (had != null) Button("Take it off your rankings", kind = Kind.Quiet) { RankModel.remove(id); finish() }
+            if (had != null) Button("Take it off your rankings", kind = Kind.Quiet) { RankModel.remove(id); WhyModel.remove(id); finish() }
         }
     } else if (openAsk) {
         val (me, n) = c

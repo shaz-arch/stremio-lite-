@@ -77,6 +77,17 @@ object Alike {
         "skateboarding" to "skateboarding|skateboarders?", "ice hockey" to "ice hockey|nhl", "snooker" to "snooker", "gymnastics" to "gymnastics|gymnasts?",
     ).map { (n, r) -> n to Regex("\\b($r)\\b") }
 
+    /**
+     * Whether what you gave up on holds the line back. [liked] and [stopped]: how many things in common with
+     * each title that passes, yours scored well and those that weren't for you. Held when it's closer to one
+     * you stopped than to any you liked, or when two or more you stopped outnumber the ones you liked; one
+     * stopped title on its own doesn't rule out its whole kind.
+     */
+    fun held(liked: List<Int>, stopped: List<Int>): Boolean {
+        if (liked.isEmpty() || stopped.isEmpty()) return false
+        return stopped.max() > liked.max() || (stopped.size >= 2 && stopped.size > liked.size)
+    }
+
     /** "basketball, NBA" */
     fun words(things: List<String>, max: Int = 2): String = things.take(max).joinToString(", ") { t ->
         t.split(' ').joinToString(" ") { if (it in CAPS) it.uppercase() else it }
