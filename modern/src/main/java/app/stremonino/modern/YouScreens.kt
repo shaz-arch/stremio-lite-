@@ -262,6 +262,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             item(key = "catalogue") { CatalogueCards(tv) }
             toggle("Show watched films", !Shared.flag("hideWatched"), tv) { Shared.putFlag("hideWatched", !Shared.flag("hideWatched")); Shared.send(); ver++ }
             if (!tv) toggle("Trailers on the Browse billboard", HeroTrailers.on, tv) { HeroTrailers.flip(); ver++ }
+            line("Ratings on titles", "which sources, and their order ›", tv) { Pages.open(RatingsPage) }
             // The rating filter: an IMDb rating to keep to, and where it applies.
             @Suppress("UNUSED_VARIABLE") val rv = RatingFilter.version
             choice("Rating filter (IMDb)", RatingFilter.label(), tv) { RatingFilter.nextMin() }

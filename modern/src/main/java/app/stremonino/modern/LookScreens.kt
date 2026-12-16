@@ -124,7 +124,7 @@ private fun LazyListScope.part(text: String) = item {
 
 // ── Ratings ───────────────────────────────────────────────────────────
 
-/** You › Look › Ratings: which scores, in what order, vote counts, percentages (shared with Classic). */
+/** You › Catalogue › Ratings on titles, and Choose ratings in a title's Score panel: which scores, in what order, vote counts, percentages (shared with Classic). */
 object RatingsPage : Page()
 
 @Composable

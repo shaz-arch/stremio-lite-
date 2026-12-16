@@ -147,6 +147,12 @@ fun Shell(tv: Boolean, onSignOut: () -> Unit) {
             return
         }
     }
+    // Choose ratings, from a title's Score panel: the same.
+    if (title != null && Pages.stack.lastOrNull() === RatingsPage) {
+        BackHandler { Pages.back() }
+        RatingsScreen(tv)
+        return
+    }
     Box(Modifier.fillMaxSize()) {
         // The screen beneath stays as it was (its scroll, its place) while a title is open over it.
         // Back from a title (TV): the remote goes back where it was, by the screens' own route memory.

@@ -1175,20 +1175,54 @@ private fun StreamCard(text: String, detail: String, mark: String, picked: Boole
  * Where it fits: the four tiers (the suggested one marked, with why), the optional whens, and Like or
  * Not for me (until the after-watch survey takes their place). Each press counts at once.
  */
-/** Score: out of 10, in halves (and the chance you'll love it, while it's unscored). */
+/** Score: your own, out of 10 in halves; under it, what everyone else gave it (the sources you chose). */
 @Composable
 private fun ScorePanel(id: String, type: String, name: String, f: Full?, say: (String) -> Unit, close: () -> Unit) {
-    // Unscored: the chance (when sure) and what it's made of, so you can see why.
-    val line = remember(id) {
-        if (RankModel.of(id) != null) null else {
-            val g = Predicted.of(id, f?.genres.orEmpty().map { it.lowercase() }, f?.year.orEmpty(), f?.rating.orEmpty())
-            val head = TitleChance.line(id, f?.genres.orEmpty(), f?.year.orEmpty(), f?.rating.orEmpty())?.ifEmpty { null } ?: (if (g != null) "Not sure yet" else null)
-            listOfNotNull(head, g?.why?.ifEmpty { null }).joinToString("  ·  ").ifEmpty { null }
+    PanelShell("Score · $name", if (LocalTv.current) "Out of 10, in halves: Left and Right, then OK" else "Out of 10, in halves", close) {
+        ScoreTitle(id, type, name, f?.year?.take(4).orEmpty(), LocalTv.current) { msg -> say(msg); close() }
+        OtherRatings(id.substringBefore(':'), f?.type ?: type, f?.rating.orEmpty()) { close(); Pages.open(RatingsPage) }
+    }
+}
+
+/**
+ * The title's ratings from MDBList, in the sources and order set in Ratings (shared with Classic), two to a
+ * row. [imdb]: the rating its details carry, shown on its own without a key or when MDBList has nothing.
+ */
+@Composable
+private fun OtherRatings(id: String, type: String, imdb: String, choose: () -> Unit) {
+    val key = Shared.text("mdblistKey")
+    var got by remember(id) { mutableStateOf(Ratings.known(id)) }
+    var note by remember(id) { mutableStateOf("") }
+    LaunchedEffect(id) {
+        if (got != null || !id.startsWith("tt")) return@LaunchedEffect
+        if (key.isBlank()) { note = "Add an MDBList key for more sources (You › Checks › Other keys)."; return@LaunchedEffect }
+        note = "Looking them up…"
+        ModernPlatform.async({ Ratings.load(key, type, id) }) { r ->
+            got = r.getOrNull()
+            note = r.exceptionOrNull()?.let { "MDBList didn't answer: " + Http.describe(it) }.orEmpty()
         }
     }
-    PanelShell("Score · $name", line ?: "Out of 10, in halves: Left and Right, then OK", close) {
-        ScoreTitle(id, type, name, f?.year?.take(4).orEmpty(), LocalTv.current) { msg -> say(msg); close() }
+    val cfg = Ratings.Config(Ratings.Config.orderOf(Shared.text("ratingsOrder").ifEmpty { null }), Shared.flag("ratingsVotes"), Shared.flag("ratingsPercent"))
+    val mine = got?.let { Ratings.list(it, cfg) }.orEmpty()
+    val lines = mine.ifEmpty { if (imdb.isNotBlank()) listOf(Ratings.Line("IMDb", imdb, "")) else emptyList() }
+    Text("RATINGS", fontFamily = Mono, fontSize = T.small, color = Ink.dim, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 14.dp))
+    lines.chunked(2).forEach { pair ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            pair.forEach { l ->
+                Column(Modifier.weight(1f)) {
+                    Text(l.name, fontFamily = Body, fontSize = T.meta, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(l.value, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 1)
+                        if (l.votes.isNotEmpty()) Text(l.votes + " votes", fontFamily = Mono, fontSize = T.small, color = Ink.dim, maxLines = 1)
+                    }
+                }
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
     }
+    val said = note.ifEmpty { if (lines.isEmpty()) "No ratings yet from the sources you chose." else "" }
+    if (said.isNotEmpty()) Text(said, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
+    Button("Choose ratings", kind = Kind.Quiet) { choose() }
 }
 
 @Suppress("unused")

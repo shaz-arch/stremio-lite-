@@ -79,14 +79,27 @@ object Ratings {
             "imdb" -> "IMDb"; "tomatoes" -> "RT"; "audience" -> "Audience"; "metacritic" -> "Metacritic"; "metacriticuser" -> "MC users"
             "letterboxd" -> "Letterboxd"; "trakt" -> "Trakt"; "tmdb" -> "TMDB"; "rogerebert" -> "Ebert"; "myanimelist" -> "MAL"; else -> return@mapNotNull null
         }
-        val value = when {
-            c.percent -> "${pct(key, s.value)}%"
-            key in setOf("tomatoes", "audience", "trakt", "tmdb") -> "${s.value.toInt()}%"
-            key == "metacritic" -> "${s.value.toInt()}"
-            key == "rogerebert" -> "${one(s.value)}/4"
-            else -> one(s.value)
-        }
-        "$name $value" + if (c.votes && s.votes > 0) " (${votes(s.votes)})" else ""
+        "$name ${shown(key, s, c)}" + if (c.votes && s.votes > 0) " (${votes(s.votes)})" else ""
+    }
+
+    private fun shown(key: String, s: Score, c: Config): String = when {
+        c.percent -> "${pct(key, s.value)}%"
+        key in setOf("tomatoes", "audience", "trakt", "tmdb") -> "${s.value.toInt()}%"
+        key == "metacritic" -> "${s.value.toInt()}"
+        key == "rogerebert" -> "${one(s.value)}/4"
+        else -> one(s.value)
+    }
+
+    /** One score of a list (Modern's Score panel): its source, its value, and its votes ("52k"; empty when off or unknown). */
+    class Line(val name: String, val value: String, val votes: String)
+
+    /** The chosen scores one by one, in the chosen order; Letterboxd's says it's out of 5, so it isn't read as out of 10. */
+    fun list(r: Result, c: Config): List<Line> = c.order.mapNotNull { key ->
+        val name = (SOURCES.firstOrNull { it.first == key }?.second ?: return@mapNotNull null).substringBefore(" (")
+        if (key == "overall") return@mapNotNull if (r.overall > 0) Line(name, "${r.overall}" + (if (c.percent) "%" else "/100"), "") else null
+        val s = r.scores[key] ?: return@mapNotNull null
+        Line(name, shown(key, s, c) + (if (key == "letterboxd" && !c.percent) "/5" else if (key == "metacritic" && !c.percent) "/100" else ""),
+            if (c.votes && s.votes > 0) votes(s.votes) else "")
     }
 
     /** The scores in lines of about [width] characters, so they wrap whole rather than being cut off. */
