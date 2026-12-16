@@ -2,7 +2,11 @@ package app.stremiolite
 
 /**
  * Whether a title is like one you've scored, from plain facts (TMDB's genres, keywords and people), so every
- * link can be read and checked. Two rules, both needed:
+ * link can be read and checked. The test it's built to is the clerk in a video shop: told you liked one, would
+ * they reach for the other, and would it feel obvious why? What sets two titles apart doesn't count against them.
+ *
+ * Some titles sit on a shelf so narrow it's reason enough ([shelves]): two tennis documentaries, two animated
+ * dramas for adults. On those, the same maker is enough too. Anywhere else two rules, both needed:
  *  1. they're the same kind ([Kinds]: a sports documentary with a sports documentary);
  *  2. they share at least two specific things: what it's about (basketball, a heist) or who made it or is in it.
  * Genres, moods and how it was made ("drama", "hopeful", "based on novel") say nothing specific and never
@@ -11,10 +15,11 @@ package app.stremiolite
  */
 object Alike {
     /** One title's facts, as the rules see them. */
-    class Title(val kind: String?, val keywords: Collection<String>, val people: Collection<String>)
+    class Title(val kind: String?, val keywords: Collection<String>, val people: Collection<String>,
+                val shelves: Set<String> = emptySet(), val makers: Collection<String> = emptyList())
 
     /** What two titles share: [things] (specific, most telling first), and whether that passes both rules. */
-    class Link(val sameKind: Boolean, val things: List<String>, val passes: Boolean)
+    class Link(val sameKind: Boolean, val things: List<String>, val passes: Boolean, val shelf: Boolean = false)
 
     const val NEEDED = 2
 
@@ -28,9 +33,49 @@ object Alike {
         val bp = b.people.map { it.lowercase().trim() }.toSet()
         val people = a.people.map { it.trim() }.filter { it.length > 1 && it.lowercase() in bp }.distinctBy { it.lowercase() }
         val real = people + subjects
-        val things = real + settings
-        return Link(same, things, same && real.isNotEmpty() && real.size + minOf(1, settings.size) >= NEEDED)
+        val shelf = a.shelves.filter { it in b.shelves }
+        val bm = b.makers.map { it.lowercase() }.toSet()
+        val maker = same && a.shelves.isNotEmpty() && b.shelves.isNotEmpty() && a.makers.any { it.lowercase() in bm }
+        // The shelf says it already ("tennis documentary"), so its words aren't said again.
+        val things = shelf + (real + settings).filter { t -> shelf.none { within(t, it) } }
+        return Link(same, things, shelf.isNotEmpty() || maker || (same && real.isNotEmpty() && real.size + minOf(1, settings.size) >= NEEDED), shelf.isNotEmpty())
     }
+
+    /**
+     * The narrow shelves a title sits on, if any: "tennis documentary" (a documentary whose name, keywords or
+     * description names the sport) and "adult animated drama" (animation rated 15 or over, or TMDB's own "adult
+     * animation", that isn't a comedy or for families; one made in another language is its own shelf).
+     */
+    fun shelves(genres: Collection<String>, keywords: Collection<String>, name: String = "", about: String = "", cert: String = "", lang: String = ""): Set<String> {
+        val g = genres.map { it.lowercase() }.toSet()
+        val out = LinkedHashSet<String>()
+        if ("documentary" in g || "reality" in g) {
+            val sure = (keywords.joinToString(" , ") + " , " + name).lowercase()
+            // A crime documentary or a comedy can mention a sport in passing: there, only its name or keywords say so.
+            val text = if ("crime" in g || "comedy" in g) sure else "$sure , ${about.lowercase()}"
+            SPORTS.forEach { (sport, r) -> if (r.containsMatchIn(text)) out += "$sport documentary" }
+            if ("american football documentary" in out) out -= "football documentary"
+        }
+        val grown = ADULT.containsMatchIn(cert) || keywords.any { it.lowercase() == "adult animation" }
+        if ("animation" in g && grown && g.none { it == "comedy" || it == "family" || it == "kids" } && g.any { it in STORY })
+            out += "adult animated drama" + (if (lang.isBlank() || lang == "en") "" else " ($lang)")
+        return out
+    }
+
+    /** A documentary about a sport is a sports documentary, even when TMDB's keywords don't say so. */
+    fun kind(kind: String?, shelves: Set<String>): String? =
+        if ((kind == "Documentaries" || kind == "Reality TV") && shelves.any { it.endsWith(" documentary") }) "Sports documentaries" else kind
+
+    private val STORY = setOf("drama", "action", "adventure", "action & adventure", "science fiction", "fantasy", "sci-fi & fantasy", "crime", "thriller", "horror", "mystery", "war")
+    private val ADULT = Regex("\\b(15|18|R18|R|NC-17|TV-14|TV-MA)\\b")
+    private val SPORTS = listOf(
+        "tennis" to "(?<!table )tennis|wimbledon", "table tennis" to "table tennis|ping pong", "basketball" to "basketball|nba|wnba", "american football" to "nfl|american football|super bowl|quarterbacks?",
+        "football" to "football|footballers?|soccer|premier league|fifa", "motor racing" to "formula (1|one)|f1|nascar|motogp|motorsports?|grand prix|racing drivers?|le mans",
+        "boxing" to "boxing|heavyweight", "golf" to "golf|golfers?|pga", "cricket" to "cricket|cricketers?", "rugby" to "rugby", "baseball" to "baseball|mlb",
+        "mixed martial arts" to "ufc|mma|mixed martial arts", "wrestling" to "wrestling(?! with)|wrestlers?|wwe", "cycling" to "cycling|cyclists?|tour de france",
+        "swimming" to "swimmers?|olympic swimming", "athletics" to "sprinters?|track and field", "climbing" to "(rock|free|mountain) climbing|free solo|climbers?|mountaineers?|mountaineering", "surfing" to "surfers?|big wave surfing",
+        "skateboarding" to "skateboarding|skateboarders?", "ice hockey" to "ice hockey|nhl", "snooker" to "snooker", "gymnastics" to "gymnastics|gymnasts?",
+    ).map { (n, r) -> n to Regex("\\b($r)\\b") }
 
     /** "basketball, NBA" */
     fun words(things: List<String>, max: Int = 2): String = things.take(max).joinToString(", ") { t ->

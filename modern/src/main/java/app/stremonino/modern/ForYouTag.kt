@@ -29,10 +29,10 @@ fun ForYouTag(id: String, type: String, browse: Boolean = false) {
         suspend fun look() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { YourSimilar.line(tt) }.getOrNull() }
         shown = look()
         YourSimilar.ready()
-        if (shown == null && tt.startsWith("tt") && app.stremiolite.Facts.known(tt) == null) {
+        if (shown == null && tt.startsWith("tt") && !YourSimilar.full(tt)) {
             if (browse) kotlinx.coroutines.delay(600)
             val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { app.stremiolite.Facts.fetch(Shared.text("tmdbKey"), listOf(tt to type), max = 1) }.getOrDefault(0)
+                runCatching { app.stremiolite.Facts.fetch(Shared.text("tmdbKey"), listOf(tt to type), max = 1, full = true) }.getOrDefault(0)
             }
             if (got > 0) shown = look()
         }
@@ -55,8 +55,12 @@ object YourSimilar {
     /** [id]'s facts for the rules; null until they've been looked up. */
     private fun facts(id: String): app.stremiolite.Alike.Title? {
         val f = app.stremiolite.Facts.known(id) ?: return null
-        return app.stremiolite.Alike.Title(app.stremiolite.Kinds.of(id), f.keywords, (f.people + app.stremiolite.Interests.people(id).orEmpty().filter { it != "-" }).distinct())
+        val shelves = app.stremiolite.Alike.shelves(f.genres, f.keywords, f.name, f.about, f.cert, f.lang)
+        return app.stremiolite.Alike.Title(app.stremiolite.Alike.kind(app.stremiolite.Kinds.of(id), shelves), f.keywords, (f.people + app.stremiolite.Interests.people(id).orEmpty().filter { it != "-" } + f.makers).distinct(), shelves, f.makers)
     }
+
+    /** Its facts are known, and all of them (facts kept before build 593 lack its description, makers and age rating). */
+    fun full(id: String) = (app.stremiolite.Facts.known(id)?.v ?: 0) >= 5
 
     // Your scored titles' facts, read once per change (a header asks on every title the remote rests on).
     @Volatile private var cached: Pair<Pair<Int, Int>, List<Pair<app.stremiolite.Rankings.Rank, app.stremiolite.Alike.Title>>>? = null
@@ -72,7 +76,7 @@ object YourSimilar {
         val mine = facts(id) ?: return emptyList()
         return scored().filter { it.first.id != id }.map { (r, t) -> Near(r.id, r.name, r.score, t.kind ?: "?", app.stremiolite.Alike.link(mine, t)) }
             .filter { it.link.things.isNotEmpty() }
-            .sortedWith(compareByDescending<Near> { it.link.passes }.thenByDescending { it.link.things.size }.thenByDescending { it.score })
+            .sortedWith(compareByDescending<Near> { it.link.passes }.thenByDescending { it.link.shelf }.thenByDescending { it.link.things.size }.thenByDescending { it.score })
     }
 
     /** The one [id] is most like that you scored well, or null. */
@@ -90,11 +94,11 @@ object YourSimilar {
     private val asked = java.util.Collections.synchronizedSet(HashSet<String>())
     suspend fun ready() {
         val todo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            RankModel.all().filter { it.id !in asked && app.stremiolite.Facts.known(it.id) == null }.map { it.id to it.type }
+            RankModel.all().filter { it.id !in asked && !full(it.id) }.map { it.id to it.type }
         }
         if (todo.isEmpty() || Shared.text("tmdbKey").isBlank()) return
         todo.forEach { asked += it.first }
-        FactsModel.want(todo)
+        FactsModel.want(todo, full = true)
     }
 
     fun short(name: String) = name.substringBefore(" (").substringBefore(": ").trim()
@@ -106,12 +110,15 @@ object YourSimilar {
  * what it shares with the titles you've scored, so a wrong link can be traced to the words behind it.
  */
 object KindCheckPage : Page() {
-    class Case(val name: String, val year: String, val tv: Boolean, val want: Boolean)
+    /** [like]: one of your scored titles it has to be linked to (any will do when empty). */
+    class Case(val name: String, val year: String, val tv: Boolean, val want: Boolean, val like: String = "")
     class Result(val case: Case, val pass: Boolean, val why: String, val detail: String)
 
     val CASES = listOf(
         Case("It's a Wonderful Life", "1946", false, false),
         Case("Call the Midwife: Sisters in Arms", "2026", true, false),
+        Case("Blue Eye Samurai", "2023", true, true, like = "Arcane"),
+        Case("Novak Djokovic: The Wolf in Winter", "2026", false, true, like = "Break Point"),
         Case("The Redeem Team", "2022", false, true),
         Case("Starting 5", "2024", true, true),
     )
@@ -127,7 +134,7 @@ object KindCheckPage : Page() {
         running = true; results.clear()
         ModernPlatform.async({
             // Every scored title's facts first, so nothing passes only because they're missing.
-            runCatching { app.stremiolite.Facts.fetch(tmdb, RankModel.all().filter { app.stremiolite.Facts.known(it.id) == null }.map { it.id to it.type }, max = 60) }
+            runCatching { app.stremiolite.Facts.fetch(tmdb, RankModel.all().map { it.id to it.type }, max = 80, full = true) }
             YourSimilar.forget()
             CASES.map { c -> runCatching { check(tmdb, c) }.getOrElse { Result(c, false, "couldn't check: " + it.message, "") } }
         }) { r ->
@@ -138,16 +145,20 @@ object KindCheckPage : Page() {
 
     private fun check(tmdb: String, c: Case): Result {
         val id = app.stremiolite.Litmus.imdbOf(tmdb, app.stremiolite.Litmus.Start(c.name, c.year, c.tv)) ?: return Result(c, false, "TMDB didn't find it", "")
-        app.stremiolite.Facts.fetch(tmdb, listOf(id to (if (c.tv) "series" else "movie")), max = 1)
+        app.stremiolite.Facts.fetch(tmdb, listOf(id to (if (c.tv) "series" else "movie")), max = 1, full = true)
         val f = app.stremiolite.Facts.known(id) ?: return Result(c, false, "couldn't look up its facts", "")
         val near = YourSimilar.all(id)
         val best = YourSimilar.best(id)
-        val detail = "Kind: " + (app.stremiolite.Kinds.of(id) ?: "?") + "\nKeywords: " + f.keywords.joinToString(", ").ifEmpty { "none on TMDB" } +
+        val shelves = app.stremiolite.Alike.shelves(f.genres, f.keywords, f.name, f.about, f.cert, f.lang)
+        // The link asked for (Break Point), or any you scored well.
+        val found = if (c.like.isEmpty()) best else near.firstOrNull { it.link.passes && it.name.startsWith(c.like) }
+        val detail = "Kind: " + (app.stremiolite.Alike.kind(app.stremiolite.Kinds.of(id), shelves) ?: "?") + (if (shelves.isEmpty()) "" else "\nShelf: " + shelves.joinToString(", ")) +
+            (if (f.cert.isEmpty()) "" else "\nAge rating: " + f.cert) + "\nKeywords: " + f.keywords.joinToString(", ").ifEmpty { "none on TMDB" } +
             "\n\nIn common with your scores:\n" + near.take(6).joinToString("\n") { n ->
                 "${n.name} ${YourSimilar.num(n.score)} (${n.kind}): ${n.link.things.joinToString(", ")}" +
                     (if (n.link.passes) " ✓" else if (!n.link.sameKind) " · another kind" else " · not enough")
             }.ifEmpty { "nothing specific" }
-        return Result(c, (best != null) == c.want, best?.let { YourSimilar.like(it) } ?: "no line", detail)
+        return Result(c, (found != null) == c.want, best?.let { YourSimilar.like(it) } ?: "no line", detail)
     }
 }
 
@@ -155,7 +166,7 @@ object KindCheckPage : Page() {
 fun KindCheckScreen(tv: Boolean) {
     YouList(tv, KindCheckPage.list) {
         item { ScreenTop("Your kind of thing", tv, back = { Pages.back() },
-            line = "A title gets the blue line when it's the same kind as one you scored 7 or more and they share two specific things (a subject, or someone in it or behind it). The first two here must stay blank; the basketball documentaries must get it.") }
+            line = "The video shop test: told you liked one, would a clerk hand you the other, and would it feel obvious? The same narrow shelf is enough (two tennis documentaries, two adult animated dramas); anywhere else it takes the same kind and two specific things in common. The first two here must stay blank; the rest must get the line.") }
         item { androidx.compose.foundation.layout.Box { Button(if (KindCheckPage.running) "Checking…" else if (KindCheckPage.results.isEmpty()) "Run the check" else "Run again · " + KindCheckPage.summary(),
             primary = !KindCheckPage.running) { KindCheckPage.run() } } }
         if (Shared.text("tmdbKey").isBlank()) item { Text("Needs a TMDB key (You › Checks › Other keys).", fontFamily = Body, fontSize = T.meta, color = Ink.dim) }

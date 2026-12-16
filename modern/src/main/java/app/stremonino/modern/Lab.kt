@@ -47,8 +47,8 @@ object FactsModel {
     @Volatile private var busy = false
     private val waiting = java.util.Collections.synchronizedMap(LinkedHashMap<String, String>())
 
-    fun want(titles: List<Pair<String, String>>) {
-        titles.forEach { (id, type) -> if (id.startsWith("tt") && (app.stremiolite.Facts.known(id)?.v ?: 0) < 3) waiting[id] = type }
+    fun want(titles: List<Pair<String, String>>, full: Boolean = false) {
+        titles.forEach { (id, type) -> if (id.startsWith("tt") && (app.stremiolite.Facts.known(id)?.v ?: 0) < (if (full) 5 else 3)) waiting[id] = type }
         go()
     }
 
@@ -59,7 +59,7 @@ object FactsModel {
         val batch = synchronized(waiting) { waiting.entries.take(15).map { it.key to it.value } }
         batch.forEach { waiting.remove(it.first) }
         busy = true
-        ModernPlatform.async({ app.stremiolite.Facts.fetch(tmdb, batch) }) { r ->
+        ModernPlatform.async({ app.stremiolite.Facts.fetch(tmdb, batch, full = true) }) { r ->
             busy = false
             if ((r.getOrNull() ?: 0) > 0) version++
             go()

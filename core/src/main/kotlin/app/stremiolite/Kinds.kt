@@ -15,7 +15,9 @@ object Facts {
                val date: String = "", /** Each season's air date. */ val seasonDates: Map<Int, String> = emptyMap(),
                /** TMDB's audience score, out of 10. */ val vote: Double = 0.0, /** Creators, director and top cast. */ val people: List<String> = emptyList(),
                /** Minutes: a film's length, a show's usual episode. */ val runtime: Int = 0,
-               val v: Int = 1, /** Its original language ("en", "hi"). */ val lang: String = "")
+               val v: Int = 1, /** Its original language ("en", "hi"). */ val lang: String = "",
+               /** Its name, what it's about, who made it (a show's creators and main directors, a film's director), and its age rating (UK first). From v 5. */
+               val name: String = "", val about: String = "", val makers: List<String> = emptyList(), val cert: String = "")
 
     fun known(id: String): Fact? = runCatching {
         val o = JSONObject(Platform.storage.get(STORE, id) ?: return null)
@@ -32,14 +34,16 @@ object Facts {
             o.optInt("rt", 0),
             o.optInt("v", 1),
             o.optString("ol"),
+            o.optString("n"), o.optString("ov"),
+            o.optJSONArray("mk")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(), o.optString("ct"),
         )
     }.getOrNull()
 
-    /** Looks up the ones not known yet (at most [max]), blocking; how many were found. */
-    fun fetch(tmdbKey: String, titles: List<Pair<String, String>>, max: Int = 15): Int {
+    /** Looks up the ones not known yet (at most [max]), blocking; how many were found. [full]: also those kept before v 5. */
+    fun fetch(tmdbKey: String, titles: List<Pair<String, String>>, max: Int = 15, full: Boolean = false): Int {
         if (tmdbKey.isBlank()) return 0
         val changes = LinkedHashMap<String, String?>()
-        titles.filter { it.first.startsWith("tt") && (known(it.first)?.v ?: 0) < 4 }.distinctBy { it.first }.take(max).forEach { (id, type) ->
+        titles.filter { it.first.startsWith("tt") && (known(it.first)?.v ?: 0) < (if (full) 5 else 4) }.distinctBy { it.first }.take(max).forEach { (id, type) ->
             runCatching {
                 val f = WhereToWatch.get(tmdbKey, "/find/$id?external_source=imdb_id")
                 var tv = type == "series"
@@ -47,10 +51,10 @@ object Facts {
                 if (hit == null) { tv = !tv; hit = f.optJSONArray(if (tv) "tv_results" else "movie_results")?.optJSONObject(0) }
                 if (hit == null) return@runCatching
                 val path = "/" + (if (tv) "tv" else "movie") + "/" + hit.optLong("id")
-                val d = WhereToWatch.get(tmdbKey, path)
+                val ages = if (tv) "content_ratings" else "release_dates"
+                val d = WhereToWatch.get(tmdbKey, "$path?append_to_response=keywords,credits,$ages" + (if (tv) ",aggregate_credits" else ""))
                 val genres = d.optJSONArray("genres")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name")?.lowercase() } }.orEmpty()
-                val kw = runCatching { WhereToWatch.get(tmdbKey, "$path/keywords") }.getOrNull()
-                val ka = kw?.optJSONArray(if (tv) "results" else "keywords")
+                val ka = d.optJSONObject("keywords")?.optJSONArray(if (tv) "results" else "keywords")
                 val keywords = (0 until (ka?.length() ?: 0)).mapNotNull { ka!!.optJSONObject(it)?.optString("name")?.lowercase() }.take(20)
                 val year = (if (tv) d.optString("first_air_date") else d.optString("release_date")).take(4)
                 val seasons = JSONObject(); val seasonDates = JSONObject()
@@ -58,9 +62,15 @@ object Facts {
                 // Who made it and who's in it: creators (a show) or the director (a film), and the top five billed.
                 val people = ArrayList<String>()
                 d.optJSONArray("created_by")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.optString("name")?.takeIf { it.isNotEmpty() }?.let { people += it } }
-                runCatching {
-                    val cr = WhereToWatch.get(tmdbKey, "$path/credits")
-                    cr.optJSONArray("crew")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.takeIf { it.optString("job") == "Director" }?.optString("name")?.let { people += it } }
+                val makers = ArrayList(people)
+                // A show's directors of at least half its episodes (Jason Hehir on The Last Dance).
+                if (tv) d.optJSONObject("aggregate_credits")?.optJSONArray("crew")?.let { a ->
+                    val half = maxOf(1, (d.optInt("number_of_episodes") + 1) / 2)
+                    for (i in 0 until a.length()) { val c = a.optJSONObject(i) ?: continue; val jobs = c.optJSONArray("jobs") ?: continue
+                        if ((0 until jobs.length()).any { j -> jobs.optJSONObject(j)?.let { it.optString("job") == "Director" && it.optInt("episode_count") >= half } == true }) makers += c.optString("name") }
+                }
+                d.optJSONObject("credits")?.let { cr ->
+                    cr.optJSONArray("crew")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.takeIf { it.optString("job") == "Director" }?.optString("name")?.let { people += it; if (!tv) makers += it } }
                     cr.optJSONArray("cast")?.let { a -> for (i in 0 until minOf(5, a.length())) a.optJSONObject(i)?.optString("name")?.takeIf { it.isNotEmpty() }?.let { people += it } }
                 }
                 changes[id] = JSONObject().put("g", org.json.JSONArray(genres)).put("k", org.json.JSONArray(keywords)).put("y", year).put("s", seasons)
@@ -68,7 +78,9 @@ object Facts {
                     .put("va", d.optDouble("vote_average", 0.0)).put("p", org.json.JSONArray(people.distinct().take(8)))
                     .put("rt", if (tv) (d.optJSONArray("episode_run_time")?.optInt(0) ?: 0).let { if (it > 0) it else d.optJSONObject("last_episode_to_air")?.optInt("runtime") ?: 0 } else d.optInt("runtime"))
                     .put("ol", d.optString("original_language"))
-                    .put("v", 4)
+                    .put("n", d.optString(if (tv) "name" else "title")).put("ov", d.optString("overview").take(500)).put("mk", org.json.JSONArray(makers.distinct().take(4)))
+                    .put("ct", d.optJSONObject(ages)?.let { runCatching { AgeRatings.pick(it, tv, "GB") }.getOrNull() }.orEmpty())
+                    .put("v", 5)
                     .put("at", System.currentTimeMillis()).toString()
             }
         }
