@@ -1799,7 +1799,8 @@ private fun billboard(all: Map<WFolder, List<Queue.Item>>): List<Slide> {
     @Suppress("UNUSED_VARIABLE") val fv = FactsModel.version
     @Suppress("UNUSED_VARIABLE") val gv = GroupsModel.version
     // Only what's kept (worked out in the background): opening the Basket never waits for it.
-    LaunchedEffect(fv, gv) { HabitsModel.refresh(); LabPicks.refresh() }
+    val blueAt = ProfileNew.result?.at
+    LaunchedEffect(fv, gv, blueAt) { if (BlueLine.on) ProfileNew.ensure(); HabitsModel.refresh(); LabPicks.refresh(force = BlueLine.on && LabPicks.kept.isEmpty()) }
     val lines = HabitsModel.keptLines
     val pick = LabPicks.forNowKept
     LaunchedEffect(pick?.id) { pick?.let { runCatching { app.stremiolite.Events.offer(listOf(it.id)) } } }
@@ -1812,7 +1813,7 @@ private fun billboard(all: Map<WFolder, List<Queue.Item>>): List<Slide> {
     from(WFolder.WAITING, "COMING BACK")
     from(WFolder.CHECKOUT, "IN CHECKOUT")
     if (trend != null) out += Slide("", "", trend.substringAfter(": ").substringBefore(" ("), "YOUR TRENDS", trend.substringBefore(": ")) { Pages.open(HabitsPage) }
-    if (pick != null) out += Slide(pick.id, pick.type, pick.name, "A PICK FOR " + Habit.moment().uppercase(), "from your Taste lab")
+    if (pick != null) out += Slide(pick.id, pick.type, pick.name, "A PICK FOR " + Habit.moment().uppercase(), LabPicks.why(pick.id) ?: "from your Taste lab")
     return out.distinctBy { it.id.ifEmpty { it.label } }
 }
 

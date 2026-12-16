@@ -245,6 +245,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                     else if (page.addon === NowRows.addon) { if (page.catalog.id.startsWith("thread-")) ThreadsScreen(tv) { openTitle(it) }
                         else if (page.catalog.id == "tastemap") TastePicksScreen(tv) { openTitle(it) }
                         else if (page.catalog.id.startsWith("group-")) { MatchesPage.picked = GroupsModel.byKey(page.catalog.id.removePrefix("group-"))?.members.orEmpty(); MatchesScreen(tv) { openTitle(it) } }
+                        else if (BlueLine.on) ProfileTopScreen("", tv) { openTitle(it) }
                         else BespokeScreen(tv) { openTitle(it) } }
                     else if (page.addon.id == ProfileNew.ID) ProfileNewScreen(page.catalog.type, tv) { openTitle(it) }
                     else if (page.addon.id == GroupRows.ID) { MatchesPage.picked = GroupsModel.byKey(page.catalog.id.removePrefix("group-"))?.members.orEmpty(); MatchesScreen(tv) { openTitle(it) } }
@@ -290,13 +291,13 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is TierPage -> TierScreen(page, tv) { openTitle(it) }
                 is RoutinePage -> RoutineScreen(tv)
                 is TastesPage -> TastesScreen(tv)
-                is BespokePage -> BespokeScreen(tv) { openTitle(it) }
+                is BespokePage -> if (BlueLine.on) ProfileTopScreen("", tv) { openTitle(it) } else BespokeScreen(tv) { openTitle(it) }
                 is WelcomePage -> WelcomeScreen(tv) { openTitle(it) }
                 is GeniePage -> GenieScreen(tv, { openTitle(it) })
                 is ThreadsPage -> ThreadsScreen(tv) { openTitle(it) }
                 is RankingsPage -> RankingsScreen(tv) { openTitle(it) }
                 is ProfilePage -> ProfileScreen(tv) { openTitle(it) }
-                is TasteLabPage -> TasteLabScreen(tv) { openTitle(it) }
+                is TasteLabPage -> if (BlueLine.on) ProfileHubScreen(tv) else TasteLabScreen(tv) { openTitle(it) }
                 is HabitsPage -> HabitsScreen(tv)
                 is MatchesPage -> MatchesScreen(tv) { openTitle(it) }
                 else -> {}

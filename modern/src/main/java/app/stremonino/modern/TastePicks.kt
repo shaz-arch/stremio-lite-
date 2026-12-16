@@ -55,6 +55,7 @@ object TastePicks {
 
     /** Worked out again when a day old (or [force]). */
     fun ensure(force: Boolean = false) {
+        if (BlueLine.on) return
         load()
         val r = result
         if (busy || (!force && r != null && System.currentTimeMillis() - r.at < 20 * 3_600_000L)) return

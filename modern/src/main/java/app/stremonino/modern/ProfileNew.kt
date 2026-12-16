@@ -38,20 +38,21 @@ object ProfileNew {
     )
 
     class Pick(val id: String, val type: String, val name: String, val year: String, val poster: String,
-               val group: String, val thread: String, val like: String, val fit: Double, val rating: Double = 0.0) {
-        val why get() = listOf(group, thread, if (like.isNotEmpty()) "like $like" else "").filter { it.isNotEmpty() }.joinToString(" · ")
+               val group: String, val thread: String, val like: String, val fit: Double, val rating: Double = 0.0,
+               /** Its reason in full ("Like Arcane 10 · adult animated drama"), when it came from the blue line. */ val say: String = "") {
+        val why get() = if (say.isNotEmpty()) say else listOf(group, thread, if (like.isNotEmpty()) "like $like" else "").filter { it.isNotEmpty() }.joinToString(" · ")
         fun meta() = Meta(id, type, name, year, if (rating > 0) String.format(java.util.Locale.UK, "%.1f", rating) else "", "", emptyList(), "", poster = poster.ifEmpty { Library.poster(id) })
     }
     class Result(val picks: Map<String, List<Pick>>, val counts: Map<String, String>, val at: Long, val sig: String)
 
-    private const val STORE = "profilenew"
+    private val STORE get() = if (BlueLine.on) "profilenew-blue" else "profilenew"
     var result by mutableStateOf<Result?>(null)
         private set
     @Volatile private var busy = false
     private var loaded = false
     private val shown = java.util.Collections.newSetFromMap(java.util.WeakHashMap<PosterRow, Boolean>())
 
-    private fun sig() = runCatching { GroupsModel.rows().joinToString(",") { it.key + ":" + it.members.size } }.getOrDefault("")
+    private fun sig() = if (BlueLine.on) runCatching { BlueLine.sig().let { b -> if (b.isEmpty()) "" else b + "|" + GroupsModel.rows().count { GroupsModel.of(it) != null } } }.getOrDefault("") else runCatching { GroupsModel.rows().joinToString(",") { it.key + ":" + it.members.size } }.getOrDefault("")
 
     private fun load() {
         if (loaded) return
@@ -63,20 +64,19 @@ object ProfileNew {
             val c = o.optJSONObject("counts")
             Result(p.keys().asSequence().associateWith { t ->
                 val a = p.getJSONArray(t)
-                (0 until a.length()).map { a.getJSONObject(it) }.map {
-                    Pick(it.getString("id"), it.getString("type"), it.getString("name"), it.optString("year"), it.optString("poster"),
-                        it.optString("group"), it.optString("thread"), it.optString("like"), it.optDouble("fit"), it.optDouble("rating", 0.0))
-                }
+                (0 until a.length()).map { read(a.getJSONObject(it)) }
             }, c?.keys()?.asSequence()?.associateWith { c.optString(it) }.orEmpty(), o.getLong("at"), o.optString("sig"))
         }.getOrNull()
     }
 
+    internal fun read(o: JSONObject) = Pick(o.getString("id"), o.getString("type"), o.getString("name"), o.optString("year"), o.optString("poster"),
+        o.optString("group"), o.optString("thread"), o.optString("like"), o.optDouble("fit"), o.optDouble("rating", 0.0), o.optString("say"))
+    internal fun write(x: Pick): JSONObject = JSONObject().put("id", x.id).put("type", x.type).put("name", x.name).put("year", x.year).put("poster", x.poster)
+        .put("group", x.group).put("thread", x.thread).put("like", x.like).put("fit", x.fit).put("rating", x.rating).put("say", x.say)
+
     private fun save(r: Result) {
         val p = JSONObject()
-        r.picks.forEach { (t, l) -> p.put(t, JSONArray().apply { l.forEach { x ->
-            put(JSONObject().put("id", x.id).put("type", x.type).put("name", x.name).put("year", x.year).put("poster", x.poster)
-                .put("group", x.group).put("thread", x.thread).put("like", x.like).put("fit", x.fit).put("rating", x.rating))
-        } }) }
+        r.picks.forEach { (t, l) -> p.put(t, JSONArray().apply { l.forEach { x -> put(write(x)) } }) }
         val c = JSONObject(); r.counts.forEach { (k, v) -> c.put(k, v) }
         app.stremiolite.Platform.storage.edit(STORE, mapOf("now" to JSONObject().put("v", 3).put("at", r.at).put("sig", r.sig).put("picks", p).put("counts", c).toString()))
     }
@@ -92,7 +92,7 @@ object ProfileNew {
         val key = Shared.text("tmdbKey"); val gemini = Shared.text("geminiKey")
         if (key.isBlank()) return
         busy = true
-        ModernPlatform.async({ work(key, gemini, s) }) { res ->
+        ModernPlatform.async({ if (BlueLine.on) BlueLine.work(key, s) else work(key, gemini, s) }) { res ->
             busy = false
             res.getOrNull()?.let { x ->
                 result = x; save(x); refill()
@@ -120,7 +120,7 @@ object ProfileNew {
      * Cinemeta's (looked up once, kept); TMDB's audience score only when IMDb has none.
      */
     /** A title's rating as its page shows it (its details, looked up once and kept); the row's if there's none. */
-    private fun imdb(m: Meta): Double {
+    internal fun imdb(m: Meta): Double {
         PosterFacts.ratingValue(m.id, m.type)?.let { return it }
         runCatching {
             val all = HomeModel.addonsNow()
@@ -238,7 +238,9 @@ object ProfileNew {
     fun top10(type: String = ""): List<Pick> {
         val all = result?.picks?.get("top").orEmpty().filter { (type.isEmpty() || it.type == type) && RatingFilter.keep(it.meta(), RatingFilter.TOP) }
         val per = HashMap<String, Int>()
-        return all.filter { p -> val n = per[p.group] ?: 0; if (n >= 3) false else { per[p.group] = n + 1; true } }.take(10)
+        val spread = all.filter { p -> val n = per[p.group] ?: 0; if (n >= 3) false else { per[p.group] = n + 1; true } }.take(10)
+        // The blue line lets few through: a short list is filled up past three of a kind, in the same order.
+        return if (!BlueLine.on || spread.size == 10) spread else { val ids = (spread + all.filter { it !in spread }).take(10).toSet(); all.filter { it in ids } }
     }
 
     fun refillNow() = refill()
@@ -260,9 +262,9 @@ fun ProfileNewScreen(type: String, tv: Boolean, onOpen: (Meta) -> Unit) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ScreenTop(if (type == "movie") "New films · your profile" else "New shows · your profile", tv, back = { Pages.back() },
-                    line = "Cinemeta's New, through your groups, then your threads in each group, best fit first.")
+                    line = if (BlueLine.on) "Cinemeta's New, only what's like something you scored 7 or more, best rated first." else "Cinemeta's New, through your groups, then your threads in each group, best fit first.")
                 r?.counts?.get(if (type == "movie") "films" else "shows")?.let { Text(it + (if (RatingFilter.on(RatingFilter.PROFILE)) " → ${l.size} at ${RatingFilter.label()}" else ""), fontFamily = Mono, fontSize = T.small, color = Ink.amber) }
-                if (r == null) Text("Working it out (Gemini shapes the titles that pass your groups first; a minute or two)…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                if (r == null) Text(if (BlueLine.on) "Working it out (a minute or so the first time)…" else "Working it out (Gemini shapes the titles that pass your groups first; a minute or two)…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
             }
         }
         l.forEach { p -> item(key = p.id) { MetaLine(p.meta(), "", tv, extra = p.why + (if (p.rating > 0) "  ·  IMDb " + p.rating else "")) { onOpen(p.meta()) } } }
@@ -287,10 +289,10 @@ fun ProfileTopScreen(type: String, tv: Boolean, onOpen: (Meta) -> Unit) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ScreenTop(when (type) { "movie" -> "Your Top 10 films"; "series" -> "Your Top 10 shows"; else -> "Your Top 10" }, tv, back = { Pages.back() },
-                    line = "What's new and coming, through your groups, then your threads in each, best fit first; at most three from any one group.")
+                    line = if (BlueLine.on) "What's new and coming, only what's like something you scored 7 or more, best rated on IMDb first." else "What's new and coming, through your groups, then your threads in each, best fit first; at most three from any one group.")
                 r?.counts?.get("top")?.let { Text(it + (if (RatingFilter.on(RatingFilter.TOP)) " · ${RatingFilter.label()}" else ""), fontFamily = Mono, fontSize = T.small, color = Ink.amber) }
-                if (r?.picks?.containsKey("top") != true) Text("Working it out (a minute or two: the new titles are looked up and shaped first)…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
-                else if (l.isEmpty()) Text("Nothing came through all the layers this time" + (if (RatingFilter.on(RatingFilter.TOP)) " (with the rating filter at ${RatingFilter.label()})" else "") + ".", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                if (r?.picks?.containsKey("top") != true) Text(if (BlueLine.on) "Working it out (a minute or so the first time)…" else "Working it out (a minute or two: the new titles are looked up and shaped first)…", fontFamily = Body, fontSize = T.label, color = Ink.dim)
+                else if (l.isEmpty()) Text((if (BlueLine.on) "Nothing new is like what you've scored right now" else "Nothing came through all the layers this time") + (if (RatingFilter.on(RatingFilter.TOP)) " (with the rating filter at ${RatingFilter.label()})" else "") + ".", fontFamily = Body, fontSize = T.label, color = Ink.dim)
             }
         }
         l.forEachIndexed { i, p -> item(key = p.id) { MetaLine(p.meta(), "", tv, extra = "${i + 1} · " + p.why + (if (p.rating > 0) "  ·  IMDb " + p.rating else "")) { onOpen(p.meta()) } } }

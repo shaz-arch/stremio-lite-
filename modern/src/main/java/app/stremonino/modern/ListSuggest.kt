@@ -53,19 +53,20 @@ object ListSuggest {
         val fit = HashMap<String, app.stremiolite.TasteScore.Match>()
         fun fit(id: String) = fit.getOrPut(id) { app.stremiolite.TasteScore.match(you, app.stremiolite.Flavour.known(id).orEmpty()) }
         val seedByName = seeds.associateBy { it.name }
-        FlavourModel.want(seeds.map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) } +
+        // With the blue line on, a list's suggestions go by what's on the list alone, not by mood words.
+        if (!BlueLine.on) FlavourModel.want(seeds.map { app.stremiolite.Flavour.Title(it.id, it.name, "", it.type) } +
             count.values.map { (p, _) -> app.stremiolite.Flavour.Title(p.id, p.name, p.year, p.type) })
         val no = LikesModel.all().filter { it.verdict == app.stremiolite.Likes.DOWN }.mapTo(HashSet()) { it.id }
-        return count.values.filter { (p, _) -> p.id !in exclude && p.id !in no && !(p.type == "movie" && Library.info(p.id)?.filmWatched == true) && fit(p.id).score > -3 }
+        return count.values.filter { (p, _) -> p.id !in exclude && p.id !in no && !(p.type == "movie" && Library.info(p.id)?.filmWatched == true) && (BlueLine.on || fit(p.id).score > -3) }
             // Most of yours first; among equals, each seed's best, then each seed's second… (a mix, not one seed's list).
             .sortedWith(compareByDescending<Pair<ForYou.Pick, MutableList<String>>> { it.second.size }
-                .thenByDescending { app.stremiolite.Flavour.overlap(app.stremiolite.Flavour.known(it.first.id), taste).coerceAtMost(3) + fit(it.first.id).score.coerceIn(-3.0, 4.0).toInt() }
+                .thenByDescending { if (BlueLine.on) 0 else app.stremiolite.Flavour.overlap(app.stremiolite.Flavour.known(it.first.id), taste).coerceAtMost(3) + fit(it.first.id).score.coerceIn(-3.0, 4.0).toInt() }
                 .thenBy { place[it.first.id] ?: 0 })
             .take(max)
             .map { (p, by) ->
                 // Why, when the flavours say: what it shares with the title it's like ("dry humour · like Frasier").
                 val seedTags = seedByName[by.first()]?.let { app.stremiolite.Flavour.known(it.id) }.orEmpty()
-                val shared = fit(p.id).why ?: app.stremiolite.Flavour.known(p.id)?.firstOrNull { it in seedTags }
+                val shared = if (BlueLine.on) null else fit(p.id).why ?: app.stremiolite.Flavour.known(p.id)?.firstOrNull { it in seedTags }
                 val like = if (by.size >= 2) "like ${by.size} of yours" else "like ${by.first()}"
                 Pick(p.id, p.type, p.name, p.year, by.size, if (shared != null) "$shared · $like" else like)
             }
@@ -125,6 +126,7 @@ object NewForYou {
 /** The "New for you" row; nothing when it has nothing that suits. */
 @Composable
 fun NewForYouRow(tv: Boolean, pad: androidx.compose.ui.unit.Dp, onOpen: (Meta) -> Unit) {
+    if (BlueLine.on) return
     var picks by remember { mutableStateOf(NewForYou.last) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(800)

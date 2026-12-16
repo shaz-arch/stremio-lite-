@@ -69,7 +69,19 @@ object YourSimilar {
         cached?.let { if (it.first == at) return it.second }
         return RankModel.all().mapNotNull { r -> facts(r.id)?.let { r to it } }.also { cached = at to it }
     }
-    fun forget() { cached = null; gaveUp = null }
+    fun forget() { cached = null; gaveUp = null; langs = null }
+
+    /** In a language you've scored something in (not known yet: yes). */
+    @Volatile private var langs: Pair<Pair<Int, Int>, Set<String>>? = null
+    private fun spoken(id: String): Boolean {
+        val l = app.stremiolite.Facts.known(id)?.lang.orEmpty()
+        if (l.isEmpty() || l == "en") return true
+        val at = Library.version to FactsModel.version
+        val mine = langs?.takeIf { it.first == at }?.second ?: RankModel.all().mapNotNullTo(HashSet()) { app.stremiolite.Facts.known(it.id)?.lang?.ifEmpty { null } }.also { langs = at to it }
+        return l in mine
+    }
+    /** What has to be looked up before anything can be compared: your scored titles, and what wasn't for you. */
+    fun needs(): List<Pair<String, String>> = RankModel.all().map { it.id to it.type } + notMine().map { it.first to it.second }
 
     // Not for me: what you started and stopped, and "Everyone loves it, not me". A score you gave says more than either.
     @Volatile private var gaveUp: Pair<Pair<Int, Int>, List<Pair<String, app.stremiolite.Alike.Title>>>? = null
@@ -101,9 +113,9 @@ object YourSimilar {
     }
 
     /** The one [id] is most like that you scored well; null with none, or when it's closer to what wasn't for you. */
-    fun best(id: String): Near? {
-        if (NotForMe.has(id)) return null
-        val liked = all(id).filter { it.link.passes && it.score >= LIKED }
+    fun best(id: String, among: Set<String>? = null): Near? {
+        if (NotForMe.has(id) || !spoken(id)) return null
+        val liked = all(id).filter { it.link.passes && it.score >= LIKED && (among == null || it.id in among) }
         if (liked.isEmpty() || app.stremiolite.Alike.held(liked.map { it.link.things.size }, against(id).map { it.second.things.size })) return null
         return liked.first()
     }

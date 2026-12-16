@@ -199,7 +199,7 @@ fun ProfileHubScreen(tv: Boolean) {
     val groups = remember(fv) { GroupsModel.rows() }
     val stats = HabitsModel.keptLines
     val taste = remember(Library.version) { TasteSummary.of() }
-    LaunchedEffect(Unit) { TastePicks.ensure() }
+    LaunchedEffect(Unit) { TastePicks.ensure(); if (BlueLine.on) ProfileNew.ensure() }
     val cardW: Modifier = if (tv) Modifier.width(560.dp) else Modifier.fillMaxWidth()
     LazyColumn(
         Modifier.fillMaxSize().then(if (tv) Modifier else Modifier.statusBarsPadding()),
@@ -276,7 +276,7 @@ fun ProfileHubScreen(tv: Boolean) {
 private fun TopTile(ty: String, name: String, w: Modifier) {
     HubCard(name, w, { Pages.open(ProfileTopPage(ty)) }) {
         val t = ProfileNew.top10(ty)
-        if (t.isEmpty()) Snap(if (ProfileNew.result == null) "Working it out…" else "The best of what's new, through your groups, then your threads in each.")
+        if (t.isEmpty()) Snap(if (ProfileNew.result == null) "Working it out…" else if (BlueLine.on) "What's new that's like what you've scored." else "The best of what's new, through your groups, then your threads in each.")
         else t.take(5).forEachIndexed { i, p -> Text("${i + 1}  ${p.name}", fontFamily = Body, fontSize = T.meta, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }

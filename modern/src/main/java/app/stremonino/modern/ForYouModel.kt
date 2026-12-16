@@ -34,6 +34,7 @@ object ForYouModel {
 
     /** Rebuilds if a day old (or [force]: new suggestions, not the same ones again). */
     fun refresh(force: Boolean = false) {
+        if (BlueLine.on) return   // its rows are off: nothing to look up
         val key = Shared.text("tmdbKey")
         val have = result
         val now = System.currentTimeMillis()

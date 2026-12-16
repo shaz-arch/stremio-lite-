@@ -216,7 +216,14 @@ object LabPicks {
     }
     fun shuffle(current: String?): Meta? = kept.filter { it.id != current }.randomOrNull()
 
+    /** Why a pick is there ("Like MobLand 8 · gangster, Guy Ritchie"), from the blue line. */
+    fun why(id: String): String? = if (!BlueLine.on) null else ProfileNew.result?.picks?.get("pick")?.firstOrNull { it.id == id }?.say
+
     fun all(): List<Meta> {
+        if (BlueLine.on) {
+            val mine = RankModel.all().mapTo(HashSet()) { it.id }
+            return ProfileNew.result?.picks?.get("pick").orEmpty().filter { p -> p.id !in mine && !NotForMe.has(p.id) && Library.info(p.id)?.let { it.filmWatched || it.lastWatched > 0 } != true }.map { it.meta() }
+        }
         val ranked = RankModel.all().mapTo(HashSet()) { it.id }
         fun seen(id: String) = Library.info(id)?.let { it.filmWatched || it.lastWatched > 0 } == true
         val fromGroups = GroupsModel.rows().flatMap { g -> GroupsModel.of(g).orEmpty().map { Meta(it.id, it.type, it.name, it.year, "", "", emptyList(), "", poster = Library.poster(it.id)) } }
@@ -233,7 +240,8 @@ object LabPicks {
         if (all.isEmpty()) return null
         val (kind, sitting) = runCatching { Habit.now() }.getOrDefault(null to null)
         fun fit(m: Meta): Double {
-            var s = (Predicted.of(m.id, year = m.year)?.percent ?: 50) / 100.0
+            // How good it is (IMDb), under what suits the hour; before the blue line, its chance for you.
+            var s = if (BlueLine.on) (m.rating.toDoubleOrNull() ?: 6.5) / 10 else (Predicted.of(m.id, year = m.year)?.percent ?: 50) / 100.0
             if (kind != null && app.stremiolite.Kinds.of(m.id) == kind) s += 2
             val rt = app.stremiolite.Facts.known(m.id)?.runtime ?: 0
             if (sitting != null && rt > 0) s += if (rt <= sitting * 1.2) 1.0 else -0.5

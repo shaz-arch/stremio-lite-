@@ -440,10 +440,17 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     val group = remember { MatchesPage.group.also { MatchesPage.group = null } }
     var modern by remember { mutableStateOf(true) }
     var got by remember(modern) { mutableStateOf<List<app.stremiolite.Matches.Match>?>(null) }
+    // The same question put to the blue line's rules, to compare: null while it's being worked out.
+    var blue by remember(modern) { mutableStateOf<List<ProfileNew.Pick>?>(null) }
+    var side by remember { mutableStateOf("now") }
+    LaunchedEffect(modern) {
+        val m = modern
+        ModernPlatform.async({ BlueLine.matches(picks, m) }) { r -> if (m == modern) blue = r.getOrNull().orEmpty() }
+    }
     var seenIt by remember { mutableStateOf<app.stremiolite.Matches.Match?>(null) }
     seenIt?.let { s ->
         PanelShell("Watched · ${s.name}", "Your score: it leaves your matches and picks, and counts in your profile", { seenIt = null }) {
-            ScoreTitle(s.id, s.type, s.name, s.year, tv) { seenIt = null; got = got?.filter { it.id != s.id }; LabPicks.refresh(force = true) }
+            ScoreTitle(s.id, s.type, s.name, s.year, tv) { seenIt = null; got = got?.filter { it.id != s.id }; blue = blue?.filter { it.id != s.id }; LabPicks.refresh(force = true) }
         }
     }
     LaunchedEffect(modern) {
@@ -475,10 +482,45 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                     ToolChip("Modern only", on = modern) { modern = true }
                     ToolChip("Any era", on = !modern) { modern = false }
                 }
+                // Two ways of matching, to compare: the one from before, and the blue line's rules.
+                val a = got; val b = blue
+                val both = if (a == null || b == null) null else a.count { x -> b.any { it.id == x.id } }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToolChip("Current" + (a?.let { " · ${it.size}" } ?: ""), on = side == "now") { side = "now" }
+                    ToolChip("Blue line" + (b?.let { " · ${it.size}" } ?: " · looking…"), on = side == "blue") { side = "blue" }
+                    ToolChip("In both" + (both?.let { " · $it" } ?: ""), on = side == "both") { side = "both" }
+                }
+                Text(when (side) {
+                    "blue" -> "Same kind, two specific things in common (or the same small shelf), best IMDb rating first. No Gemini."
+                    "both" -> "What the two ways agree on, best IMDb rating first."
+                    else -> "TMDB's facts and Gemini's picks, strongest link first."
+                }, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
             }
         }
         val g = got
-        when {
+        val inNow = got.orEmpty().mapTo(HashSet()) { it.id }
+        val inBlue = blue.orEmpty().mapTo(HashSet()) { it.id }
+        if (side != "now" && Shared.text("tmdbKey").isNotBlank()) {
+            val l = if (side == "both") blue?.filter { it.id in inNow }.takeIf { g != null } else blue
+            if (l == null) item { Text("Working it out (a minute or so the first time)…", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+            else if (l.isEmpty()) item { Text(if (side == "both") "They don't agree on anything here." else if (picks.none { it.score >= 7 }) "Nothing here is scored 7 or more, so there's nothing to match to." else
+                "Nothing passes the blue line's rules here. Any era looks further back.", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
+            else items(l, key = { "b:" + it.id }) { p ->
+                val meta = p.meta()
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Poster(meta, tv, caption = "") { onOpen(meta) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(Predicted.named(p.name, p.year), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.text)
+                        Text(p.say, fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = T.label, color = Ink.blue)
+                        Text((if (p.rating > 0) "IMDb ${p.rating}" else "Not rated yet") + (if (side == "blue" && p.id in inNow) "  ·  in both lists" else ""), fontFamily = Mono, fontSize = T.small, color = Ink.dim)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (!MyQueue.inBasket(p.id)) Button("Put it in my Basket") { MyQueue.toggleBasket(p.id, p.type, p.name, p.year) }
+                            Button("Watched", kind = Kind.Quiet) { seenIt = app.stremiolite.Matches.Match(p.id, p.type, p.name, p.year, 0, "") }
+                        }
+                    }
+                }
+            }
+        } else when {
             Shared.text("tmdbKey").isBlank() -> item { Text("Matches need a TMDB key (You › Settings).", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
             g == null -> item { Text("Checking what these share with other titles…", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
             g.isEmpty() -> item { Text("Nothing matched strongly enough to suggest. Score a few more titles like these, or try Any era.", fontFamily = Body, fontSize = T.label, color = Ink.dim) }
@@ -491,7 +533,7 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                         // How strong the facts linking it are (core Matches), never a number Gemini made up; the
                         // facts themselves underneath, so you can see why it's here.
                         val fv = FlavourModel.version
-                        val g = remember(m.id, fv) { Predicted.of(m.id, year = m.year) }
+                        val g = remember(m.id, fv) { if (BlueLine.on) null else Predicted.of(m.id, year = m.year) }
                         val strong = m.percent >= app.stremiolite.Matches.STRONG_FROM * 10
                         Text(if (strong) "Strong match" else "Good match", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title,
                             color = if (strong) Ink.amber else Ink.dim)
@@ -501,6 +543,7 @@ fun MatchesScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
                         if (m.thread.isNotEmpty()) Text(m.thread.replaceFirstChar { it.uppercase() }, fontFamily = Body, fontSize = T.meta, color = Ink.dim)
                         val facts = m.reasons.filter { it != m.thread }.take(3)
                         if (facts.isNotEmpty()) Text(facts.joinToString("\n"), fontFamily = Mono, fontSize = T.small, color = Ink.dim)
+                        if (m.id in inBlue) Text("In both lists", fontFamily = Mono, fontSize = T.small, color = Ink.blue)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (!MyQueue.inBasket(m.id)) Button("Put it in my Basket") { MyQueue.toggleBasket(m.id, m.type, m.name, m.year) }
                             // Seen it already (Gemini can't know what you've watched elsewhere): score it, and it leaves the lab's picks.

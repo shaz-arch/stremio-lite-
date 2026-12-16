@@ -455,6 +455,44 @@ object Matches {
         return out
     }
 
+    /**
+     * Blocking: titles that might be like [seeds], from TMDB alone, likeliest first, as ("movie"/"tv", id): what
+     * it recommends, the same makers' other work, and what's about the same specific things. Nothing is judged
+     * here; whatever asks decides.
+     */
+    fun pool(tmdb: String, seeds: List<Seed>, modern: Boolean, max: Int = 90): List<Pair<String, String>> {
+        val from = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) - 8
+        val known = app.stremiolite.Facts.several(seeds) { s ->
+            val tv = s.type == "series"
+            WhereToWatch.tmdbId(tmdb, tv, s.id, "")?.let { facts(tmdb, if (tv) "tv" else "movie", it) }
+        }
+        val weights = LinkedHashMap<String, Double>()
+        val skip = known.mapTo(HashSet()) { it.key }
+        fun add(k: String, w: Double) { if (k !in skip && !k.endsWith(":0")) weights[k] = (weights[k] ?: 0.0) + w }
+        known.forEach { f ->
+            f.recs.take(20).forEachIndexed { i, k -> add(k, 3.0 - i * 0.1) }
+            f.similar.take(10).forEach { add(it, 1.0) }
+        }
+        val jobs = ArrayList<() -> List<Pair<String, Double>>>()
+        known.forEach { f ->
+            f.makers.filter { it.role == "director" || it.role == "creator" }.distinctBy { it.id }.take(2).forEach { p ->
+                jobs += { worksOf(tmdb, p).map { (k, w) -> "${k.first}:${k.second}" to w } }
+            }
+            val about = f.keywords.filter { (_, w) -> Alike.specific(w) && !Alike.setting(w) }.keys.take(6)
+            // A documentary or an animation only leads to more of them.
+            val form = listOf(99, 16).filter { it in f.genres }.joinToString(",")
+            if (about.isNotEmpty()) jobs += {
+                val o = WhereToWatch.get(tmdb, "/discover/${f.kind}?with_keywords=${about.joinToString("|")}&sort_by=vote_count.desc&include_adult=false" +
+                    (if (form.isEmpty()) "" else "&with_genres=$form") +
+                    (if (modern) "&" + (if (f.kind == "tv") "first_air_date" else "primary_release_date") + ".gte=$from-01-01" else ""))
+                val a = o.optJSONArray("results") ?: JSONArray()
+                (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { "${f.kind}:" + it.optLong("id") to 1.5 }
+            }
+        }
+        app.stremiolite.Facts.several(jobs) { it() }.forEach { l -> l.forEach { (k, w) -> add(k, w) } }
+        return weights.entries.sortedByDescending { it.value }.take(max).map { it.key.substringBefore(':') to it.key.substringAfter(':') }
+    }
+
     // ---- Gemini: proposes (checked against the facts), then judges the list ---------------------------
 
     /** The Gemini model that last answered (the first one is often busy). */

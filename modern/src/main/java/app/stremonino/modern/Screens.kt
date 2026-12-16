@@ -70,6 +70,8 @@ import coil.compose.AsyncImage
 @Composable
 fun HomeScreen(tv: Boolean, onOpen: (Meta) -> Unit) {
     LaunchedEffect(Unit) { HomeModel.loadOnce(); TastePicks.ensure() }
+    val libNow = Library.version; val groupsNow = GroupsModel.version
+    LaunchedEffect(libNow, groupsNow) { if (BlueLine.on) { kotlinx.coroutines.delay(1_500); ProfileNew.ensure() } }
     // Can't decide? after four minutes here without playing (once a visit, and only with tiers to pick from).
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(4 * 60_000L)

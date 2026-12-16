@@ -65,6 +65,7 @@ object BespokeModel {
 
     /** Works the lists out again in the background when there are none or they're over ten minutes old. */
     fun ensure() {
+        if (BlueLine.on) return
         if (building || (lists != null && System.currentTimeMillis() - builtAt < 600_000)) return
         building = true
         ModernPlatform.async({ build() }) { building = false }
@@ -486,6 +487,7 @@ object ThreadsModel {
 
     /** Finds the threads not found yet, one title at a time. */
     fun ensure() {
+        if (BlueLine.on) return
         if (busy) return
         val gemini = Shared.text("geminiKey"); val tmdb = Shared.text("tmdbKey")
         if (tmdb.isBlank()) return

@@ -70,6 +70,14 @@ object NowRows {
     fun rows(): List<PosterRow> {
         // Browse stays fixed rows; the one exception, first: Your Top 10 (new and coming, ranked), with the Taste lab's
         // chance you'll love each where it's sure. The rest of Bespoke is parked.
+        if (BlueLine.on) {
+            // The same list as your profile's, from the blue line; worked out in the background (HomeScreen asks for it).
+            val top = ProfileNew.top10()
+            if (top.isEmpty()) return emptyList()
+            val r = made.getOrPut("blue-top") { PosterRow(addon, app.stremiolite.Addon.Catalog("all", "bespoke-top", "Your Top 10", emptyList()), "Your Top 10", "New and coming, like what you've scored") }
+            fill(r, top.map { it.meta() }, top.withIndex().associate { (i, p) -> p.id to "${i + 1} · like ${YourSimilar.short(p.like)}" })
+            return listOf(r)
+        }
         BespokeModel.ensure()
         val l = BespokeModel.lists ?: return emptyList()
         return listOf(app.stremiolite.Bespoke.NEW).mapNotNull { k ->
