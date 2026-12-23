@@ -14,7 +14,7 @@ android {
         // CI passes the GitHub build number, so the app can tell when a newer build is out.
         val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
         versionCode = build
-        versionName = "1.45.0 (build $build)"
+        versionName = "1.46.0 (build $build)"
     }
 
     // One fixed key for every build, so each new version installs over the last.
@@ -65,4 +65,8 @@ android {
 dependencies {
     implementation(project(":core"))
     implementation("com.google.zxing:core:3.3.3")
+    // The app's own player, with the same sound decoder as Modern.
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 }

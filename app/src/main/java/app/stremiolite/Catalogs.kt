@@ -21,6 +21,7 @@ object Catalogs {
     }
 
     fun screen(app: MainActivity, a: Addon, c: Addon.Catalog, title: String = c.name): Screen {
+        if (PosterHome.on(app)) return PosterList.row(app, a, c, title)
         val items = mutableListOf<Meta>()
         val seen = HashSet<String>()
         var fetched = 0

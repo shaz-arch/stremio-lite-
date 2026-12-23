@@ -32,6 +32,8 @@ class MainActivity : Activity() {
     private lateinit var list: ListView
     private lateinit var sideImage: ImageView
     private lateinit var adapter: RowAdapter
+    /** Holds the poster Home while it's the screen showing. */
+    private lateinit var boards: android.widget.FrameLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         startedAt = System.currentTimeMillis()
@@ -64,6 +66,8 @@ class MainActivity : Activity() {
         sideImage = findViewById(R.id.side_image)
         adapter = RowAdapter(layoutInflater, this)
         list.adapter = adapter
+        boards = android.widget.FrameLayout(this).apply { visibility = View.GONE }
+        addContentView(boards, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         list.setOnItemClickListener { _, _, position, _ -> choose(position) }
         // Phones and tablets have no Left/Right keys for paging: give long lists a drag handle instead.
@@ -128,6 +132,7 @@ class MainActivity : Activity() {
         if (requestCode == Voice.REQUEST) { Voice.heard(data)?.let { Search.spoken(this, it) }; return }
         if (requestCode != Player.REQUEST_PLAY) return
         playerOpen = false
+        Player.nextSoon = null
         val (watch, launched) = History.takePending(this)
         KidsGuard.disarm()
         if (launched > 0) KidsGuard.addTime(this, System.currentTimeMillis() - launched)
@@ -143,7 +148,8 @@ class MainActivity : Activity() {
         )
         val position = o.position
         val duration = o.duration
-        val completed = o.completed
+        val completed = if (extras?.getBoolean("own_player") == true)
+            extras.getString("end_by") == "playback_completion" else o.completed
         if (o.slept) {
             onPlayerFailed = null
             if (watch != null) History.record(this, watch, position, duration, false)
@@ -153,18 +159,28 @@ class MainActivity : Activity() {
             return
         }
 
-        val failed = o.failed
+        // Internal playback reports actual errors instead of inferring them from a quick Back.
+        val internal = extras?.getBoolean("own_player") == true
+        val failed = if (internal) extras?.getBoolean("own_failed") == true else o.failed
         val retry = onPlayerFailed
         onPlayerFailed = null
         if (failed) {
             // Don't overwrite the saved position; let Play best try its next choice.
+            // It broke part-way in our own player: keep the place, so the next stream carries on from there.
+            if (internal && watch != null && extras?.getBoolean("own_started") == true && (position ?: 0) > 60_000) {
+                History.record(this, watch, position, duration, false)
+                failedAt = position ?: 0
+            }
+            if (internal) toast("That stream stopped playing")
             if (retry?.invoke() == true) return
-        } else if (watch != null) {
+        } else if (watch != null && (!internal || extras?.getBoolean("own_started") == true)) {
             History.record(this, watch, position, duration, completed)
             val finished = completed || History.isFinished(position ?: 0, duration ?: 0)
             // Where it got to, so it's clear what was saved (and whether it counted as watched).
             toast(if (finished) "Watched ✓" else "Stopped at " + History.clock(position ?: 0) + (duration?.let { " of " + History.clock(it) } ?: ""))
-            if (finished && watch.nextVideoId != null && Settings.autoNext(this) && !Sleep.stopsNext()) {
+            val next = extras?.getString("own_next")
+            if (next == "now" && watch.nextVideoId != null) { Binge.now(this, watch); return }
+            if (finished && next != "no" && watch.nextVideoId != null && Settings.autoNext(this) && !Sleep.stopsNext()) {
                 push(Binge.upNext(this, watch))
                 return
             }
@@ -172,6 +188,9 @@ class MainActivity : Activity() {
         refreshTop()
         stack.lastOrNull()?.onShow?.invoke()
     }
+
+    /** Where our own player got to when a stream broke part-way (ms), for the next one to start from; 0 = none. */
+    var failedAt = 0L
 
     /** Set by Play best before starting the player; returns true if it is trying another stream. */
     var onPlayerFailed: (() -> Boolean)? = null
@@ -194,6 +213,7 @@ class MainActivity : Activity() {
         // A profile locked (or unlocked) on another device: follow it here.
         KidsGuard.syncSoon(this) { Home.redraw() }
         TvRemote.listen(this)
+        stack.lastOrNull()?.board?.shown()
         PhoneShare.resume(this)
     }
 
@@ -218,8 +238,14 @@ class MainActivity : Activity() {
         clockHandler.postDelayed(tick, step - System.currentTimeMillis() % step + 20L)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN || (level == TRIM_MEMORY_RUNNING_CRITICAL && stack.lastOrNull()?.board == null)) restPictures()
+    }
+
     override fun onDestroy() {
         stack.lastOrNull()?.onHide?.invoke()
+        stack.forEach { it.board?.close() }
         super.onDestroy()
     }
 
@@ -237,7 +263,7 @@ class MainActivity : Activity() {
     }
 
     fun push(screen: Screen) {
-        stack.lastOrNull()?.let { rememberPlace(it); it.onHide?.invoke() }
+        stack.lastOrNull()?.let { rememberPlace(it); it.onHide?.invoke(); it.board?.covered() }
         screen.key?.let { k -> places[k]?.let { screen.position = it } }
         stack.add(screen)
         render()
@@ -251,7 +277,7 @@ class MainActivity : Activity() {
             return
         }
         stack.last().let { rememberPlace(it) }
-        stack.removeAt(stack.lastIndex).onHide?.invoke()
+        stack.removeAt(stack.lastIndex).let { it.onHide?.invoke(); it.board?.close() }
         render()
         stack.last().onShow?.invoke()
     }
@@ -259,6 +285,7 @@ class MainActivity : Activity() {
     /** Throw away the whole history and start again from [screen] (after sign-in or sign-out). */
     fun resetTo(screen: Screen) {
         stack.lastOrNull()?.onHide?.invoke()
+        stack.forEach { it.board?.close() }
         stack.clear()
         push(screen)
     }
@@ -270,6 +297,7 @@ class MainActivity : Activity() {
      */
     fun refresh(screen: Screen) {
         if (stack.lastOrNull() !== screen || isFinishing) return
+        screen.board?.let { it.refreshed(); return }
         adapter.rows = screen.rows
         adapter.notifyDataSetChanged()
         showImage(screen)
@@ -320,13 +348,27 @@ class MainActivity : Activity() {
         return ((width / paint.measureText("M")).toInt() - 1).coerceIn(30, 120)
     }
 
+    /** Back down to the screen drawn by [board], closing what's on top of it; false if it isn't there. */
+    fun backTo(board: Board): Boolean {
+        val i = stack.indexOfFirst { it.board === board }
+        if (i < 0) return false
+        if (i == stack.lastIndex) return true
+        while (stack.lastIndex > i) stack.removeAt(stack.lastIndex).let { it.onHide?.invoke(); it.board?.close() }
+        render()
+        stack.last().onShow?.invoke()
+        return true
+    }
+
     /** Swaps the top screen for another (the up-next countdown handing over to playback). */
     fun replaceTop(screen: Screen) {
-        stack.removeAt(stack.lastIndex).onHide?.invoke()
+        stack.removeAt(stack.lastIndex).let { it.onHide?.invoke(); it.board?.close() }
         stack.add(screen)
         render()
         screen.onShow?.invoke()
     }
+
+    /** The player is about to open, or memory is short: every poster screen lets its pictures go. */
+    fun restPictures() = stack.forEach { it.board?.rest() }
 
     fun isTop(screen: Screen) = stack.lastOrNull() === screen
     fun inStack(screen: Screen) = stack.any { it === screen }
@@ -420,6 +462,19 @@ class MainActivity : Activity() {
 
     private fun render() {
         val screen = stack.last()
+        val board = screen.board
+        if (board != null) {
+            if (board.parent == null) boards.addView(board)
+            for (i in boards.childCount - 1 downTo 0) boards.getChildAt(i).let { if (it !== board) boards.removeViewAt(i) }
+            boards.visibility = View.VISIBLE
+            findViewById<View>(R.id.root).visibility = View.INVISIBLE
+            board.shown()
+            return
+        }
+        if (boards.visibility != View.GONE) {
+            boards.visibility = View.GONE
+            findViewById<View>(R.id.root).visibility = View.VISIBLE
+        }
         val rice = Look.rice(this)
         titleView.text = buildString {
             // Ricing: the whole way here (⌂ › Settings › Look), its start cut off if too long.
@@ -478,6 +533,7 @@ class MainActivity : Activity() {
                 return true
             }
         }
+        stack.lastOrNull()?.board?.let { if (it.key(event)) return true }
         when (event.keyCode) {
             KeyEvent.KEYCODE_BACK -> {
                 // Act on key-up only, so one press never goes back two screens.
@@ -500,7 +556,7 @@ class MainActivity : Activity() {
                 return true
             }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SEARCH -> {
-                if (event.action == KeyEvent.ACTION_UP && Account.authKey(this) != null && !KidsGuard.hides(this)) Search.start(this)
+                if (event.action == KeyEvent.ACTION_UP && Account.authKey(this) != null && !KidsGuard.hides(this) && !PosterHome.search(this, null)) Search.start(this)
                 return true
             }
         }

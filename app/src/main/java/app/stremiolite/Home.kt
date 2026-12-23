@@ -91,8 +91,25 @@ object Home {
             (if (KidsGuard.hides(app)) emptyList() else if (Settings.newsOn(app)) news else emptyList()) +
             (if (KidsGuard.locked(app)) listOf(games) else emptyList()) + appRows()
 
-        fun rebuildNow() {
+        var board: PosterHome? = null
+        fun rebuildNow(asLines: Boolean = false) {
             val list = addons
+            // Posters: just the Browse rows. Classic's lines are only put together when a menu part opens.
+            board?.takeIf { !asLines }?.let { b ->
+                val expired = loadError?.contains("session", ignoreCase = true) == true
+                b.show(
+                    if (list != null) Index.entries(app, list) else emptyList(),
+                    when {
+                        expired -> "Your sign-in has expired. Press OK to sign in again"
+                        list != null -> "No catalogue rows found in your add-ons."
+                        loadError != null -> "Couldn't load your rows: $loadError"
+                        else -> "Loading your rows…"
+                    },
+                    if (expired) ({ Profiles.current(app)?.let { app.push(Profiles.signInAgain(app, it.id)) } }) else null,
+                )
+                partShowing?.invoke()
+                return
+            }
             addonsRow.detail = if (list != null) "${list.size}  ►" else ""
             who.label = whoText()
             who.detail = whoDetail()
@@ -159,6 +176,32 @@ object Home {
         rebuildHome = { if (!queued) { queued = true; Net.later(100, soon) } }
 
         screen = Screen(title = "Stremonino", rows = listOf(Row("Loading your rows…")) + tools(), tag = Profiles.current(app)?.name ?: "")
+        if (PosterHome.on(app)) {
+            /** One part of Classic's Home as a screen of its own, from the lines between its headings. */
+            fun part(p: PosterHome.Part): Screen {
+                lateinit var s: Screen
+                fun cut(): List<Row> {
+                    Pass.run { rebuildNow(asLines = true) }
+                    val all = screen.rows
+                    fun at(h: String) = all.indexOfFirst { it.label == "──── $h ────" }.let { if (it < 0) all.size else it }
+                    return when (p) {
+                        PosterHome.Part.BASKET -> all.subList(0, at("Browse")).filter { it.label != "──── Basket ────" && it !== search }
+                        PosterHome.Part.INDEX -> if (at("Index") < all.size) all.subList(at("Index") + 1, at("App")) else emptyList()
+                        else -> all.subList((at("App") + 1).coerceAtMost(all.size), all.size) + Row("Poster speed", "►", opens = { PosterHome.speed(app) })
+                    }.toList().ifEmpty { listOf(Row("Nothing here yet.")) }
+                }
+                s = Screen(p.label, listOf(Row("…")))
+                val again = { if (app.isTop(s)) { s.rows = cut(); app.refresh(s) } }
+                s.onShow = { partShowing = again; again() }
+                s.onHide = { partShowing = null }
+                return s
+            }
+            board = PosterHome(app) { p ->
+                if (p != PosterHome.Part.SEARCH) app.push(part(p))
+                else if (!KidsGuard.hides(app)) app.push(Search.menu(app))
+            }
+            screen.board = board
+        }
         screen.onShow = {
             // A renamed profile shows its new name in the title straight away.
             screen.tag = Profiles.current(app)?.name ?: ""
@@ -194,6 +237,9 @@ object Home {
     }
 
     private var rebuildHome: (() -> Unit)? = null
+
+    /** Poster Home: redraws the menu part that's open (Basket, Index, You), if one is. */
+    private var partShowing: (() -> Unit)? = null
 
     /** Redraws Home if it has been built (e.g. an update was found while the app was in the background). */
     fun redraw() { rebuildHome?.invoke() }
@@ -258,7 +304,7 @@ object Home {
         return rows
     }
 
-    private fun continueScreen(app: MainActivity): Screen {
+    internal fun continueScreen(app: MainActivity): Screen {
         lateinit var screen: Screen
         fun build(): List<Row> {
             val list = History.continueWatching(app)
@@ -291,7 +337,7 @@ object Home {
         return screen
     }
 
-    private fun libraryScreen(app: MainActivity): Screen {
+    internal fun libraryScreen(app: MainActivity): Screen {
         lateinit var screen: Screen
         fun build(): List<Row> {
             val list = History.library(app)
@@ -345,7 +391,7 @@ object Home {
         return s
     }
 
-    private fun watchedScreen(app: MainActivity): Screen {
+    internal fun watchedScreen(app: MainActivity): Screen {
         lateinit var screen: Screen
         val day = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK)
         fun build(): List<Row> {

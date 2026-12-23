@@ -246,7 +246,7 @@ object Waiting {
     }
 
     /** Shows that matter in Following: not the ended ones you've finished, nor ended favourites you never chose. */
-    private fun shownShows(c: Context): List<Full> {
+    internal fun shownShows(c: Context): List<Full> {
         val ids = following(c).map { it.first }.toSet()
         val infos = History.infosById(c)
         val chosen = Follow.chosen(c)

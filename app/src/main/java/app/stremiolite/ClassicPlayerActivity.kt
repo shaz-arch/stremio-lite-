@@ -1,0 +1,837 @@
+package app.stremiolite
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.Player as MediaPlayer
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
+import java.io.File
+
+/**
+ * The app's own player. It plays the video (Media3), draws [PlayerScreen] over it and passes the
+ * remote to [PlayerRemote]; how far it got goes back to MainActivity, as from any other player.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class ClassicPlayerActivity : Activity() {
+    companion object {
+        private const val AUDIO_PREFS = "own_player_audio"
+        private fun prefs(context: Context) =
+            context.getSharedPreferences(AUDIO_PREFS, Context.MODE_PRIVATE)
+
+        fun softwareFirst(context: Context) = prefs(context).getBoolean("software_first", false)
+        fun toggleAudioMode(context: Context) {
+            prefs(context).edit().putBoolean("software_first", !softwareFirst(context)).apply()
+        }
+        fun audioMode(context: Context) = if (softwareFirst(context)) "This app decodes it" else "The device, if it can"
+        fun lastAudioCheck(context: Context) = prefs(context).getString("last_report", null)
+            ?: "Nothing played in this app yet."
+
+        fun request(context: Context, url: String, title: String, startAt: Long,
+                    languages: List<String>, subtitles: List<Sub> = emptyList(),
+                    subtitlesOff: Boolean = languages.isEmpty()): Intent =
+            Intent(context, ClassicPlayerActivity::class.java)
+                .putExtra("url", url).putExtra("title", title).putExtra("startAt", startAt)
+                .putStringArrayListExtra("languages", ArrayList(languages))
+                .putExtra("subtitles_off", subtitlesOff)
+                .putParcelableArrayListExtra("subtitles", ArrayList(subtitles.take(3).map { sub ->
+                    Bundle().apply { putString("url", sub.url); putString("lang", sub.lang); putString("addon", sub.addon) }
+                }))
+
+        private val SUB_SIZES = listOf("small" to 0.8f, "normal" to 1f, "large" to 1.25f, "largest" to 1.5f)
+        private val SUB_HEIGHTS = listOf("normal", "higher", "higher still", "highest")
+        private val FITS = listOf("fit" to AspectRatioFrameLayout.RESIZE_MODE_FIT, "fill" to AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+            "stretch" to AspectRatioFrameLayout.RESIZE_MODE_FILL)
+        private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+    }
+
+    private var player: ExoPlayer? = null
+    private var picture: PlayerView? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var started = false
+    private var ended = false
+    private var failed = false
+    private var lastAudioReport: String? = null
+    private var audioModeUsed = ""
+    @Volatile private var subtitleCancelled = false
+    private var subtitleDir: File? = null
+    private var externalSubtitlesAttached = false
+    private var retriedWithoutSubtitles = false
+    private var screen: PlayerScreen? = null
+    private var title = ""
+    private var video: String? = null
+    private var hasNext = false
+    private var loading = "opening…"
+    private var goingNext = false
+    private var reconnects = 0
+    private var reconnecting = false
+    private var steadySince = 0L
+    private var noteUntil = 0L
+    private var noteText = ""
+    private var speed = 1f
+    private var moments: List<Moments.Moment> = emptyList()
+    private var ticks = 0
+
+    /** A subtitle file as it was fetched; [delay] ms is added to its times when it's given to the player. */
+    private class SubFile(val file: File, val mime: String, val lang: String, val label: String, val addon: String)
+    private var subFiles: List<SubFile> = emptyList()
+    private var delay = 0L
+    private var delayRun = 0
+
+    /** The subtitles to be on: a track's label, "" for the player's own choice, null for none yet decided. */
+    private var wanted: String? = null
+
+    // The times, and this sitting (see [PlayerTimes]).
+    private var hiddenTimes: Set<String> = emptySet()
+    private var keptTimes: Set<String> = emptySet()
+    private var from = -1L
+    private var watched = 0L
+    private var lastSecond = -1L
+    private var remindAfter = 0
+    private var remindEnd = -1L
+
+    private lateinit var remote: PlayerRemote
+
+    private val film = object : PlayerRemote.Film {
+        override val position get() = player?.currentPosition?.coerceAtLeast(0) ?: 0L
+        override val length get() = player?.duration?.takeIf { it > 0 && player?.isCurrentMediaItemLive != true } ?: 0L
+        override val playing get() = player?.playWhenReady == true
+        override val started get() = this@ClassicPlayerActivity.started
+        override val hasNext get() = this@ClassicPlayerActivity.hasNext
+        override fun jump(to: Long) { player?.seekTo(to) }
+        override fun play(on: Boolean) { player?.playWhenReady = on }
+        override fun openPanel() = this@ClassicPlayerActivity.openPanel()
+        override fun saveMoment() = addMoment()
+        override fun note(text: String) = say(text)
+        override fun close() = finish()
+        override fun next(done: Boolean) {
+            if (isFinishing) return
+            goingNext = true
+            if (done) ended = true
+            finish()
+        }
+        override fun nextSoon() { Player.nextSoon?.invoke() }
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            val now = System.currentTimeMillis()
+            if (++ticks % 4 == 0) saveResult()
+            // Found while it plays, if they weren't there at the start.
+            if (remote.segments.isEmpty()) video?.let { Skips.known(it) }?.let { remote.segments = it }
+            if (reconnects > 0 && steadySince > 0 && now - steadySince > 60_000) reconnects = 0
+            sitting()
+            remote.tick(now)
+            if (isFinishing) return
+            draw()
+            main.postDelayed(this, 250)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        val url = intent.getStringExtra("url")
+        if (url.isNullOrBlank()) {
+            failed = true
+            finish()
+            return
+        }
+
+        title = intent.getStringExtra("title").orEmpty()
+        video = intent.getStringExtra("video")
+        hasNext = intent.getBooleanExtra("has_next", false)
+        moments = readMoments()
+        from = intent.getLongExtra("startAt", 0L).takeIf { it > 60_000 } ?: -1L
+        prefs(this).let { p -> hiddenTimes = words(p.getString("timesHidden", "")); keptTimes = words(p.getString("timesKept", "")) }
+        remote = PlayerRemote(film, Settings.autoNext(this) && !(Sleep.on && Sleep.left() == null))
+
+        val view = PlayerView(this).apply {
+            useController = false
+            // The last picture stays while subtitles are reopened with new times.
+            setKeepContentOnPlayerReset(true)
+            isFocusable = false
+            setShutterBackgroundColor(android.graphics.Color.BLACK)
+            subtitleView?.apply {
+                setApplyEmbeddedFontSizes(false)
+                setStyle(CaptionStyleCompat(android.graphics.Color.WHITE, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
+                    CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null))
+            }
+        }
+        picture = view
+        val over = PlayerScreen(this, touch = !packageManager.hasSystemFeature("android.software.leanback") &&
+            packageManager.hasSystemFeature("android.hardware.touchscreen"))
+        over.taps = taps
+        screen = over
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(view, FrameLayout.LayoutParams(-1, -1))
+            addView(over, FrameLayout.LayoutParams(-1, -1))
+        })
+        styleSubtitles()
+        fitPicture()
+        try {
+            val http = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(20_000)
+                .setUserAgent(Http.userAgent)
+            audioModeUsed = audioMode(this)
+            val renderers = DefaultRenderersFactory(this)
+                .setEnableDecoderFallback(true)
+                .setExtensionRendererMode(if (softwareFirst(this)) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                    else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            // Match Modern's selector setup before constructing the player.
+            val langs = intent.getStringArrayListExtra("languages").orEmpty()
+            val subtitlesOff = intent.getBooleanExtra("subtitles_off", langs.isEmpty())
+            val tracks = DefaultTrackSelector(this).apply {
+                parameters = buildUponParameters()
+                    .setPreferredAudioLanguages("en", "eng")
+                    .setPreferredTextLanguages(*langs.toTypedArray())
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitlesOff)
+                    .build()
+            }
+            // Keep only as much video loaded as this device has room for: the player's own default can
+            // pass 130 MB, more than an old stick lets one app have.
+            val heap = (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).memoryClass
+            val load = DefaultLoadControl.Builder()
+                .setTargetBufferBytes(PlayerRemote.bufferBytes(heap))
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .setBufferDurationsMs(30_000, 60_000, 1_500, 3_000)
+                .setBackBuffer(0, false)
+                .build()
+            val p = ExoPlayer.Builder(this, renderers)
+                .setTrackSelector(tracks)
+                .setLoadControl(load)
+                // A jump may land up to 2 s from the spot when that's a quicker place to start from.
+                .setSeekParameters(SeekParameters(2_000_000, 2_000_000))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+                .build()
+            player = p
+            view.player = p
+            p.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            prefs(this).edit().putString("last_report", "Opened · $audioModeUsed · waiting for tracks").apply()
+            p.addListener(object : MediaPlayer.Listener {
+                override fun onTracksChanged(tracks: Tracks) {
+                    main.post { if (player === p) pickSubtitles(p) }
+                    if (started) describeAudio(tracks)
+                }
+
+                override fun onPlaybackStateChanged(state: Int) {
+                    loading = when {
+                        state == MediaPlayer.STATE_BUFFERING -> if (reconnecting) loading else if (started) "buffering…" else "opening…"
+                        state == MediaPlayer.STATE_READY || state == MediaPlayer.STATE_ENDED -> ""
+                        else -> loading
+                    }
+                    if (state == MediaPlayer.STATE_READY) {
+                        if (!started) remote.show(System.currentTimeMillis())
+                        started = true
+                        reconnecting = false
+                        steadySince = System.currentTimeMillis()
+                        describeAudio(p.currentTracks)
+                    }
+                    if (state == MediaPlayer.STATE_ENDED) {
+                        ended = true
+                        // Over while "Next episode" was counting down: straight on to it.
+                        if (remote.countdown > 0) goingNext = true
+                        finish()
+                    } else saveResult()
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    // A bad subtitle file mustn't stop the film: once, without the files.
+                    if (!started && externalSubtitlesAttached && !retriedWithoutSubtitles) {
+                        retriedWithoutSubtitles = true
+                        externalSubtitlesAttached = false
+                        subFiles = emptyList()
+                        say("trying without the subtitle files")
+                        p.setMediaItem(MediaItem.fromUri(url), intent.getLongExtra("startAt", 0L).coerceAtLeast(0L))
+                        p.prepare()
+                        return
+                    }
+                    // The connection dropped part-way: carry on from there, up to three times.
+                    if (started && reconnects < 3 && error.errorCode in 2000..2999) {
+                        reconnects++
+                        reconnecting = true
+                        steadySince = 0
+                        loading = "reconnecting… ($reconnects of 3)"
+                        draw()
+                        main.postDelayed({ if (player === p && !isFinishing) p.prepare() }, longArrayOf(2_000, 5_000, 10_000)[reconnects - 1])
+                        return
+                    }
+                    failed = true
+                    prefs(this@ClassicPlayerActivity).edit().putString("last_report",
+                        "Couldn't play: " + error.errorCodeName + "\n" + (lastAudioReport ?: audioModeUsed)).apply()
+                    finish()
+                }
+
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    saveResult()
+                    remote.show(System.currentTimeMillis())
+                    draw()
+                }
+
+                override fun onPlaybackParametersChanged(now: PlaybackParameters) {
+                    // Sound sent straight to a TV or soundbar can't be sped up here.
+                    if (speed != 1f && now.speed == 1f) { speed = 1f; say("this sound can't change speed"); drawPanel() }
+                }
+            })
+            p.playWhenReady = true
+            prepareWithSubtitles(p, url, subtitlesOff)
+            main.post(tick)
+        } catch (e: Exception) {
+            failed = true
+            finish()
+        }
+    }
+
+    /** Fetches the chosen subtitle and up to two others in its language first, then opens the film. */
+    @Suppress("DEPRECATION")
+    private fun prepareWithSubtitles(p: ExoPlayer, url: String, off: Boolean) {
+        val position = intent.getLongExtra("startAt", 0L).coerceAtLeast(0L)
+        fun open(files: List<SubFile>) {
+            if (subtitleCancelled || isFinishing || player !== p) return
+            loading = "opening…"
+            subFiles = files
+            externalSubtitlesAttached = files.isNotEmpty()
+            p.setMediaItem(item(url, files.map { it.file }), position)
+            p.prepare()
+        }
+
+        if (off) { open(emptyList()); return }
+        val candidates = intent.getParcelableArrayListExtra<Bundle>("subtitles").orEmpty().mapNotNull { b ->
+            val link = b.getString("url") ?: return@mapNotNull null
+            Sub(link, b.getString("lang").orEmpty(), b.getString("addon").orEmpty())
+        }.distinctBy { it.url }.take(3)
+        if (candidates.isEmpty()) { open(emptyList()); return }
+
+        // Unique private cache prevents collisions with other launches or VLC's subtitle files.
+        val dir = File(File(cacheDir, "internal-subtitles"), java.util.UUID.randomUUID().toString())
+        subtitleDir = dir
+        loading = "getting subtitles…"
+        Net.async({
+            val configs = mutableListOf<SubFile>()
+            for ((index, sub) in candidates.withIndex()) {
+                if (subtitleCancelled) break
+                val got = runCatching { SubtitleFile.fetchFirst(listOf(sub.url)) }.getOrNull() ?: continue
+                if (subtitleCancelled || got.bytes.size > 5 * 1024 * 1024) continue
+                val config = runCatching {
+                    dir.mkdirs()
+                    val f = File(dir, "$index." + got.ext).apply { writeBytes(got.bytes) }
+                    val mime = when (got.ext) {
+                        "vtt" -> MimeTypes.TEXT_VTT
+                        "ass" -> MimeTypes.TEXT_SSA
+                        else -> MimeTypes.APPLICATION_SUBRIP
+                    }
+                    SubFile(f, mime, sub.lang, Languages.name(sub.lang) + " " + (index + 1) + " · " + sub.addon, sub.addon)
+                }.getOrNull()
+                if (config != null) configs += config
+            }
+            configs.toList()
+        }) { result ->
+            if (subtitleCancelled || isFinishing || player !== p) {
+                dir.deleteRecursively()
+                return@async
+            }
+            val configs = result.getOrNull().orEmpty()
+            if (configs.isEmpty()) say("no subtitle file could be had; the video may have its own")
+            try {
+                open(configs)
+            } catch (e: Exception) {
+                failed = true
+                    finish()
+            }
+        }
+    }
+
+    // Only report audio formats and decoder availability; never log stream URLs or account data.
+    private fun describeAudio(tracks: Tracks) {
+        val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        val count = audio.sumOf { it.length }
+        val supported = audio.sumOf { g -> (0 until g.length).count { g.isTrackSupported(it) } }
+        val selected = audio.flatMap { g ->
+            (0 until g.length).filter { g.isTrackSelected(it) }.map { g.getTrackFormat(it) }
+        }
+        val formats = audio.flatMap { g ->
+            (0 until g.length).map { i ->
+                val f = g.getTrackFormat(i)
+                val format = listOfNotNull(f.sampleMimeType?.substringAfter('/') ?: "unknown",
+                    f.channelCount.takeIf { it > 0 }?.let { "${it}ch" },
+                    f.language?.takeIf { it.isNotBlank() }).joinToString(" ")
+                format + if (g.isTrackSelected(i)) " (selected)"
+                    else if (g.isTrackSupported(i)) " (supported)" else " (unsupported)"
+            }
+        }.distinct()
+        val ffmpeg = if (runCatching { FfmpegLibrary.isAvailable() }.getOrDefault(false))
+            "FFmpeg ready" else "FFmpeg unavailable"
+        val summary = when {
+            count == 0 -> "No audio tracks detected"
+            selected.isEmpty() -> "No audio selected ($supported/$count supported)"
+            else -> "Audio selected ($supported/$count supported)"
+        }
+        val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { g -> (0 until g.length).map { i ->
+            val f = g.getTrackFormat(i)
+            listOfNotNull(f.language, f.label, "forced".takeIf { f.selectionFlags and C.SELECTION_FLAG_FORCED != 0 }).joinToString(" ").ifEmpty { "unnamed" } + if (g.isTrackSelected(i)) " (selected)" else ""
+        } }
+        val report = listOf(summary, audioModeUsed, ffmpeg,
+            formats.joinToString("\n").ifEmpty { "No audio formats reported" },
+            "Subtitles: " + text.joinToString(", ").ifEmpty { "none" }).joinToString("\n")
+        if (report == lastAudioReport) return
+        lastAudioReport = report
+        prefs(this).edit().putString("last_report", report).apply()
+        Log.i("ClassicPlayerAudio", report)
+        if (count > 0 && selected.isEmpty()) say("no sound: this device can't play it. Try another stream")
+    }
+
+    /** Every subtitle track the player can show, with where it is, for [SubtitlePick]. */
+    private fun textTracks(p: ExoPlayer): List<Triple<SubtitlePick.Track, Tracks.Group, Int>> {
+        val langs = intent.getStringArrayListExtra("languages").orEmpty().map { androidx.media3.common.util.Util.normalizeLanguageCode(it) }
+        return p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { g ->
+            (0 until g.length).filter { g.isTrackSupported(it) }.map { i ->
+                val f = g.getTrackFormat(i)
+                val mime = f.sampleMimeType.orEmpty() + f.codecs.orEmpty()
+                Triple(SubtitlePick.Track(f.label.orEmpty(), f.language?.let { androidx.media3.common.util.Util.normalizeLanguageCode(it) } in langs, subFiles.firstOrNull { it.label == f.label }?.addon,
+                    f.selectionFlags and C.SELECTION_FLAG_FORCED != 0, "pgs" in mime || "vobsub" in mime || "dvbsubs" in mime), g, i)
+            }
+        }
+    }
+
+    private fun titleKey() = "subs." + (video?.substringBefore(':') ?: title)
+
+    /** Puts the right subtitles on once the tracks are known, and again if the film is reopened (new times). */
+    private fun pickSubtitles(p: ExoPlayer) {
+        if (intent.getBooleanExtra("subtitles_off", false)) return
+        val list = textTracks(p)
+        if (list.isEmpty()) return
+        val last = prefs(this).getString(titleKey(), null)
+        val first = wanted == null
+        if (first && last == "off") { wanted = ""; turnOff(p); say("subtitles are off for this title"); return }
+        val i = when (val w = wanted) {
+            // The very track you picked for this film or episode, when it's here again; else by the rules.
+            null -> prefs(this).getString(titleKey() + ".exact", null)?.takeIf { it.startsWith("$video|") }?.let { e -> list.indexOfFirst { it.first.label == e.substringAfter('|') } }?.takeIf { it >= 0 }
+                ?: SubtitlePick.choose(list.map { it.first }, last)
+            "" -> return
+            else -> list.indexOfFirst { it.first.label == w }
+        }
+        if (i < 0) { if (first) wanted = ""; return }
+        val (t, g, n) = list[i]
+        wanted = t.label
+        if (!g.isTrackSelected(n)) p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, n)).build()
+        if (first) say("subtitles: " + (t.file?.let { t.label } ?: "the video's own"))
+    }
+
+    private fun turnOff(p: ExoPlayer) {
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).clearOverridesOfType(C.TRACK_TYPE_TEXT).build()
+    }
+
+    // ---- this sitting, and the times ----------------------------------------------------------
+
+    private fun words(s: String?) = s.orEmpty().split(',').filter { it.isNotEmpty() }.toSet()
+
+    /** How long it's played since it was opened (jumps don't count), and the reminder. */
+    private fun sitting() {
+        val p = player ?: return
+        val sec = p.currentPosition / 1000
+        if (lastSecond >= 0 && p.isPlaying && sec - lastSecond in 1..2) watched += (sec - lastSecond) * 1000
+        lastSecond = sec
+        if (remindEnd in 0..watched) {
+            remindEnd = -1
+            say("$remindAfter minutes watched", 20_000)
+        }
+    }
+
+    private fun setReminder(minutes: Int) {
+        remindAfter = minutes
+        remindEnd = if (minutes == 0) -1 else (if (prefs(this).getBoolean("remindFromStart", false)) 0 else watched) + minutes * 60_000L
+    }
+
+    private fun keepTimes(hidden: Set<String>, kept: Set<String>) {
+        hiddenTimes = hidden; keptTimes = kept
+        prefs(this).edit().putString("timesHidden", hidden.joinToString(",")).putString("timesKept", kept.joinToString(",")).apply()
+    }
+
+    /** The corners: with the controls, the clock times at the top; without them, only what's kept, dimmed. */
+    private fun drawTimes(s: PlayerScreen, now: Long) {
+        val shown = remote.barShown && !panelOpen
+        if (!started || panelOpen || (!shown && keptTimes.isEmpty())) { s.times("", "", "", 1f); return }
+        val at = remote.target ?: film.position
+        val w = PlayerTimes.words(PlayerTimes.Film(at, film.length, from, watched, remindEnd, speed, now), brief = !shown)
+        val kept = if (shown) null else keptTimes
+        val top = PlayerTimes.line(w, listOf(PlayerTimes.REMIND_AT, PlayerTimes.NOW, PlayerTimes.HALF, PlayerTimes.END), hiddenTimes, kept)
+        if (shown) { s.times(top, "", "", 1f); return }
+        s.times(top, PlayerTimes.line(w, listOf(PlayerTimes.AT, PlayerTimes.LENGTH, PlayerTimes.FROM), hiddenTimes, kept),
+            PlayerTimes.line(w, listOf(PlayerTimes.REMIND, PlayerTimes.SITTING, PlayerTimes.LEFT), hiddenTimes, kept), prefs(this).getInt("timesDim", 70) / 100f)
+    }
+
+    private fun saveResult() {
+        val p = player
+        val result = Intent().putExtra("own_player", true)
+            .putExtra("own_started", started).putExtra("own_failed", failed)
+        val duration = p?.duration?.takeIf { it > 0 }
+        if (duration != null) result.putExtra("extra_duration", duration)
+        if (started && p != null) result.putExtra("extra_position",
+            if (ended && duration != null) duration else p.currentPosition.coerceAtLeast(0L))
+        if (ended) result.putExtra("end_by", "playback_completion")
+        // "now": the next episode was started from here; "no": it was turned down.
+        if (goingNext) result.putExtra("own_next", "now")
+        else if (::remote.isInitialized && remote.declined) result.putExtra("own_next", "no")
+        setResult(RESULT_OK, result)
+    }
+
+    // ---- the remote, and a finger ------------------------------------------------------------
+
+    private fun keyOf(code: Int): PlayerRemote.Key? = when (code) {
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_SPACE -> PlayerRemote.Key.OK
+        KeyEvent.KEYCODE_DPAD_LEFT -> PlayerRemote.Key.LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT -> PlayerRemote.Key.RIGHT
+        KeyEvent.KEYCODE_DPAD_UP -> PlayerRemote.Key.UP
+        KeyEvent.KEYCODE_DPAD_DOWN -> PlayerRemote.Key.DOWN
+        KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B -> PlayerRemote.Key.BACK
+        KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> PlayerRemote.Key.MENU
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> PlayerRemote.Key.PLAY_PAUSE
+        KeyEvent.KEYCODE_MEDIA_PLAY -> PlayerRemote.Key.PLAY
+        KeyEvent.KEYCODE_MEDIA_PAUSE -> PlayerRemote.Key.PAUSE
+        KeyEvent.KEYCODE_MEDIA_REWIND -> PlayerRemote.Key.REWIND
+        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> PlayerRemote.Key.FORWARD
+        KeyEvent.KEYCODE_MEDIA_NEXT -> PlayerRemote.Key.NEXT
+        KeyEvent.KEYCODE_MEDIA_STOP -> PlayerRemote.Key.STOP
+        else -> null
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val key = keyOf(event.keyCode) ?: return super.dispatchKeyEvent(event)
+        if (event.action != KeyEvent.ACTION_DOWN || isFinishing || !::remote.isInitialized) return true
+        if (panelOpen) panelKey(key, event.repeatCount) else remote.key(key, event.repeatCount, System.currentTimeMillis())
+        if (!isFinishing) draw()
+        return true
+    }
+
+    private val taps = object : PlayerScreen.Taps {
+        private val now get() = System.currentTimeMillis()
+        override fun picture() { if (panelOpen) closePanel() else if (remote.barShown) remote.hide() else remote.show(now); draw() }
+        override fun toggle() { remote.key(PlayerRemote.Key.PLAY_PAUSE, 0, now); draw() }
+        override fun more() = openPanel()
+        override fun close() = finish()
+        override fun prompt() { if (remote.offering) remote.next() else remote.skipNow(now); if (!isFinishing) draw() }
+        override fun undo() { remote.key(PlayerRemote.Key.BACK, 0, now); if (!isFinishing) draw() }
+        override fun row(index: Int) { if (lines.getOrNull(index)?.can == true) { at = index; panelKey(PlayerRemote.Key.OK, 0) } }
+        override fun spot(fraction: Float, done: Boolean) {
+            remote.aim((fraction * film.length).toLong(), now)
+            if (done) remote.goTo(remote.target ?: return, now)
+            draw()
+        }
+    }
+
+    // ---- what's on screen --------------------------------------------------------------------
+
+    private fun say(text: String, ms: Long = 2_800) { noteText = text; noteUntil = System.currentTimeMillis() + ms; screen?.note(text) }
+
+    private fun draw() {
+        val s = screen ?: return
+        val now = System.currentTimeMillis()
+        val r = remote
+        s.middle(loading.ifEmpty { null })
+        if (noteUntil in 1..now) { noteUntil = 0; noteText = "" }
+        s.note(noteText)
+        drawTimes(s, now)
+        if (panelOpen) { s.hideBar(); s.prompt(null); s.undo(null); return }
+        s.undo(r.undo?.let { "Back: return to " + PlayOutcome.clock(it) })
+        val skip = r.skip
+        s.prompt(when {
+            r.offering -> "Next episode" + (intent.getStringExtra("next_label")?.let { ": $it" } ?: "") + "\n" +
+                if (r.countdown > 0) "Starting in ${((r.countdown - now + 999) / 1000).coerceAtLeast(1)}…  OK now, Back stops" else "OK plays it, Back stays here"
+            skip != null -> "OK: skip the " + if (skip.kind == "recap") "recap" else "intro"
+            else -> null
+        })
+        if (!r.barShown || !started) { s.hideBar(); return }
+        val length = film.length
+        val at = r.target ?: film.position
+        s.track.length = length
+        s.track.at = at
+        s.track.loaded = player?.bufferedPosition ?: 0
+        s.track.was = if (r.target != null) film.position else r.undo ?: -1
+        s.track.parts = r.segments
+        s.track.moments = moments.map { it.at }
+        val w = PlayerTimes.words(PlayerTimes.Film(at, length, from, watched, remindEnd, speed, now), brief = false)
+        s.bar(
+            title,
+            if (r.choosing) "choose a spot: OK plays from it, Back keeps your place" else if (!film.playing) "paused" else "",
+            if (PlayerTimes.AT in hiddenTimes) "" else PlayOutcome.clock(at), if (length <= 0) "live" else if (PlayerTimes.LENGTH in hiddenTimes) "" else PlayOutcome.clock(length),
+            PlayerTimes.line(w, listOf(PlayerTimes.LEFT, PlayerTimes.FROM, PlayerTimes.SITTING, PlayerTimes.REMIND), hiddenTimes, null),
+            if (r.choosing) "" else "▼ sound, subtitles and more",
+        )
+    }
+
+    // ---- the panel ---------------------------------------------------------------------------
+
+    private var panelOpen = false
+    private var lines: List<PlayerScreen.Line> = emptyList()
+    private var at = 0
+
+    private fun openPanel() {
+        if (!started) return
+        panelOpen = true
+        remote.hide()
+        lines = panelLines()
+        at = lines.indexOfFirst { it.can }
+        screen?.panel(lines, at)
+        draw()
+    }
+
+    private fun closePanel() { panelOpen = false; screen?.hidePanel(); remote.show(System.currentTimeMillis()); draw() }
+
+    private fun drawPanel() {
+        if (!panelOpen) return
+        val was = lines.getOrNull(at)
+        lines = panelLines()
+        if (lines.getOrNull(at)?.text != was?.text) lines.indexOfFirst { it.can && it.text == was?.text }.takeIf { it >= 0 }?.let { at = it }
+        at = at.coerceIn(0, lines.lastIndex)
+        if (!lines[at].can) at = lines.indexOfFirst { it.can }
+        screen?.panel(lines, at)
+    }
+
+    private fun panelKey(k: PlayerRemote.Key, repeats: Int) {
+        val line = lines.getOrNull(at)
+        when (k) {
+            PlayerRemote.Key.UP, PlayerRemote.Key.DOWN -> {
+                val by = if (k == PlayerRemote.Key.UP) -1 else 1
+                var n = at + by
+                while (n in lines.indices && !lines[n].can) n += by
+                if (n in lines.indices) { at = n; screen?.panel(lines, at) }
+            }
+            PlayerRemote.Key.LEFT -> if (line?.less != null) { line.less.invoke(); drawPanel() } else if (repeats == 0) closePanel()
+            PlayerRemote.Key.RIGHT -> line?.more?.let { it(); drawPanel() }
+            PlayerRemote.Key.OK -> if (repeats == 0) { (line?.act ?: line?.more)?.invoke(); drawPanel() }
+            PlayerRemote.Key.BACK, PlayerRemote.Key.MENU -> if (repeats == 0) closePanel()
+            else -> remote.key(k, repeats, System.currentTimeMillis())
+        }
+    }
+
+    private fun jumpTo(ms: Long) { closePanel(); remote.goTo(ms, System.currentTimeMillis()); draw() }
+
+    private fun panelLines(): List<PlayerScreen.Line> {
+        val out = mutableListOf<PlayerScreen.Line>()
+        fun head(t: String) { out += PlayerScreen.Line(t, heading = true) }
+        fun pick(t: String, on: Boolean? = null, act: () -> Unit) { out += PlayerScreen.Line(t, on = on, act = act) }
+        fun step(t: String, value: String, less: () -> Unit, more: () -> Unit) { out += PlayerScreen.Line(t, value = value, less = less, more = more) }
+        fun <T> turn(list: List<T>, now: Int, by: Int) = (now + by + list.size) % list.size
+        val p = player ?: return out
+        val prefs = prefs(this)
+
+        head("Subtitles")
+        val textOff = C.TRACK_TYPE_TEXT in p.trackSelectionParameters.disabledTrackTypes
+        val texts = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        pick("Off", textOff || texts.none { it.isSelected }) { chooseText(null) }
+        for (g in texts) for (i in 0 until g.length) if (g.isTrackSupported(i)) {
+            val f = g.getTrackFormat(i)
+            val file = subFiles.firstOrNull { it.label == f.label }
+            val name = file?.label ?: (listOfNotNull(f.language?.let { Languages.name(it) }, f.label).distinct().joinToString(" · ").ifEmpty { "Subtitles" } + " · in the video")
+            pick(name, !textOff && g.isTrackSelected(i)) { chooseText(g to i) }
+        }
+        val size = prefs.getInt("subSize", 1).coerceIn(SUB_SIZES.indices)
+        step("Size", SUB_SIZES[size].first, { keep("subSize", (size - 1).coerceAtLeast(0)) }, { keep("subSize", (size + 1).coerceAtMost(SUB_SIZES.lastIndex)) })
+        val height = prefs.getInt("subHeight", 0).coerceIn(SUB_HEIGHTS.indices)
+        step("Height", SUB_HEIGHTS[height], { keep("subHeight", (height - 1).coerceAtLeast(0)) }, { keep("subHeight", (height + 1).coerceAtMost(SUB_HEIGHTS.lastIndex)) })
+        if (subFiles.isNotEmpty() && !textOff) step("Timing", when {
+            delay == 0L -> "in time"
+            delay < 0 -> "${-delay / 1000.0} s sooner"
+            else -> "${delay / 1000.0} s later"
+        }, { shift(-250) }, { shift(250) })
+
+        head("Sound")
+        val sounds = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (sounds.isEmpty()) out += PlayerScreen.Line("none in this video")
+        for (g in sounds) for (i in 0 until g.length) {
+            val f = g.getTrackFormat(i)
+            val name = listOfNotNull(f.language?.takeIf { it != "und" }?.let { Languages.name(it) }, f.label,
+                f.channelCount.takeIf { it > 0 }?.let { if (it == 1) "mono" else if (it == 2) "stereo" else if (it == 6) "5.1" else if (it == 8) "7.1" else "$it channels" })
+                .distinct().joinToString(" · ").ifEmpty { "Sound" }
+            if (g.isTrackSupported(i)) pick(name, g.isTrackSelected(i)) { choose(g, i, C.TRACK_TYPE_AUDIO) }
+            else out += PlayerScreen.Line("$name · can't play here")
+        }
+
+        head(if (hasNext || video?.contains(':') == true) "This episode" else "This film")
+        if (hasNext) pick("Next episode") { remote.next() }
+        pick("Start from the beginning") { jumpTo(0) }
+        val r = PlayerTimes.REMINDERS.indexOf(remindAfter).coerceAtLeast(0)
+        fun remind(i: Int) = setReminder(PlayerTimes.REMINDERS[i.coerceIn(PlayerTimes.REMINDERS.indices)])
+        step("Remind me after", if (remindAfter == 0) "off" else "$remindAfter min" + if (remindEnd < 0) ", done" else "", { remind(r - 1) }, { remind(r + 1) })
+        val fromStart = prefs.getBoolean("remindFromStart", false)
+        fun flip() { prefs.edit().putBoolean("remindFromStart", !fromStart).apply(); setReminder(remindAfter) }
+        step("Counting from", if (fromStart) "the start" else "now", { flip() }, { flip() })
+        if (video != null) {
+            pick("Save this moment (or hold OK)") { addMoment() }
+            for (m in moments) pick(PlayOutcome.clock(m.at) + "  saved") { jumpTo(m.at) }
+            if (moments.isNotEmpty()) pick("Clear these moments") { clearMoments() }
+        }
+        val now = System.currentTimeMillis()
+        if (remote.places.isNotEmpty()) {
+            head("Places you've been")
+            for (x in remote.places) pick(PlayOutcome.clock(x.at) + "  " + ((now - x.saved) / 60_000).let { if (it < 1) "just now" else "$it min ago" }) { jumpTo(x.at) }
+        }
+
+        head("Picture")
+        val fit = prefs.getInt("fit", 0).coerceIn(FITS.indices)
+        step("Shape", FITS[fit].first, { keep("fit", turn(FITS, fit, -1)) }, { keep("fit", turn(FITS, fit, 1)) })
+        val sp = SPEEDS.indexOf(speed).coerceAtLeast(0)
+        fun pace(i: Int) { speed = SPEEDS[i.coerceIn(SPEEDS.indices)]; p.setPlaybackSpeed(speed) }
+        step("Speed", if (speed == 1f) "normal" else "$speed×", { pace(sp - 1) }, { pace(sp + 1) })
+
+        // The times, as in Modern: which there are, and which stay (dimmed) when the controls fade.
+        head("On screen")
+        val set = PlayerTimes.setOf(keptTimes)
+        fun turnSet(by: Int) = keepTimes(hiddenTimes, PlayerTimes.keptFor(if (set < 0) 0 else turn(PlayerTimes.SETS, set, by)))
+        step("Keep on screen", PlayerTimes.SETS.getOrElse(set) { "your own choice" }, { turnSet(-1) }, { turnSet(1) })
+        val dim = PlayerTimes.DIMS.indexOf(prefs.getInt("timesDim", 70)).coerceAtLeast(0)
+        fun bright(i: Int) = prefs.edit().putInt("timesDim", PlayerTimes.DIMS[i.coerceIn(PlayerTimes.DIMS.indices)]).apply()
+        step("Their brightness", "${PlayerTimes.DIMS[dim]}%", { bright(dim - 1) }, { bright(dim + 1) })
+        for ((k, name) in PlayerTimes.ALL) {
+            val is_ = if (k in hiddenTimes) 2 else if (k in keptTimes) 1 else 0
+            fun put(i: Int) = keepTimes(if (i == 2) hiddenTimes + k else hiddenTimes - k, if (i == 1) keptTimes + k else keptTimes - k)
+            step(name, listOf("on", "on, kept dimmed", "off")[is_], { put((is_ + 2) % 3) }, { put((is_ + 1) % 3) })
+        }
+        return out
+    }
+
+    private fun keep(key: String, value: Int) { prefs(this).edit().putInt(key, value).apply(); styleSubtitles(); fitPicture() }
+
+    /** Subtitles picked by you: kept for this title (and a show's other episodes). */
+    private fun chooseText(t: Pair<Tracks.Group, Int>?) {
+        val p = player ?: return
+        val track = t?.let { (g, i) -> textTracks(p).firstOrNull { it.second === g && it.third == i }?.first }
+        wanted = if (t == null) "" else track?.label ?: ""
+        prefs(this).edit().putString(titleKey(), SubtitlePick.remember(if (t == null) null else track ?: SubtitlePick.Track("", true)))
+            .putString(titleKey() + ".exact", if (t == null) null else "$video|$wanted").apply()
+        choose(t?.first, t?.second ?: 0, C.TRACK_TYPE_TEXT)
+    }
+
+    /** Uses one track, or none ([g] null). */
+    private fun choose(g: Tracks.Group?, i: Int, type: Int) {
+        val p = player ?: return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, g == null)
+            .clearOverridesOfType(type).apply { if (g != null) setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)) }.build()
+        // The player says when the change has happened; the panel is redrawn a moment later to match.
+        main.postDelayed({ drawPanel() }, 400)
+    }
+
+    private fun fitPicture() { picture?.resizeMode = FITS[prefs(this).getInt("fit", 0).coerceIn(FITS.indices)].second }
+
+    private var watchingSubs = false
+    private fun styleSubtitles() {
+        val v = picture?.subtitleView ?: return
+        v.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * SUB_SIZES[prefs(this).getInt("subSize", 1).coerceIn(SUB_SIZES.indices)].second)
+        // The whole layer is lifted: SubRip lines say where they go, so padding wouldn't move them.
+        fun lift() { v.translationY = -v.height * 0.06f * prefs(this).getInt("subHeight", 0) }
+        if (!watchingSubs) { watchingSubs = true; v.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> lift() } }
+        lift()
+    }
+
+    // ---- subtitle files and their timing -----------------------------------------------------
+
+    private fun item(url: String, files: List<File>): MediaItem = MediaItem.Builder().setUri(url)
+        .setSubtitleConfigurations(subFiles.zip(files).mapIndexed { i, (s, f) ->
+            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(f)).setMimeType(s.mime).setLanguage(s.lang).setLabel(s.label)
+                .setSelectionFlags(if (i == 0) C.SELECTION_FLAG_DEFAULT else 0).build()
+        }).build()
+
+    /** The files are rewritten with every time moved, and reopened where the film is, once you stop pressing. */
+    private fun shift(by: Long) {
+        delay = (delay + by).coerceIn(-10_000, 10_000)
+        val mine = ++delayRun
+        main.postDelayed({ if (mine == delayRun) reopen(mine) }, 1_000)
+    }
+
+    private fun reopen(mine: Int) {
+        val dir = subtitleDir ?: return
+        val url = intent.getStringExtra("url") ?: return
+        val files = subFiles
+        val ms = delay
+        Net.async({
+            files.mapIndexed { i, s ->
+                if (ms == 0L) s.file
+                else File(dir, "moved$mine.$i." + s.file.extension).apply { writeText(SubtitleTiming.shift(s.file.readText(), ms)) }
+            }
+        }) { r ->
+            val moved = r.getOrNull()
+            val p = player
+            if (moved == null || p == null || isFinishing || mine != delayRun) return@async
+            p.setMediaItem(item(url, moved), p.currentPosition)
+            p.prepare()
+        }
+    }
+
+    // ---- moments (kept on the account, shared with Modern and the web player) ----------------
+
+    private fun readMoments(): List<Moments.Moment> = video?.let { v -> runCatching { Moments.of(History.rawRemote(this, Moments.ID), v) }.getOrNull() }.orEmpty()
+
+    private fun addMoment() {
+        val v = video ?: return
+        if (Account.authKey(this) == null) { say("sign in to save moments"); return }
+        val at = film.position
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.UK).format(java.util.Date())
+        History.putRemote(this, Moments.add(History.rawRemote(this, Moments.ID), Moments.Moment(v, at, title, day)))
+        moments = readMoments()
+        say("moment saved at " + PlayOutcome.clock(at))
+        drawPanel()
+    }
+
+    private fun clearMoments() {
+        val v = video ?: return
+        History.putRemote(this, Moments.clear(History.rawRemote(this, Moments.ID), v))
+        moments = readMoments()
+    }
+
+    override fun finish() {
+        saveResult()
+        super.finish()
+    }
+
+    override fun onPause() {
+        player?.pause()
+        saveResult()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        subtitleCancelled = true
+        main.removeCallbacksAndMessages(null)
+        picture?.player = null
+        player?.release()
+        subtitleDir?.deleteRecursively()
+        subtitleDir = null
+        picture = null
+        player = null
+        super.onDestroy()
+    }
+}

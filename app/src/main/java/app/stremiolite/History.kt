@@ -377,6 +377,9 @@ object History {
         account.infos().filter { it.type != "other" }
     }
 
+    /** The poster saved on the account for a title ("" if none). */
+    fun poster(id: String): String = account.poster(id)
+
     /** The account's copy of one record (e.g. the waiting list), as JSON text. */
     fun rawRemote(c: Context, id: String): String? {
         ensure(c)

@@ -48,7 +48,7 @@ object Look {
         return Theme("Your own", col(k.bg), col(k.text), col(k.dim), col(k.title), col(k.bar), col(k.barText)).also { own = k.joined() to it }
     }
 
-    fun theme(c: Context): Theme = prefs(c).getInt("theme", 0).let { i -> if (i == OWN) ownTheme(colours(c)) else themes.getOrElse(i) { themes[0] } }
+    fun theme(c: Context): Theme = if (PosterHome.on(c)) Board.THEME else prefs(c).getInt("theme", 0).let { i -> if (i == OWN) ownTheme(colours(c)) else themes.getOrElse(i) { themes[0] } }
     fun size(c: Context): Size = sizes.getOrElse(prefs(c).getInt("textSize", 1)) { sizes[1] }
 
     fun nextTheme(c: Context) {

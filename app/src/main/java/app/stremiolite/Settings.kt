@@ -19,6 +19,7 @@ object Settings {
         // Added later, so earlier choices keep their place.
         PlayerChoice("Kodi", "org.xbmc.kodi"),
         PlayerChoice("A TV on my Wi-Fi (DLNA)", Cast.PKG),
+        PlayerChoice("This app (new)", Player.INTERNAL),
     )
 
     /** Each profile has its own settings. */
@@ -450,6 +451,7 @@ object Settings {
     fun screen(app: MainActivity): Screen {
         lateinit var screen: Screen
         lateinit var playerRow: Row
+        lateinit var audioModeRow: Row
         lateinit var langRow: Row
         lateinit var skipRow: Row
         lateinit var ntfyRow: Row
@@ -466,6 +468,7 @@ object Settings {
         lateinit var sleepHomeRow: Row
 
         fun show() {
+            audioModeRow.detail = "◄ ${ClassicPlayerActivity.audioMode(app)} ►"
             lookRow.detail = "◄ ${if (lookLocal(app)) "This device only" else "Same on all devices"} ►"
             themeRow.detail = "◄ ${Look.theme(app).name} ►"
             sizeRow.detail = "◄ ${Look.size(app).name} ►"
@@ -556,6 +559,10 @@ object Settings {
             prefs(app).edit().putInt("player", next).apply()
             show()
         })
+        audioModeRow = Row("Sound in this app's player", action = {
+            ClassicPlayerActivity.toggleAudioMode(app)
+            show()
+        })
         langRow = Row("Subtitle language", action = {
             val next = (languages.indexOf(subtitleLanguage(app)) + 1) % languages.size
             prefs(app).edit().putInt("subLang", next).apply()
@@ -565,7 +572,12 @@ object Settings {
         screen = Screen(
             "Settings",
             listOf(
-                Row("──── Playback ────"), playerRow, langRow, subsAddonRow(app), nextRow, skipRow, SleepTimer.row(app),
+                Row("──── Playback ────"), playerRow,
+                audioModeRow,
+                Row("Last thing played in this app", "►", action = {
+                    android.app.AlertDialog.Builder(app).setTitle("Last thing played in this app")
+                        .setMessage(ClassicPlayerActivity.lastAudioCheck(app)).setPositiveButton("OK", null).show()
+                }), langRow, subsAddonRow(app), nextRow, skipRow, SleepTimer.row(app),
                 Row("──── Alerts ────"), followRow, ntfyRow,
                 Row("──── Drives ────"), Drives.settingsRow(app), *listOfNotNull(Offline.settingsRow(app)).toTypedArray(),
                 Row("──── Home ────"),
@@ -573,6 +585,11 @@ object Settings {
                 Row("Arrange your Index", "►", opens = { Arrange.screen(app) }),
                 Row("Hide rows", "►", opens = { rowsScreen(app) }),
                 Row("──── Look ────"),
+                *(if (!PosterHome.onTv(app)) emptyList() else listOf(
+                    Row("Home", "◄ ${if (PosterHome.on(app)) "Posters" else "Text"} ►", action = {
+                        PosterHome.set(app, !PosterHome.on(app)); app.applyLook(); app.resetTo(Home.screen(app))
+                    }),
+                )).toTypedArray(),
                 lookRow, themeRow,
                 Row("Your own colours", (if (prefs(app).getInt("theme", 0) == Look.OWN) "in use  " else "") + "►", opens = { RiceUi.colours(app) }),
                 Row("Lines and bars", "►", opens = { RiceUi.style(app) }),

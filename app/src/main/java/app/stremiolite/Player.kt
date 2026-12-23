@@ -7,11 +7,15 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 
-/** Hands a stream link to an external player. The app never decodes video itself. */
+/** Plays in VLC, another app chosen in Settings, or the app's own player ([ClassicPlayerActivity]). */
 object Player {
     const val REQUEST_PLAY = 7
     const val VLC = "org.videolan.vlc"
     const val JUST_PLAYER = "com.brouken.player"
+    const val INTERNAL = "stremonino.internal"
+
+    /** Finds the next episode's streams early, while the app's own player shows the end of this one. */
+    var nextSoon: (() -> Unit)? = null
 
     fun isInstalled(context: Context, pkg: String): Boolean = try {
         @Suppress("DEPRECATION")
@@ -48,6 +52,9 @@ object Player {
         startAt: Long = 0,
         /** The subtitle saved as a file for VLC ("" = tried, none could be had); null = not yet. */
         subFile: String? = null,
+        /** Additional candidates and explicit Off apply to internal playback only. */
+        internalSubs: List<Sub> = subs,
+        subtitlesOff: Boolean = Settings.subtitleLanguage(activity).codes.isEmpty(),
     ) {
         // A locked profile's age limit: nothing over it (or not rated yet) plays.
         if (watch != null && !KidsGuard.allows(activity, watch.id)) {
@@ -56,7 +63,7 @@ object Player {
         }
         // A locked profile at bedtime, or with today's time used up: only with the parent PIN.
         if (KidsGuard.blockedNow(activity) != null) {
-            KidsGuard.checkTime(activity) { play(activity, url, title, subs, force, watch, startAt, subFile) }
+            KidsGuard.checkTime(activity) { play(activity, url, title, subs, force, watch, startAt, subFile, internalSubs, subtitlesOff) }
             return
         }
         // A YouTube video: VLC can't play those reliably, so a YouTube app does.
@@ -70,6 +77,31 @@ object Player {
         }
         val uri = Uri.parse(url)
         val choice = force ?: Settings.player(activity).pkg
+        if (choice == INTERNAL) {
+            val languageCodes = (listOfNotNull(internalSubs.firstOrNull()?.lang) +
+                Settings.subtitleLanguage(activity).codes).distinct()
+            val request = ClassicPlayerActivity.request(activity, url, title, startAt,
+                languageCodes, internalSubs, subtitlesOff)
+                .putExtra("video", watch?.videoId).putExtra("has_next", watch?.nextVideoId != null).putExtra("next_label", watch?.nextLabel)
+            nextSoon = watch?.let { Binge.nextWatch(it) }?.let { nw -> { Streams.prefetch(activity, nw.type, nw.videoId) } }
+            History.setPending(activity, watch)
+            activity.restPictures()
+            try {
+                activity.startActivityForResult(request, REQUEST_PLAY)
+                activity.playerOpen = true
+                Sleep.started(startAt)
+                KidsGuard.arm(activity)
+                return
+            } catch (e: ActivityNotFoundException) {
+                activity.toast("This app's player couldn't open: trying VLC")
+                play(activity, url, title, subs, VLC, watch, startAt, subFile)
+                return
+            } catch (e: SecurityException) {
+                activity.toast("This app's player couldn't open: trying VLC")
+                play(activity, url, title, subs, VLC, watch, startAt, subFile)
+                return
+            }
+        }
         // VLC only takes a subtitle file on the device: fetch it and save it first.
         if (choice == VLC && subFile == null && subs.isNotEmpty()) {
             activity.toast("Getting subtitles…")

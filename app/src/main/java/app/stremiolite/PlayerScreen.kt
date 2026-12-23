@@ -1,0 +1,261 @@
+package app.stremiolite
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/**
+ * What's drawn over the picture in the app's own player, in your Classic theme and plain text: the
+ * bar at the bottom, the prompts, and the panel. It only draws; [ClassicPlayerActivity] decides.
+ */
+class PlayerScreen(context: Context, private val touch: Boolean) : FrameLayout(context) {
+    interface Taps {
+        fun picture()
+        fun toggle()
+        fun more()
+        fun close()
+        fun prompt()
+        fun undo()
+        fun row(index: Int)
+        fun spot(fraction: Float, done: Boolean)
+    }
+
+    /** One line of the panel: a heading, a choice ([on] shows its mark), or a step with ◄ ► ([less], [more]). */
+    class Line(
+        val text: String, val heading: Boolean = false, val on: Boolean? = null, val value: String? = null,
+        val less: (() -> Unit)? = null, val more: (() -> Unit)? = null, val act: (() -> Unit)? = null,
+    ) {
+        val can get() = act != null || more != null
+    }
+
+    var taps: Taps? = null
+    private val theme = Look.theme(context)
+    private val sp = Look.size(context).sp.coerceAtMost(24f)
+    private val density = resources.displayMetrics.density
+    private fun dp(v: Int) = (v * density).toInt()
+    private fun see(colour: Int, alpha: Int) = Color.argb(alpha, Color.red(colour), Color.green(colour), Color.blue(colour))
+
+    private fun text(size: Float, colour: Int) = TextView(context).apply {
+        typeface = Typeface.MONOSPACE
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+        setTextColor(colour)
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+
+    private fun boxed(colour: Int, back: Int) = text(sp, colour).apply { setBackgroundColor(back); setPadding(dp(14), dp(8), dp(14), dp(8)); visibility = GONE }
+
+    private val middle = boxed(theme.text, see(theme.background, 200))
+    private val note = boxed(theme.text, see(theme.background, 220))
+    private val undo = boxed(theme.text, see(theme.background, 220)).apply { setOnClickListener { taps?.undo() } }
+    private val prompt = boxed(theme.barText, theme.bar).apply { maxLines = 3; setOnClickListener { taps?.prompt() } }
+
+    private val title = text(sp, theme.title)
+    private val state = text(sp * 0.85f, theme.title)
+    private val clockNow = text(sp, theme.text)
+    private val clockEnd = text(sp, theme.text)
+    private val left = text(sp * 0.85f, theme.dim)
+    private val hint = text(sp * 0.85f, theme.dim)
+    val track = Track(context)
+    private val bar = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(see(theme.background, 215))
+        setPadding(dp(36), dp(12), dp(36), dp(18))
+        visibility = GONE
+        isClickable = true          // a tap on it isn't a tap on the picture
+    }
+
+    /** The times in the corners: beside the controls, or left on by themselves, dimmed. */
+    private fun corner() = text(sp * 0.85f, Color.WHITE).apply { setShadowLayer(3f * density, 0f, density, Color.BLACK); visibility = GONE }
+    private val topTimes = corner()
+    private val leftTimes = corner()
+    private val rightTimes = corner()
+    private val lowTimes = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(dp(36), 0, dp(36), dp(20))
+        addView(leftTimes, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+        addView(rightTimes, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+    }
+
+    private val panel = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(see(theme.background, 235))
+        setPadding(dp(20), dp(24), dp(20), dp(24))
+        visibility = GONE
+        isClickable = true
+    }
+    private val pool = ArrayList<TextView>()
+    private var first = 0
+
+    init {
+        setOnClickListener { taps?.picture() }
+        fun row(a: View, b: View) = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(a, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)); addView(b, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        }
+        bar.addView(row(title, state))
+        bar.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(8))
+            addView(clockNow, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(track, LinearLayout.LayoutParams(0, dp(if (touch) 36 else 18), 1f).apply { leftMargin = dp(14); rightMargin = dp(14) })
+            addView(clockEnd, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        })
+        bar.addView(row(left, hint))
+        // Buttons for a finger; a remote has its own.
+        if (touch) bar.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            fun button(label: String, act: () -> Unit) = addView(text(sp, theme.text).apply { text = "[ $label ]"; setPadding(0, dp(12), dp(24), dp(4)); setOnClickListener { act() } })
+            button("play / pause") { taps?.toggle() }
+            button("sound, subtitles") { taps?.more() }
+            button("close") { taps?.close() }
+        })
+        addView(middle, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+        addView(note, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(28) })
+        val low = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            fun right() = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.END; rightMargin = dp(36); bottomMargin = dp(14) }
+            addView(undo, right())
+            addView(prompt, right())
+            addView(lowTimes, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        addView(topTimes, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = dp(24); rightMargin = dp(36) })
+        addView(low, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        addView(panel, LayoutParams(0, MATCH_PARENT, Gravity.END))
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val wide = maxOf(w * 45 / 100, minOf(w, dp(420)))
+        if (panel.layoutParams.width != wide) post { panel.layoutParams = LayoutParams(wide, MATCH_PARENT, Gravity.END) }
+    }
+
+    private fun TextView.say(t: String?) {
+        val v = if (t.isNullOrEmpty()) GONE else VISIBLE
+        if (visibility != v) visibility = v
+        if (v == VISIBLE && text.toString() != t) text = t
+    }
+
+    /** What each corner says ("" for nothing) and how bright; it eases there as the controls come and go. */
+    fun times(top: String, left: String, right: String, bright: Float) {
+        for ((v, t) in listOf(topTimes to top, leftTimes to left, rightTimes to right)) {
+            val new = v.visibility != VISIBLE && t.isNotEmpty()
+            v.say(t)
+            if (new) { v.animate().cancel(); v.alpha = 0f; v.tag = null }
+            if (t.isNotEmpty() && v.tag != bright) { v.tag = bright; v.animate().alpha(bright).setDuration(260).start() }
+        }
+    }
+
+    fun middle(t: String?) = middle.say(t)
+    fun note(t: String?) = note.say(t)
+    fun undo(t: String?) = undo.say(t)
+    fun prompt(t: String?) = prompt.say(t)
+
+    fun hideBar() { if (bar.visibility != GONE) bar.visibility = GONE }
+
+    fun bar(title: String, state: String, now: String, end: String, left: String, hint: String) {
+        if (bar.visibility != VISIBLE) bar.visibility = VISIBLE
+        this.title.say(title.ifEmpty { " " }); this.state.say(state); clockNow.say(now); clockEnd.say(end); this.left.say(left.ifEmpty { " " }); this.hint.say(hint)
+        track.invalidate()
+    }
+
+    // ---- the panel ---------------------------------------------------------------------------
+
+    val panelShown get() = panel.visibility == VISIBLE
+    fun hidePanel() { panel.visibility = GONE }
+
+    /** Draws the part of [lines] around the one you're on. */
+    fun panel(lines: List<Line>, at: Int) {
+        if (pool.isEmpty()) {
+            val paint = Paint().apply { typeface = Typeface.MONOSPACE; textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics) }
+            val pad = dp(if (touch) 9 else 4)
+            val each = (paint.fontSpacing + pad * 2 + 2).toInt()
+            val fits = ((height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels) - dp(48)) / each
+            for (i in 0 until fits.coerceIn(5, 24)) pool += text(sp, theme.text).apply {
+                setPadding(dp(10), pad, dp(10), pad)
+                includeFontPadding = false
+                setOnClickListener { taps?.row(first + i) }
+                panel.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }
+        }
+        val room = pool.size
+        // Two lines kept above and below, so a heading stays with its first choice.
+        if (at < first + 2) first = at - 2
+        if (at > first + room - 3) first = at - room + 3
+        first = first.coerceIn(0, (lines.size - room).coerceAtLeast(0))
+        pool.forEachIndexed { i, v ->
+            val l = lines.getOrNull(first + i)
+            if (l == null) { v.text = ""; v.setBackgroundColor(Color.TRANSPARENT); return@forEachIndexed }
+            val lit = first + i == at
+            v.text = when {
+                l.heading -> "── ${l.text} ──"
+                l.value != null -> "  ${l.text}  ◄ ${l.value} ►"
+                l.on != null -> (if (l.on) "● " else "  ") + l.text
+                else -> "  " + l.text
+            }
+            v.setTextColor(if (lit) theme.barText else if (l.heading) theme.title else if (l.can) theme.text else theme.dim)
+            v.setBackgroundColor(if (lit) theme.bar else Color.TRANSPARENT)
+        }
+        if (panel.visibility != VISIBLE) panel.visibility = VISIBLE
+    }
+
+    /** The line showing where you are: played, loaded, the intro and credits, your moments, where you were. */
+    inner class Track(context: Context) : View(context) {
+        var length = 0L
+        var at = 0L
+        var loaded = 0L
+        var was = -1L
+        var parts: List<Skips.Seg> = emptyList()
+        var moments: List<Long> = emptyList()
+        private val p = Paint()
+
+        private fun box(c: Canvas, from: Long, to: Long, colour: Int, top: Float, bottom: Float) {
+            if (length <= 0 || to <= from) return
+            p.color = colour
+            c.drawRect(width * (from.toFloat() / length), height * top, width * (to.toFloat() / length).coerceAtMost(1f), height * bottom, p)
+        }
+
+        private fun mark(c: Canvas, ms: Long, colour: Int) {
+            if (length <= 0) return
+            val x = (width * (ms.toFloat() / length)).coerceIn(0f, width - 3 * density)
+            p.color = colour
+            c.drawRect(x, 0f, x + 3 * density, height.toFloat(), p)
+        }
+
+        override fun onDraw(c: Canvas) {
+            p.color = see(theme.dim, 90)
+            c.drawRect(0f, height * 0.25f, width.toFloat(), height * 0.75f, p)
+            box(c, 0, loaded, see(theme.dim, 150), 0.25f, 0.75f)
+            box(c, 0, at, theme.bar, 0.25f, 0.75f)
+            for (s in parts) box(c, s.start, if (s.end <= s.start) length else s.end, theme.title, 0.82f, 0.95f)
+            for (m in moments) mark(c, m, theme.title)
+            if (was >= 0) mark(c, was, theme.dim)
+            mark(c, at, theme.text)
+        }
+
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            if (length <= 0) return false
+            val f = (e.x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> { parent?.requestDisallowInterceptTouchEvent(true); taps?.spot(f, false) }
+                MotionEvent.ACTION_UP -> taps?.spot(f, true)
+            }
+            return true
+        }
+    }
+}

@@ -14,10 +14,12 @@ object Search {
 
     private fun prefs(c: android.content.Context) = Profiles.prefsFor(c, "search")
 
+    fun forget(c: android.content.Context) = prefs(c).edit().remove("recent").apply()
+
     fun recent(c: android.content.Context): List<String> =
         prefs(c).getString("recent", "")!!.split('\n').filter { it.isNotBlank() }
 
-    private fun remember(c: android.content.Context, q: String) {
+    internal fun remember(c: android.content.Context, q: String) {
         val list = (listOf(q) + recent(c).filter { !it.equals(q, ignoreCase = true) }).take(8)
         prefs(c).edit().putString("recent", list.joinToString("\n")).apply()
     }
@@ -49,7 +51,7 @@ object Search {
     }
 
     /** "Ask AI": a description in your own words, answered by AIOMetadata's AI Search. */
-    private fun askAi(app: MainActivity) {
+    internal fun askAi(app: MainActivity) {
         val input = EditText(app).apply {
             hint = "e.g. 90s heist films with a twist"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -66,6 +68,7 @@ object Search {
     }
 
     private fun aiResults(app: MainActivity, query: String): Screen {
+        if (PosterHome.on(app)) return PosterList.of(app, "Ask AI", "\"$query\"") { AiSearch.ask(Home.allAddons(), query) }
         lateinit var s: Screen
         var found: List<Pair<Addon, Meta>>? = null
         var error: String? = null
@@ -100,8 +103,11 @@ object Search {
     fun spoken(app: MainActivity, q: String) {
         lastQuery = q
         remember(app, q)
-        app.push(results(app, q))
+        show(app, q)
     }
+
+    /** The results: in the poster Search when that's the look, else as a list of their own. */
+    private fun show(app: MainActivity, q: String) { if (!PosterHome.search(app, q)) app.push(results(app, q)) }
 
     /** Opens the TV keyboard, then the results screen. */
     fun start(app: MainActivity) {
@@ -120,7 +126,7 @@ object Search {
             if (q.length >= 2) {
                 lastQuery = q
                 remember(app, q)
-                app.push(results(app, q))
+                show(app, q)
             }
         }
         val b = AlertDialog.Builder(app)

@@ -1,7 +1,7 @@
 # Stremonino
 
 A fast, text-menu Stremio client for old Android TV and Fire TV sticks (Android 5.1+), Android phones and Linux terminals.
-No posters and no animations, just your Stremio account as plain DOS-style lists. Works well on a 2016 Fire Stick where the official app crawls.
+Your Stremio account as plain DOS-style lists, with no animations (or, on a TV, light posters if you switch them on: Settings › Look › Home). Works well on a 2016 Fire Stick where the official app crawls.
 
 It's a client for **your own Stremio account and add-ons**. It doesn't come with any content or add-ons.
 
@@ -31,7 +31,7 @@ The app tells you when a new build is out, and updates itself from Settings.
 - **MDBList / personal lists** from your add-ons show up as rows and count as followed.
 - **Export / import a setup:** a QR code or link that copies your rows and settings onto another person's Stremio account
   (scan it with their phone's camera; your own lists, sign-in and debrid-backed stream add-ons are not shared).
-- **Player:** VLC or Just Player on Android, mpv on Linux.
+- **Player:** VLC or Just Player on Android (or Classic's own: Settings › Player › This app), mpv on Linux.
 - **Looks:** colour themes, clock, portrait layout on phones.
 
 Not included: plain torrent streams (it has no streaming server, so use a debrid-backed add-on), Trakt and skip intro.

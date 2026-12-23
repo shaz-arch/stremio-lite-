@@ -77,20 +77,23 @@ object CheckOutList {
             Row("────────────────────"),
         )
         CheckOut.choices(e.type, e.id).forEach { c ->
-            rows += Row(c.label, action = {
-                when (c) {
-                    CheckOut.Choice.NEXT -> { if (!NextList.has(app, e.id)) NextList.add(app, e); BasketList.done(app, e.id); app.toast("${e.name}: in Next watch"); app.back() }
-                    CheckOut.Choice.WAIT_STREAM -> { Waiting.add(app, WaitingList.Entry(e.id, e.type, e.name, e.year, 0)); BasketList.done(app, e.id); app.toast("${e.name}: waiting for a stream"); app.back() }
-                    CheckOut.Choice.WAIT_BETTER -> {
-                        app.toast("Checking what's there now…")
-                        Waiting.addBetter(app, e.id, e.type, e.name, e.year) { have ->
-                            BasketList.done(app, e.id); app.toast("I'll tell you when something better than $have appears"); app.back()
-                        }
-                    }
-                    CheckOut.Choice.REMOVE -> { BasketList.done(app, e.id); app.toast("Taken out: ${e.name}"); app.back() }
-                }
-            })
+            rows += Row(c.label, action = { decide(app, e, c) { app.back() } })
         }
         return Screen(e.name, rows)
+    }
+
+    /** Puts [e] where you chose, then runs [done]. */
+    fun decide(app: MainActivity, e: NextWatch.Entry, c: CheckOut.Choice, done: () -> Unit) {
+        when (c) {
+            CheckOut.Choice.NEXT -> { if (!NextList.has(app, e.id)) NextList.add(app, e); BasketList.done(app, e.id); app.toast("${e.name}: in Next watch"); done() }
+            CheckOut.Choice.WAIT_STREAM -> { Waiting.add(app, WaitingList.Entry(e.id, e.type, e.name, e.year, 0)); BasketList.done(app, e.id); app.toast("${e.name}: waiting for a stream"); done() }
+            CheckOut.Choice.WAIT_BETTER -> {
+                app.toast("Checking what's there now…")
+                Waiting.addBetter(app, e.id, e.type, e.name, e.year) { have ->
+                    BasketList.done(app, e.id); app.toast("I'll tell you when something better than $have appears"); done()
+                }
+            }
+            CheckOut.Choice.REMOVE -> { BasketList.done(app, e.id); app.toast("Taken out: ${e.name}"); done() }
+        }
     }
 }

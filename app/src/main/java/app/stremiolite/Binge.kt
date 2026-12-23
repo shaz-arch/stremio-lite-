@@ -23,6 +23,13 @@ object Binge {
         return "S${s.toString().padStart(2, '0')}E${e.toString().padStart(2, '0')}"
     }
 
+    /** Straight on to the next episode, chosen in the player. */
+    fun now(app: MainActivity, w: History.Watch) {
+        val nw = nextWatch(w) ?: run { app.refreshTop(); return }
+        if (Sleep.timeUp()) { app.toast("Sleep timer: stopped before the next episode"); app.refreshTop(); return }
+        app.push(Streams.playBest(app, nw.type, nw.videoId, "${nw.name} ${nw.label.substringBefore(' ')}", nw.runtime, nw, 0))
+    }
+
     fun upNext(app: MainActivity, w: History.Watch): Screen {
         val nw = nextWatch(w)
         val heading = Row("Next: ${w.nextLabel ?: ""}")
@@ -64,6 +71,7 @@ object Binge {
             ),
         )
         screen.position = 3
+        StreamBoard.stage(app, screen, w.name, w.id)
         screen.onShow = {
             if (nw == null) {
                 countdown.label = "That was the last episode."

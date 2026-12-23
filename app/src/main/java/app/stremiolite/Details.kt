@@ -14,7 +14,8 @@ object Details {
     private fun fetch(from: Addon, type: String, id: String): Full = TitleDetails.load(Home.allAddons(), from, type, id)
 
     /** [autoPlay]: go straight on to playing (Play/Pause on a list), via the same resume/next logic. */
-    fun screen(app: MainActivity, from: Addon, item: Meta, autoPlay: Boolean = false): Screen {
+    fun screen(app: MainActivity, from: Addon, item: Meta, autoPlay: Boolean = false, text: Boolean = false): Screen {
+        if (!text && PosterHome.on(app)) return posterScreen(app, from, item, autoPlay)
         // Start with what the catalogue already knows, so there's something to read at once.
         val quick = Catalogs.preview(app, item)
         val loadingRow = Row("Loading full details…")
@@ -58,6 +59,33 @@ object Details {
             }
         }
         return quick
+    }
+
+    /** The same page as Modern lays it out ([PosterTitle]), for the light poster look. */
+    private fun posterScreen(app: MainActivity, from: Addon, item: Meta, autoPlay: Boolean): Screen {
+        val s = Screen(item.name, emptyList())
+        val board = PosterTitle(app, item) { screen(app, from, item, text = true) }
+        s.board = board
+        var full: Full? = null
+        var started = false
+        s.onShow = {
+            History.pullFresh(app) { if (full != null && app.isTop(s)) board.refreshed() }
+            if (full != null) board.refreshed()
+            else if (!started) {
+                started = true
+                Net.async({ fetch(from, item.type, item.id) }) { r ->
+                    r.onSuccess { loaded ->
+                        full = loaded
+                        if (loaded.videos.isNotEmpty()) History.applyAccountWatched(app, loaded.id, stremioOrder(loaded))
+                        board.loaded(loaded)
+                        val target = mainVideo(app, loaded)
+                        if (autoPlay && target != null && app.isTop(s)) { app.push(target.second); return@onSuccess }
+                        target?.first?.let { vid -> Net.later(1_500, Runnable { if (app.isTop(s)) Streams.prefetch(app, loaded.type, vid) }) }
+                    }.onFailure { e -> started = false; board.failed(Net.describe(e)) }
+                }
+            }
+        }
+        return s
     }
 
     /** Opens a title from Continue watching or the Library, where only the basics were saved. */
@@ -105,13 +133,13 @@ object Details {
 
     fun epLabel(v: Video) = MetaParse.epLabel(v)
 
-    private fun ordered(f: Full) = MetaParse.ordered(f)
+    internal fun ordered(f: Full) = MetaParse.ordered(f)
 
     /** Every video in Stremio's order (season, episode, release date), as its watched marks expect. */
-    private fun stremioOrder(f: Full) = MetaParse.stremioOrder(f)
+    internal fun stremioOrder(f: Full) = MetaParse.stremioOrder(f)
 
     /** What to file the playback under; for an episode, also which episode comes next. */
-    private fun watchFor(f: Full, v: Video?): History.Watch {
+    internal fun watchFor(f: Full, v: Video?): History.Watch {
         if (v == null) return History.Watch(f.id, f.type, f.name, f.year, f.id, "", f.runtime, null, null, emptyList())
         val list = ordered(f)
         val next = list.getOrNull(list.indexOfFirst { it.id == v.id }.let { if (it < 0) -1 else it + 1 })
@@ -143,9 +171,9 @@ object Details {
         return rows
     }
 
-    private fun libraryRows(app: MainActivity, f: Full): List<Row> {
+    internal fun libraryRows(app: MainActivity, f: Full): List<Row> {
         val rows = mutableListOf<Row>()
-        rows += Ready.rowsFor(app, f)
+        rows += Ready.rowsFor(app, f).onEach { it.kind = "ready" }
         lateinit var lib: Row
         lib = Row(if (History.inLibrary(app, f.id)) "♡ Remove from favourites" else "Add to favourites", action = {
             val added = History.toggleLibrary(app, History.Saved(f.id, f.type, f.name, f.year))
@@ -160,9 +188,9 @@ object Details {
             nextEp != null -> CalendarExport.row(app, "${f.name} ${epLabel(nextEp)}", nextEp.released, "Stremonino: ${f.name}")
             f.type == "movie" && f.releasedDay > Releases.day() -> CalendarExport.row(app, "${f.name} out", f.releasedDay, "Stremonino: ${f.name}")
             else -> null
-        }?.let { rows += it }
-        rows += lib
-        NextList.row(app, f)?.let { rows += it }
+        }?.let { rows += it.also { r -> r.kind = "more" } }
+        rows += lib.also { it.kind = "favourite" }
+        NextList.row(app, f)?.let { rows += it.also { r -> r.kind = "next" } }
         if (f.type == "series") {
             // Following is separate from the Library: shows you've started are followed automatically.
             lateinit var fol: Row
@@ -232,7 +260,7 @@ object Details {
                 wait.label = waitLabel()
                 app.refreshTop()
             })
-            rows += wait
+            rows += wait.also { it.kind = "follow" }
             // Played it but the picture wasn't great? Keep an eye out for a better release.
             lateinit var better: Row
             fun betterLabel() = if (Waiting.watchingForBetter(app, f.id))
@@ -252,7 +280,7 @@ object Details {
                     }
                 }
             })
-            rows += better
+            rows += better.also { it.kind = "follow" }
         }
         if (History.item(app, f.id) != null) {
             lateinit var cw: Row
@@ -261,7 +289,7 @@ object Details {
                 cw.label = "Removed from Continue watching"
                 app.refreshTop()
             })
-            rows += cw
+            rows += cw.also { it.kind = "more" }
         }
         return rows
     }
