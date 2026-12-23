@@ -409,13 +409,14 @@ class ClassicPlayerActivity : Activity() {
 
     /**
      * Files that came once the film was going. With nothing on yet they're put on (the picture holds for a
-     * moment); with the film's own subtitles on, or them turned off, nothing is interrupted: the panel has them.
+     * moment); with the film's own full subtitles on, or them turned off, nothing is interrupted: the panel has them.
      */
     private fun late(files: List<SubFile>) {
         val p = player ?: return
         if (files.isEmpty() || subFiles.isNotEmpty()) return
         lateFiles = files
-        val on = p.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+        // One that only covers signs, put on by the video itself, doesn't count.
+        val on = textTracks(p).any { (t, g, i) -> g.isTrackSelected(i) && t.mine && SubtitlePick.whole(t) }
         if (on || prefs(this).getString(titleKey(), null) == "off" || textPicked) { drawPanel(); return }
         useLate()
     }

@@ -73,7 +73,8 @@ object SubtitlePick {
     class Track(val label: String, val mine: Boolean, val file: String? = null, val forced: Boolean = false, val picture: Boolean = false)
 
     private val partial = Regex("""(?i)\b(forced|signs?|songs?|foreign|commentary)\b""")
-    private fun whole(t: Track) = !t.forced && !partial.containsMatchIn(t.label)
+    /** A full set of subtitles, not just the signs or the odd foreign line. */
+    fun whole(t: Track) = !t.forced && !partial.containsMatchIn(t.label)
 
     /** What to remember when you pick a track yourself: used for the show's other episodes. */
     fun remember(t: Track?): String = when { t == null -> "off"; t.file != null -> "file:" + t.file; else -> "own" }
