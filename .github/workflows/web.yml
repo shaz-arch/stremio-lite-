@@ -31,8 +31,12 @@ jobs:
       - name: Publish
         if: github.ref == 'refs/heads/main'
         run: |
-          cd dist
-          git init -q -b gh-pages
+          URL="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git clone -q --depth 1 -b gh-pages "$URL" "$RUNNER_TEMP/site" 2>/dev/null || git init -q -b gh-pages "$RUNNER_TEMP/site"
+          cd "$RUNNER_TEMP/site"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$GITHUB_WORKSPACE/web/dist/." .
           git add -A
+          git diff --cached --quiet && exit 0
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Web version from ${GITHUB_SHA::7}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
+          git push -q "$URL" gh-pages
