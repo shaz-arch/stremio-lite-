@@ -112,7 +112,7 @@ object NewEpisodes {
         // Opens the show's own page (follow, basket, Next watch); Play plays the episode.
         opens = { Details.screenFor(app, f.show.id, "series", f.show.name, "") ?: Details.episodeScreen(app, f.show, f.ep) },
         play = { app.push(Details.playEpisode(app, f.show, f.ep)) },
-    )
+    ).about(f.show.id, "series", f.show.name, strip = true, poster = f.show.poster)
 
     // ---- the "New episode" line at the top of Home ---------------------------------------------
 
@@ -201,7 +201,7 @@ object NewEpisodes {
                     .forEach { f -> rows += epRow(app, f, if (Releases.opensSeason(f.ep)) "new season" else "") }
                 films.orEmpty().filter { it.day == day }.forEach { e ->
                     rows += Row(Marks.title(marks[e.film.id], e.film.name) + if (e.film.year.isNotEmpty()) " (${e.film.year})" else "", "film · ${e.what}  ►",
-                        opens = { Details.screenFor(app, e.film.id, "movie", e.film.name, e.film.year) ?: Screen(e.film.name, listOf(Row("Your add-ons are still loading."))) })
+                        opens = { Details.screenFor(app, e.film.id, "movie", e.film.name, e.film.year) ?: Screen(e.film.name, listOf(Row("Your add-ons are still loading."))) }).about(e.film.id, "movie", e.film.name, strip = true)
                 }
             }
             screen.rows = rows

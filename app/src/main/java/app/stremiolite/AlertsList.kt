@@ -28,7 +28,7 @@ object AlertsList {
             l.forEach { a ->
                 rows += Row((if (a.at > s) "● " else "") + a.name, a.text + "  ►", opens = {
                     Details.screenFor(app, a.id.substringBefore(':'), a.type, a.name, "") ?: Screen(a.name, listOf(Row("Your add-ons are still loading. Try again in a moment.")))
-                })
+                }).about(a.id, a.type, a.name, strip = true)
             }
         }
         rows += Row("────────────────────")

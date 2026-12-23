@@ -42,6 +42,8 @@ abstract class Board(protected val app: MainActivity) : View(app) {
     open fun covered() {}
     /** Lets its pictures go: the player needs the memory. */
     abstract fun rest()
+    /** The line of its screen the remote is on, where it draws a screen's own lines. */
+    open val cursor: Int? get() = null
     abstract fun close()
 
     protected val u = resources.displayMetrics.widthPixels / 1280f

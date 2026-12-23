@@ -102,7 +102,7 @@ object NextList {
             fun row(e: NextWatch.Entry): Row {
                 val st = status(e.id)
                 return Row(Marks.title(st?.shape ?: Marks.NEXT, e.name), detail(st) + "  ►", action = { open(app, e) },
-                    play = { if (e.isEpisode) openEpisode(app, e, play = true) else Details.screenFor(app, e.id, e.type, e.name, e.year, autoPlay = true)?.let { app.push(it) } })
+                    play = { if (e.isEpisode) openEpisode(app, e, play = true) else Details.screenFor(app, e.id, e.type, e.name, e.year, autoPlay = true)?.let { app.push(it) } }).about(e.show.ifEmpty { e.id }, if (e.isEpisode) "series" else e.type, e.name)
             }
             // Only what plays now; the rest is on its way (in Waiting or Following) and comes in by itself.
             val groups = NextStatus.grouped(list, status)

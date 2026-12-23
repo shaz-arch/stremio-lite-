@@ -64,7 +64,7 @@ object BasketList {
                 rows += Row(Marks.title(marks[e.id], e.name) + if (e.year.isNotEmpty()) " (${e.year})" else "",
                     "checking streams…  ►",
                     opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) },
-                    play = { Details.screenFor(app, e.id, e.type, e.name, e.year, autoPlay = true)?.let { app.push(it) } })
+                    play = { Details.screenFor(app, e.id, e.type, e.name, e.year, autoPlay = true)?.let { app.push(it) } }).about(e.id, e.type, e.name)
             }
             rows += Row("────────────────────")
             rows += Row("Clear the basket", "►", opens = {

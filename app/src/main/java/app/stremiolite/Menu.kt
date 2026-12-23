@@ -26,7 +26,16 @@ class Row(
 
     /** Its choices, where a light screen can show them in a panel at the side. */
     var choices: (() -> List<Board.Choice>)? = null
+
+    /** The film or show this line stands for, so the poster look can show it as its poster. */
+    var about: About? = null
 }
+
+/** [strip]: its words matter as much as its poster (the log, the calendar). [part]: how much of it is watched, 0 to 1. */
+class About(val id: String, val type: String, val name: String, val strip: Boolean = false, val part: Float = 0f, val poster: String = "")
+
+fun Row.about(id: String, type: String, name: String, strip: Boolean = false, part: Float = 0f, poster: String = ""): Row =
+    also { it.about = About(id.substringBefore(':'), type, name, strip, part, poster) }
 
 /** One text screen: a title and a vertical list of rows. */
 class Screen(

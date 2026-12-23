@@ -327,6 +327,7 @@ object Home {
                 Row(e.name, detail, opens = {
                     Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment.")))
                 }, play = { Details.screenFor(app, e.id, e.type, e.name, e.year, autoPlay = true)?.let { app.push(it) } })
+                    .about(e.id, e.type, e.name, part = if (e.duration > 0 && !e.upNext) e.position.toFloat() / e.duration else 0f)
             } + clear
         }
         screen = Screen("Continue watching", build())
@@ -345,7 +346,7 @@ object Home {
             return list.map { s ->
                 Row(Marks.title(History.marks(app)[s.id] ?: Marks.FAVOURITE, s.name), listOf(s.year, Catalogs.typeLabel(s.type).removeSuffix("s")).filter { it.isNotBlank() }.joinToString("  "), opens = {
                     Details.screenFor(app, s.id, s.type, s.name, s.year) ?: Screen(s.name, listOf(Row("Your add-ons are still loading. Try again in a moment.")))
-                }, play = { Details.screenFor(app, s.id, s.type, s.name, s.year, autoPlay = true)?.let { app.push(it) } })
+                }, play = { Details.screenFor(app, s.id, s.type, s.name, s.year, autoPlay = true)?.let { app.push(it) } }).about(s.id, s.type, s.name)
             } + listOf(
                 Row("────────────────────"),
                 Row("Clear Favourites", "►", opens = {
@@ -402,7 +403,7 @@ object Home {
             return listOf(search, stats) + list.map { f ->
                 val detail = listOf(f.label.substringBefore(' ').takeIf { it.startsWith("S") } ?: f.label, if (f.time > 0) day.format(java.util.Date(f.time)) else "")
                     .filter { it.isNotBlank() }.joinToString("   ")
-                Row(f.name, detail, opens = { watchedEntry(app, f) })
+                Row(f.name, detail, opens = { watchedEntry(app, f) }).about(f.id, f.type, f.name)
             }
         }
         screen = Screen("Watched", build())
@@ -420,8 +421,8 @@ object Home {
         fun build(): List<Row> {
             val st = WatchStats.compute(History.infos(app))
             val rows = st.lines.map { Row(info(it.first, it.second)) }.toMutableList()
-            if (st.shows.isNotEmpty()) { rows += Row("── Most-watched shows ──"); st.shows.forEach { t -> rows += Row(t.name, t.detail + "  ►", opens = { open(t) }) } }
-            if (st.films.isNotEmpty()) { rows += Row("── Films watched again ──"); st.films.forEach { t -> rows += Row(t.name, t.detail + "  ►", opens = { open(t) }) } }
+            if (st.shows.isNotEmpty()) { rows += Row("── Most-watched shows ──"); st.shows.forEach { t -> rows += Row(t.name, t.detail + "  ►", opens = { open(t) }).about(t.id, t.type, t.name, strip = true) } }
+            if (st.films.isNotEmpty()) { rows += Row("── Films watched again ──"); st.films.forEach { t -> rows += Row(t.name, t.detail + "  ►", opens = { open(t) }).about(t.id, t.type, t.name, strip = true) } }
             return rows
         }
         s = Screen("Your stats", build())

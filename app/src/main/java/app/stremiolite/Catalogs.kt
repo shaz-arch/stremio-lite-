@@ -57,7 +57,7 @@ object Catalogs {
                 // Play/Pause on a title while browsing puts it in (or out of) the basket.
                 Row(Marks.title(mark, m.name), detail(m), opens = { Details.screen(app, a, m) }, play = PlayKind.basket {
                     BasketList.toggle(app, m.id, m.type, m.name, m.year); rebuild(); app.refresh(screen)
-                })
+                }).about(m.id, m.type, m.name, poster = m.poster)
             }
             when {
                 error != null -> {

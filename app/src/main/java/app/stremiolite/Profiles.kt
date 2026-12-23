@@ -198,7 +198,7 @@ object Profiles {
             all(app).forEach { p ->
                 val tag = listOfNotNull(if (p.id == cur?.id) "current" else null, if (p.isStremioProfile) "Stremio profile" else null,
                     if (p.pinned) "PIN" else null).joinToString(" · ")
-                rows += Row(p.name, tag, action = { use(app, p) })
+                rows += Row(p.name, tag, action = { use(app, p) }).also { r -> r.kind = "person" }
             }
             rows += Row("────────────────────")
             mainOf(app, cur)?.let { m -> rows += Row("Stremio profiles on ${m.name}", "one sign-in, several profiles  ►", opens = { stremioScreen(app, m) }) }

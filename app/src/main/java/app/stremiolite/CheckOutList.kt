@@ -55,8 +55,8 @@ object CheckOutList {
             return list.map { e ->
                 val label = Marks.title(Marks.BASKET, e.name) + if (e.year.isNotEmpty()) " (${e.year})" else ""
                 if (NextStatus.of(e.id) == null) Row(label, "checking streams…  ►",
-                    opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) })
-                else Row(label, CheckOut.line(e.id) + CheckOut.subs(e.id, Settings.subtitleLanguage(app)).let { if (it.isEmpty()) "" else " · $it" } + "  ►", opens = { choose(app, e) })
+                    opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) }).about(e.id, e.type, e.name)
+                else Row(label, CheckOut.line(e.id) + CheckOut.subs(e.id, Settings.subtitleLanguage(app)).let { if (it.isEmpty()) "" else " · $it" } + "  ►", opens = { choose(app, e) }).about(e.id, e.type, e.name)
             } + listOf(Row("────────────────────"), Row("Empty the basket", "►", opens = {
                 confirmScreen(app, "Take all out?", "Takes all ${list.size} out of the basket, on every device.", "Yes, all ${list.size}") {
                     list.forEach { BasketList.done(app, it.id) }; app.toast("Taken out"); app.back()

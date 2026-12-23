@@ -127,7 +127,7 @@ object HistorySearch {
         val found = HistoryMatch.find(History.infos(app), q)
         val rows = if (found.isEmpty()) listOf(Row("Nothing you've played matches \"$q\".")) else found.map { i ->
             val d = listOfNotNull(if (i.type == "series") "show" else "film", i.lastWatched.takeIf { it > 0 }?.let { day.format(java.util.Date(it)) }).joinToString("   ")
-            Row(i.name, "$d  ►", opens = { Details.screenFor(app, i.id, i.type, i.name, "") ?: Screen(i.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) })
+            Row(i.name, "$d  ►", opens = { Details.screenFor(app, i.id, i.type, i.name, "") ?: Screen(i.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) }).about(i.id, i.type, i.name)
         }
         return Screen("History: $q", rows)
     }

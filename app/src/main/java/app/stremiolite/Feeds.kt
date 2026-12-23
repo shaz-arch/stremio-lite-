@@ -168,7 +168,7 @@ object Feeds {
                 ComingSoon.groups(list).forEach { (name, group) ->
                     rows += Row("──── $name ────")
                     group.forEach { e ->
-                        rows += Row(e.meta.name, (if (films && Waiting.has(app, e.meta.id)) "◷ " else "") + ComingSoon.detail(e), opens = { Details.screen(app, e.addon, e.meta) })
+                        rows += Row(e.meta.name, (if (films && Waiting.has(app, e.meta.id)) "◷ " else "") + ComingSoon.detail(e), opens = { Details.screen(app, e.addon, e.meta) }).about(e.meta.id, e.meta.type, e.meta.name, poster = e.meta.poster)
                     }
                 }
             }

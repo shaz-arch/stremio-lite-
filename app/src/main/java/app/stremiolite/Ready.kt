@@ -69,7 +69,7 @@ object Ready {
                 rows += Row(Marks.title(Marks.READY, e.name) + if (e.year.isNotEmpty()) " (${e.year})" else "",
                     (if (e.better) "better: ${e.found}" else "stream found") + "  ►",
                     opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading."))) },
-                    play = { Details.screenFor(app, e.id, e.type, e.name, e.year, autoPlay = true)?.let { app.push(it) } })
+                    play = { Details.screenFor(app, e.id, e.type, e.name, e.year, autoPlay = true)?.let { app.push(it) } }).about(e.id, e.type, e.name)
             }
         }
         if (eps.isNotEmpty()) {
@@ -78,7 +78,7 @@ object Ready {
                 val season = if (Releases.opensSeason(x.ep)) "new season · " else ""
                 rows += Row(Marks.title(Marks.READY, x.show.name), season + Details.epLabel(x.ep) + "  ►",
                     opens = { Details.screenFor(app, x.show.id, "series", x.show.name, "") ?: Screen(x.show.name, listOf(Row("Your add-ons are still loading."))) },
-                    play = { app.push(Details.playEpisode(app, x.show, x.ep)) })
+                    play = { app.push(Details.playEpisode(app, x.show, x.ep)) }).about(x.show.id, "series", x.show.name, poster = x.show.poster)
             }
         }
         val n = films.size + eps.size

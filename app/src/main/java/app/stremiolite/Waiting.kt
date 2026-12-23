@@ -304,22 +304,22 @@ object Waiting {
             val plain = keep.filter { !it.better && it.ready == 0L && notOut.none { n -> n.id == it.id } }
             rows += Row("──── Films: waiting for a stream ────")
             if (plain.isEmpty() && notOut.isEmpty()) rows += Row("None.")
-            plain.sortedBy { it.name }.forEach { e -> rows += Row(filmLabel(e), "no stream yet  ►", opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) }) }
+            plain.sortedBy { it.name }.forEach { e -> rows += Row(filmLabel(e), "no stream yet  ►", opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) }).about(e.id, e.type, e.name) }
             notOut.sortedBy { it.name }.forEach { f ->
                 rows += Row(Marks.title(Marks.WAITING, f.name) + if (f.year.isNotEmpty()) " (${f.year})" else "", f.note.ifBlank { "not out yet" } + "  ►",
-                    opens = { Details.screenFor(app, f.id, "movie", f.name, f.year) ?: Screen(f.name, listOf(Row("Your add-ons are still loading."))) })
+                    opens = { Details.screenFor(app, f.id, "movie", f.name, f.year) ?: Screen(f.name, listOf(Row("Your add-ons are still loading."))) }).about(f.id, "movie", f.name)
             }
             val upgrades = keep.filter { it.better && it.ready == 0L }
             rows += Row("──── Films: waiting for a better version ────")
             if (upgrades.isEmpty()) rows += Row("None.")
-            upgrades.sortedBy { it.name }.forEach { e -> rows += Row(filmLabel(e), "have: ${e.have}  ►", opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) }) }
+            upgrades.sortedBy { it.name }.forEach { e -> rows += Row(filmLabel(e), "have: ${e.have}  ►", opens = { Details.screenFor(app, e.id, e.type, e.name, e.year) ?: Screen(e.name, listOf(Row("Your add-ons are still loading. Try again in a moment."))) }).about(e.id, e.type, e.name) }
             // Shows you follow: waiting for a new season, or for the next episode of this one.
             val shows = shownShows(app).filter { !Following.ended(it) }
             // Each show sits where you follow it: for new seasons, or for every new episode.
             val rec = Follow.raw(app)
             val (season, episodes) = shows.partition { sh -> Following.mode(rec, sh.id) == Following.SEASONS }
             fun showRow(sh: Full) = Row(Marks.title(Marks.FOLLOWING, sh.name), Following.nextText(sh) + "  ►",
-                opens = { Details.screenFor(app, sh.id, "series", sh.name, "") ?: Screen(sh.name, listOf(Row("Your add-ons are still loading."))) })
+                opens = { Details.screenFor(app, sh.id, "series", sh.name, "") ?: Screen(sh.name, listOf(Row("Your add-ons are still loading."))) }).about(sh.id, "series", sh.name, poster = sh.poster)
             val loadingShows = NewEpisodes.isLoading()
             // Followed shows whose details haven't come in yet (just followed, or a fetch failed).
             val unknown = following(app).filter { (id, _) -> NewEpisodes.shows().none { it.id == id } }
@@ -332,7 +332,7 @@ object Waiting {
             season.sortedBy { it.name }.forEach { rows += showRow(it) }
             if (!loadingShows) unknown.sortedBy { it.second }.forEach { (id, name) ->
                 rows += Row(Marks.title(Marks.FOLLOWING, name), "couldn't load its dates yet  ►",
-                    opens = { Details.screenFor(app, id, "series", name, "") ?: Screen(name, listOf(Row("Your add-ons are still loading."))) })
+                    opens = { Details.screenFor(app, id, "series", name, "") ?: Screen(name, listOf(Row("Your add-ons are still loading."))) }).about(id, "series", name)
             }
             rows += Row("────────────────────")
             rows += Row("Ready", Ready.summary(app), opens = { Ready.screen(app) })

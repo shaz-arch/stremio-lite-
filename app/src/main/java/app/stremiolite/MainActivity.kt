@@ -258,7 +258,7 @@ class MainActivity : Activity() {
 
     private fun rememberPlace(s: Screen) {
         val k = s.key ?: return
-        if (stack.lastOrNull() === s) list.selectedItemPosition.takeIf { it >= 0 }?.let { s.position = it }
+        if (stack.lastOrNull() === s) (if (s.board != null) s.board?.cursor else list.selectedItemPosition.takeIf { it >= 0 })?.let { s.position = it }
         places[k] = s.position
     }
 
@@ -319,7 +319,7 @@ class MainActivity : Activity() {
     }
 
     /** Where the cursor is on the current screen. */
-    fun cursor(): Int = list.selectedItemPosition
+    fun cursor(): Int = stack.lastOrNull()?.board?.let { it.cursor ?: 0 } ?: list.selectedItemPosition
 
     private fun showImage(screen: Screen) {
         // The side picture (the sign-in QR code) is for scanning a TV with a phone; on a phone it only takes up room.
@@ -471,6 +471,8 @@ class MainActivity : Activity() {
 
     private fun render() {
         val screen = stack.last()
+        // With posters on, a screen with no design of its own is drawn as posters and cards. Games are drawn in letters.
+        if (screen.board == null && screen.onKey == null && PosterHome.on(this)) screen.board = RowBoard(this, screen)
         val board = screen.board
         if (board != null) {
             if (board.parent == null) boards.addView(board)

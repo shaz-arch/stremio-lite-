@@ -162,7 +162,7 @@ object Search {
         r = Row(Marks.title(History.marks(app)[m.id], m.name), detail, opens = { Details.screen(app, a, m) }, play = PlayKind.basket {
             BasketList.toggle(app, m.id, m.type, m.name, m.year)
             r.label = Marks.title(History.marks(app)[m.id], m.name); app.refreshTop()
-        })
+        }).about(m.id, m.type, m.name, poster = m.poster)
         return r
     }
 

@@ -41,7 +41,7 @@ class PosterHome(app: MainActivity, private val open: (Part) -> Unit) : Board(ap
     }
 
     companion object {
-        fun on(c: Context) = Profiles.prefsFor(c, "settings").getBoolean("posterHome", false) && onTv(c)
+        fun on(c: Context) = Profiles.prefsFor(c, "settings").getBoolean("posterHome", true) && onTv(c)
         /** It's drawn for a remote; a phone has Modern. */
         fun onTv(c: Context) = c.packageManager.run { hasSystemFeature("android.software.leanback") || !hasSystemFeature("android.hardware.touchscreen") }
         fun set(c: Context, on: Boolean) = Profiles.prefsFor(c, "settings").edit().putBoolean("posterHome", on).apply()
@@ -328,7 +328,6 @@ class PosterHome(app: MainActivity, private val open: (Part) -> Unit) : Board(ap
         fresh += line("DOORS", "Everything else", Kind.POSTERS, listOf(
             door("Favourites", "Films and shows you've kept") { Home.libraryScreen(app) }, door("Watched", "What you've finished") { Home.watchedScreen(app) },
             door("Coming up", "The next 30 days as a list") { NewEpisodes.calendar(app) }, door("Log", "What's been found for you") { AlertsList.screen(app) },
-            Tile("", "As a list", "The whole Basket in Classic's plain text", "", "", basket = null) { open(Part.BASKET) },
         ))
         basketPage.put(fresh)
         // Nothing in the Basket yet: start on Browse instead.
