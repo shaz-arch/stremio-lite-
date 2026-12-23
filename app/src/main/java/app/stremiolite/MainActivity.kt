@@ -135,6 +135,8 @@ class MainActivity : Activity() {
         playerOpen = false
         Player.nextSoon = null
         val (watch, launched) = History.takePending(this)
+        // Previews for what's likeliest next, made while the menus are quiet (the next film to open stops them).
+        if (extras0(data)?.getBoolean("own_player") == true) ClassicPrefetch.playerClosed(this, watch)
         KidsGuard.disarm()
         if (launched > 0) KidsGuard.addTime(this, System.currentTimeMillis() - launched)
         val extras = data?.extras
@@ -197,6 +199,8 @@ class MainActivity : Activity() {
         stack.lastOrNull()?.onShow?.invoke()
     }
 
+    private fun extras0(d: android.content.Intent?) = d?.extras
+
     /** Where our own player got to when a stream broke part-way (ms), for the next one to start from; 0 = none. */
     var failedAt = 0L
 
@@ -255,6 +259,7 @@ class MainActivity : Activity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_UI_HIDDEN || (level == TRIM_MEMORY_RUNNING_CRITICAL && stack.lastOrNull()?.board == null)) restPictures()
+        if (level >= TRIM_MEMORY_RUNNING_CRITICAL) ClassicPrefetch.ease()
     }
 
     override fun onDestroy() {
@@ -545,6 +550,7 @@ class MainActivity : Activity() {
     private val held = HashSet<Int>()
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        ClassicPrefetch.touched()
         // A key let go here but pressed somewhere else (Back in the player, which closed it) isn't a press here.
         // Nor are the repeats of one still held down from there.
         if (event.action == KeyEvent.ACTION_DOWN) { if (event.repeatCount == 0) held += event.keyCode else if (event.keyCode !in held) return true }

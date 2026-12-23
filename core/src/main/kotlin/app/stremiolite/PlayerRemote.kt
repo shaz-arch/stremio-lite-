@@ -168,7 +168,8 @@ class PlayerRemote(private val film: Film, private val autoNext: Boolean) {
         val to = undo
         when {
             target != null -> stopChoosing()
-            offering -> { declined = true; endOffer() }
+            // The first Back stops the count; the offer stays (without it) until the episode ends.
+            offering && !declined -> { declined = true; countdown = 0 }
             to != null -> { undo = null; go(to); show(now) }
             !film.started || now - backAt < 2_500 -> film.close()
             else -> { backAt = now; film.note("press Back again to close"); show(now) }
@@ -194,8 +195,8 @@ class PlayerRemote(private val film: Film, private val autoNext: Boolean) {
         val inEnd = at >= endAt(length)
         if (!inEnd) { endOffer(); return }
         if (!asked) { asked = true; film.nextSoon() }
-        if (declined) return
         offering = true
+        if (declined) { countdown = 0; return }
         if (!playing) countdown = 0
         else if (autoNext && countdown == 0L) countdown = now + 10_000
         if (countdown > 0 && now >= countdown) { film.next(true) }

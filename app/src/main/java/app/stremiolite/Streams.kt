@@ -193,6 +193,8 @@ object Streams {
     private const val SUBS_WAIT = 5_000L
     /** The lights-down count before the player opens, as in Modern. */
     const val COUNTDOWN = 3_000L
+    /** The most streams Play best tries for one title, whatever stops them (a broken release, or one that won't start). */
+    private const val MOST_TRIES = 5
 
     // ---- play the best one ----------------------------------------------------------------------
 
@@ -334,7 +336,7 @@ object Streams {
                 check(s) { broken ->
                     if (!active || picked !== s) return@check
                     if (broken) {
-                        val next = if (tried.size >= 6) null else Best.pick(fetch.found.filter { it !in tried }, minutes, prefer)
+                        val next = if (tried.size >= MOST_TRIES) null else Best.pick(fetch.found.filter { it !in tried }, minutes, prefer)
                         if (next == null) {
                             status.label = "That release has no playable video, and there's no other good one. Choose below."
                             nothingPlays = true
@@ -363,9 +365,9 @@ object Streams {
             }
         }
 
-        // The stream died straight away: count down to the next-best one (up to 3 more tries).
+        // The stream died straight away: on to the next-best one (up to MOST_TRIES in all).
         retry = {
-            val next = if (tried.size >= 4) null else Best.pick(fetch.found.filter { it !in tried }, minutes, prefer)
+            val next = if (tried.size >= MOST_TRIES) null else Best.pick(fetch.found.filter { it !in tried }, minutes, prefer)
             if (next == null) {
                 status.label = "That stream didn't start, and there's no other good one. Choose below."
                 nothingPlays = true

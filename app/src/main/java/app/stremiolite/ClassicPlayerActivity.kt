@@ -54,6 +54,11 @@ class ClassicPlayerActivity : Activity() {
             prefs(context).edit().putBoolean("software_first", !softwareFirst(context)).apply()
         }
         fun audioMode(context: Context) = if (softwareFirst(context)) "This app decodes it" else "The device, if it can"
+        /** The player's Previews setting (on unless turned off). */
+        fun previewsOn(context: Context) = prefs(context).getBoolean("previews", true)
+        /** An old stick: previews made the light way (fewer, smaller, gentler). */
+        fun oldStick(context: Context) = android.os.Build.VERSION.SDK_INT < 26 ||
+            (context.getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
         fun lastAudioCheck(context: Context) = prefs(context).getString("last_report", null)
             ?: "Nothing played in this app yet."
 
@@ -598,11 +603,17 @@ class ClassicPlayerActivity : Activity() {
         // The link's check nearly always answers during the count; it isn't waited for past a few seconds.
         if (left <= 0 && ready && (cover.broken != null || now - openedAt > 5_000)) { lift(); return }
         val long = now - openedAt
-        if (long > 40_000) { failed = true; finish(); return }
+        // Slow isn't broken: it's given up on only when nothing more has come for 20 s (or after two minutes in all).
+        val got = player?.bufferedPosition ?: 0L
+        if (got != lastGot || ready) { lastGot = got; gotAt = now }
+        if (long > 40_000 && (now - maxOf(gotAt, openedAt) > 20_000 || long > 120_000)) { failed = true; finish(); return }
         screen?.lights(if (left > 0) 1f - left.toFloat() / Streams.COUNTDOWN else -1f, if (left > 0) "" + (left + 999) / 1000 else "",
             if (left > 0) "Lights down" else if (cover.from > 0) "Nearly ready" else "Getting ready",
             if (left > 0) "" else if (long > 12_000) "Taking longer than usual · Back to stop" else loading.trimEnd('…'))
     }
+
+    private var lastGot = -1L
+    private var gotAt = 0L
 
     private fun lift() {
         val p = player ?: return
@@ -694,7 +705,13 @@ class ClassicPlayerActivity : Activity() {
     }
 
     override fun onStart() { super.onStart(); buttons?.on(true) }
-    override fun onStop() { buttons?.on(false); super.onStop() }
+    override fun onStop() {
+        buttons?.on(false)
+        // Gone to Home under the lights: it doesn't start by itself behind another app. (Only really gone: a pop-up
+        // over it, Alexa's or the remote's battery, pauses the screen without leaving it.)
+        if (covered && !isFinishing) stop("choose")
+        super.onStop()
+    }
 
     private val taps = object : PlayerScreen.Taps {
         private val now get() = System.currentTimeMillis()
@@ -731,7 +748,7 @@ class ClassicPlayerActivity : Activity() {
         val skip = r.skip
         s.prompt(when {
             r.offering -> "Next episode" + (intent.getStringExtra("next_label")?.let { ": $it" } ?: "") + "\n" +
-                if (r.countdown > 0) "Starting in ${((r.countdown - now + 999) / 1000).coerceAtLeast(1)}…  OK now, Back stops" else "OK plays it, Back stays here"
+                if (r.countdown > 0) "Starting in ${((r.countdown - now + 999) / 1000).coerceAtLeast(1)}…  OK now, Back stops" else if (r.declined) "OK plays it" else "OK plays it, Back stays here"
             skip != null -> "OK: skip the " + if (skip.kind == "recap") "recap" else "intro"
             else -> null
         })
@@ -777,7 +794,7 @@ class ClassicPlayerActivity : Activity() {
         if (!wants) { stopPictures(); return }
         val k = pictures
         if (k == null) {
-            // Not for 4K; and the film first: after 20 s, or as soon as you move.
+            // Not for 4K; and the film first: 12 s after the picture, or 4 s if you move.
             if (!noPictures && p.videoSize.height in 1..1100 && film.length > 60_000 && (now - liftedAt > 12_000 || target != null && now - liftedAt > 4_000)) startPictures()
             return
         }
@@ -791,21 +808,27 @@ class ClassicPlayerActivity : Activity() {
     private fun startPictures() {
         val url = intent.getStringExtra("url") ?: return
         val tv = packageManager.hasSystemFeature("android.software.leanback") || packageManager.hasSystemFeature("amazon.hardware.fire_tv")
-        val old = android.os.Build.VERSION.SDK_INT < 26 || (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
+        val old = oldStick(this)
         val net = getSystemService(CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
         PreviewData.init(this)
-        pictures = KeyPreviews(
+        // What a run says is heard only while it's the current one (turned off and on, the old one may still answer).
+        var me: KeyPreviews? = null
+        fun mine() = me != null && pictures === me
+        me = KeyPreviews(
             url = url, ua = Http.userAgent, durMs = film.length, tv = tv,
             key = video ?: url.hashCode().toString(),
             cacheRoot = File(cacheDir, "previews").apply { mkdirs() },
             metered = { !tv && net?.isActiveNetworkMetered == true }, main = main,
-            ready = { step, n -> strip = arrayOfNulls(n); stripStep = step; decoded.evictAll() },
-            put = { i, jpg -> if (i in strip.indices) { strip[i] = jpg; decoded.remove(i); if (remote.target != null) draw() } },
-            failed = { why -> noMore(why) },
-            broken = { why -> noMore(why) },
+            ready = { step, n -> if (mine()) { strip = arrayOfNulls(n); stripStep = step; decoded.evictAll() } },
+            put = { i, jpg -> if (mine() && i in strip.indices) { strip[i] = jpg; decoded.remove(i); if (remote.target != null) draw() } },
+            failed = { why -> if (mine()) noMore(why) },
+            broken = { why -> if (mine()) noMore(why) },
             log = { m -> android.util.Log.i("Stremonino", m) },
             light = if (old) KeyPreviews.Light() else null,
-        ).also { it.pos = film.position; it.start() }
+        )
+        pictures = me
+        me.pos = film.position
+        me.start()
     }
 
     private var eased = 0
@@ -1092,8 +1115,6 @@ class ClassicPlayerActivity : Activity() {
 
     override fun onPause() {
         player?.pause()
-        // Gone to Home under the lights: it doesn't start by itself behind another app.
-        if (covered && !isFinishing) stop("choose")
         saveResult()
         super.onPause()
     }

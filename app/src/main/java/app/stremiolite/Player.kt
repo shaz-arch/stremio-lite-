@@ -108,6 +108,8 @@ object Player {
             nextSoon = watch?.let { Binge.nextWatch(it) }?.let { nw -> { Streams.prefetch(activity, nw.type, nw.videoId) } }
             History.setPending(activity, watch)
             activity.restPictures()
+            // Nothing is made ahead while a film plays.
+            ClassicPrefetch.pause()
             try {
                 activity.startActivityForResult(request, REQUEST_PLAY)
                 // The lights are already going down: no slide or fade between the two.
@@ -118,16 +120,20 @@ object Player {
                 KidsGuard.arm(activity)
                 return
             } catch (e: ActivityNotFoundException) {
+                cover = null; lateSubs = null
                 activity.toast("This app's player couldn't open: trying VLC")
                 play(activity, url, title, subs, VLC, watch, startAt, subFile)
                 return
             } catch (e: SecurityException) {
+                cover = null; lateSubs = null
                 activity.toast("This app's player couldn't open: trying VLC")
                 play(activity, url, title, subs, VLC, watch, startAt, subFile)
                 return
             }
         }
+        // Another player: the lights-down hand-over is only for the app's own, so none is left for it to find later.
         lateSubs = null
+        cover = null
         // VLC only takes a subtitle file on the device: fetch it and save it first.
         if (choice == VLC && subFile == null && subs.isNotEmpty()) {
             activity.toast("Getting subtitles…")

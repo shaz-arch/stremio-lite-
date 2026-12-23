@@ -63,6 +63,8 @@ class KeyPreviews(
     private val finished: () -> Unit = {},
     /** For an old stick (null: as a phone or a newer stick does it). */
     private val light: Light? = null,
+    /** Made ahead, with no player to move in it: the light way is done once its spread is made. */
+    private val ahead: Boolean = false,
 ) {
     /**
      * Fewer, smaller pictures, made gently: one every [stepMs], [wide] dots across. Only [spread] of them over the
@@ -483,10 +485,14 @@ class KeyPreviews(
     }
 
     private var spread = IntArray(0)
+    /** Pictures that came to nothing the first time: when each may be asked for once more. */
+    private val again = HashMap<Int, Long>()
+    private val retried = HashSet<Int>()
     private var onlyFocus = false
 
     private fun pick(): Int? {
-        fun open(i: Int) = i in 0 until n && !done[i]
+        val now = System.currentTimeMillis()
+        fun open(i: Int) = i in 0 until n && !done[i] && (again[i] ?: 0L) <= now
         val f = focus
         if (f >= 0) {
             val s = (f / step).toInt(); val d = dir
@@ -553,10 +559,13 @@ class KeyPreviews(
         while (running) {
             val i = pick()
             if (i == null) {
-                if (done.all { it }) break
+                if (done.all { it } || aheadDone()) break
                 // Nothing to make for now: an old stick gets the decoder's memory back.
                 if (light != null && dec != null && (++idle >= 12 || System.currentTimeMillis() < easeUntil)) { closeDecoder(); catcher?.release(); catcher = null }
-                Thread.sleep(250); continue
+                // An old stick with its share made: it only waits for you to move, gently.
+                if (light != null && again.isEmpty()) { var slept = 0L; while (running && focus < 0 && slept < 1_000) { Thread.sleep(100); slept += 100 } }
+                else Thread.sleep(250)
+                continue
             }
             idle = 0
             val k = nearestKey(i * step)
@@ -580,6 +589,9 @@ class KeyPreviews(
                 if (again.isFailure) { main.post { broken(if (before == 0) "the decoder gave no pictures" else "no decoder here can make them") }; break }
                 if (way != before) { made.remove(k); continue }
             }
+            // Nothing the first time (the decoder short of memory, a request that failed): asked for once more, later.
+            if (jpg == null && retried.add(i)) { made.remove(k); again[i] = System.currentTimeMillis() + 20_000; continue }
+            again.remove(i)
             if (jpg != null) { misses = 0; pictures++; runCatching { File(dir, "$i.jpg").writeBytes(jpg) } }
             done[i] = true
             counted()
@@ -595,9 +607,11 @@ class KeyPreviews(
         }
         closeDecoder()
         catcher?.release()
-        if (running && done.all { it }) { runCatching { File(dir, "complete").writeText("1") }; main.post { finished() } }
+        if (running && (done.all { it } || aheadDone())) { runCatching { File(dir, "complete").writeText("1") }; main.post { finished() } }
         if (pictures > 0) log("previews: $pictures pictures in ${(System.currentTimeMillis() - t0) / 1000} s, ${(fetched - startBytes) / (1 shl 20)} MB")
     }
+
+    private fun aheadDone() = ahead && light != null && again.isEmpty() && spread.all { done[it] }
 
     /** Kept pictures past 300 MB, or untouched for a week: the oldest films' go. */
     private fun trim() = runCatching {
