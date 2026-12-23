@@ -218,6 +218,7 @@ object Waiting {
         override fun onStartJob(params: JobParameters): Boolean {
             // The app may not be open: the shared code still needs its storage and threads.
             AndroidPlatform.install(applicationContext)
+            SpeedCheck.apply(applicationContext)   // Play best's speed and limits, as in the app
             Thread {
                 val ready = runCatching { checkNow(applicationContext) }.getOrDefault(emptyList())
                 notify(applicationContext, ready)

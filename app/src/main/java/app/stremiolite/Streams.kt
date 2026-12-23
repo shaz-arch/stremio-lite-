@@ -421,7 +421,7 @@ object Streams {
                 s in tried -> "  ✗ failed"
                 else -> ""
             }
-            val same = if (prefer != null && prefer.group.isNotEmpty() && s.group == prefer.group) "  = last release" else ""
+            val same = if (prefer != null && prefer.group.isNotEmpty() && s.group == prefer.group) "  = last release" else if (Best.overLimit(s)) "  over your limit" else ""
             rows += Row("${sc!!.toInt().toString().padStart(4)}  ${s.summary}", s.addon + (if (s.group.isNotEmpty()) " · ${s.group}" else "") + same + mark)
                 .also { r -> r.stream = s; if (s === picked) r.kind = "flag:PICKED"; else if (s in tried) r.kind = "out"; if (PosterHome.on(app)) r.detail = "score ${sc.toInt()} · " + r.detail.replace("  ◄ picked", "") }
         }
