@@ -78,6 +78,13 @@ class KeyPreviews(
     @Volatile var pos = 0L
     @Volatile var hold = false
     @Volatile private var running = true
+    @Volatile private var easeUntil = 0L
+
+    /**
+     * The device said it's short of memory. An old stick says so all through a film, so it isn't a reason to give up:
+     * the decoder is let go and nothing more is made for 15 seconds, unless you're moving. Then at least 15 seconds' work.
+     */
+    fun ease() { val now = System.currentTimeMillis(); if (now > easeUntil + 15_000) easeUntil = now + 15_000 }
     /** How much of what it makes unasked is made (0 to 100). */
     @Volatile var percent = 0; private set
 
@@ -486,7 +493,7 @@ class KeyPreviews(
             if (d != 0) for (j in 0..2) { val i = s + j * d; if (open(i)) return i }
             for (j in 0..3) for (sg in intArrayOf(-1, 1)) { val i = s + j * sg; if (open(i)) return i }
         }
-        if (onlyFocus || hold) return null
+        if (onlyFocus || hold || System.currentTimeMillis() < easeUntil) return null
         if (light != null) {
             val ps = (pos / step).toInt()
             coarse((ps - 1).coerceAtLeast(0), (ps + 4).coerceAtMost(n - 1)).firstOrNull { open(it) }?.let { return it }
@@ -538,6 +545,7 @@ class KeyPreviews(
         runCatching { File(dir, "length").writeText(durMs.toString()) }
         trim()
         val t0 = System.currentTimeMillis()
+        var idle = 0
         var pictures = 0; var misses = 0; var noted = false; var none = 0
         fun counted() { percent = if (light != null) spread.count { done[it] } * 100 / spread.size.coerceAtLeast(1) else done.count { it } * 100 / n }
         counted()
@@ -546,12 +554,15 @@ class KeyPreviews(
             val i = pick()
             if (i == null) {
                 if (done.all { it }) break
+                // Nothing to make for now: an old stick gets the decoder's memory back.
+                if (light != null && dec != null && (++idle >= 12 || System.currentTimeMillis() < easeUntil)) { closeDecoder(); catcher?.release(); catcher = null }
                 Thread.sleep(250); continue
             }
+            idle = 0
             val k = nearestKey(i * step)
             if (kotlin.math.abs(keyMs[k] - i * step) > step * 6 / 10) { done[i] = true; counted(); main.post { put(i, null) }; continue }
             var err: Throwable? = null
-            val jpg = if (made.containsKey(k)) made[k] else runCatching { keyFrame(k)?.let { decode(it) } }.onFailure { err = it }.getOrNull().also { made[k] = it }
+            val jpg = if (made.containsKey(k)) made[k] else runCatching { keyFrame(k)?.let { if (dec == null) openDecoder(); decode(it) } }.onFailure { err = it }.getOrNull().also { made[k] = it }
             err?.let { e ->
                 misses++
                 if (misses >= 8) { main.post { broken(e.message ?: e.javaClass.simpleName) }; return@let }

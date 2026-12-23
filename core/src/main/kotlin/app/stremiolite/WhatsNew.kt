@@ -8,6 +8,9 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(604, listOf(
+            "Classic: previews no longer give up when an old stick says it's short of memory. They pause for a moment and carry on.",
+        )),
         Note(603, listOf(
             "Headphones: a tap plays or pauses in the app's own player, two taps go on 10 seconds and three go back. Taking them off pauses.",
             "Films open quicker: the add-on is asked for a link once, not at every step.",

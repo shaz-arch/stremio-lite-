@@ -782,7 +782,7 @@ class ClassicPlayerActivity : Activity() {
             return
         }
         k.pos = film.position
-        k.hold = p.playbackState != MediaPlayer.STATE_READY || reconnecting || p.bufferedPosition - p.currentPosition < 12_000 && p.bufferedPosition < film.length - 1_000
+        k.hold = p.playbackState != MediaPlayer.STATE_READY || reconnecting || p.bufferedPosition - p.currentPosition < 6_000 && p.bufferedPosition < film.length - 1_000
         k.dir = if (target == null || lastTarget < 0) 0 else if (target > lastTarget) 1 else if (target < lastTarget) -1 else k.dir
         lastTarget = target ?: -1
         k.focus = target ?: -1
@@ -807,6 +807,11 @@ class ClassicPlayerActivity : Activity() {
             light = if (old) KeyPreviews.Light() else null,
         ).also { it.pos = film.position; it.start() }
     }
+
+    private var eased = 0
+
+    /** How much memory the device has left (MB). */
+    private fun freeMb(): Long = android.app.ActivityManager.MemoryInfo().also { (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it) }.availMem shr 20
 
     private fun noMore(why: String) {
         android.util.Log.i("Stremonino", "previews: none ($why)")
@@ -841,8 +846,8 @@ class ClassicPlayerActivity : Activity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // The device is short of memory: the film matters more than the pictures.
-        if (level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_COMPLETE) { decoded.evictAll(); stopPictures(); noMore("the device was short of memory") }
+        // Short of memory (an old stick says so all through a film): the previews ease off for a while, then carry on.
+        if (level >= TRIM_MEMORY_RUNNING_CRITICAL) { decoded.evictAll(); if (pictures != null) { eased++; pictures?.ease() } }
     }
 
     // ---- the panel ---------------------------------------------------------------------------
@@ -972,6 +977,7 @@ class ClassicPlayerActivity : Activity() {
         fun flipPreviews() { prefs.edit().putBoolean("previews", !previews).apply() }
         step("Previews", if (previews) "on" else "off", { flipPreviews() }, { flipPreviews() })
         if (previews && noPictures) for (l in fold("none here: $whyNone")) out += PlayerScreen.Line(l)
+        else if (previews && eased > 0) for (l in fold("eased off $eased times, ${freeMb()} MB of memory free")) out += PlayerScreen.Line(l)
         step("Speed", if (speed == 1f) "normal" else "$speed×", { pace(sp - 1) }, { pace(sp + 1) })
 
         // The times, as in Modern: which there are, and which stay (dimmed) when the controls fade.

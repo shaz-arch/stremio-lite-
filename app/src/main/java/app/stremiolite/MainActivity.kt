@@ -246,6 +246,12 @@ class MainActivity : Activity() {
         clockHandler.postDelayed(tick, step - System.currentTimeMillis() % step + 20L)
     }
 
+    /** The app's own player is over it: the posters' memory goes to the film (they come back as they're drawn). */
+    override fun onStop() {
+        super.onStop()
+        if (playerOpen) restPictures()
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_UI_HIDDEN || (level == TRIM_MEMORY_RUNNING_CRITICAL && stack.lastOrNull()?.board == null)) restPictures()
