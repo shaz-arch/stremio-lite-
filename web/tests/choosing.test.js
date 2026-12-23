@@ -16,3 +16,9 @@ test('What a copy says about itself', () => {
   assert.ok(c.rank > said({ name: 'A Film 2160p x265 TrueHD' }).rank);
   assert.equal(said({ name: 'Copy one\nmore' }).head, 'Copy one');
 });
+import { reachSays, sample } from '../src/player-test/reach.js';
+test('A few copies stand for the rest, none that would start a download', () => {
+  const c = (from, url, name = '') => ({ from, head: '1080p', s: { url, name } });
+  assert.equal(sample([c('A', 'https://a.x/1'), c('A', 'https://a.x/2'), c('A', 'https://a.x/3'), c('B', 'https://b.x/1', 'TB download'), c('B', 'https://b.x/2')]).length, 3);
+  assert.match(reachSays({ from: 'a.x', at: '', part: { ok: false, status: 0 }, whole: { ok: false, status: 0 }, sentOn: true, there: true }), /sends you on/);
+});

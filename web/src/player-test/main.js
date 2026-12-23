@@ -2,6 +2,7 @@ import { Film, FilmError } from '../player/film.js';
 import { abilities, channels, pictureName, soundName } from '../player/takes.js';
 import * as stremio from '../account/stremio.js';
 import { said } from './copies.js';
+import { reach, reachSays, sample } from './reach.js';
 
 const $ = (id) => document.getElementById(id), video = $('video');
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -55,15 +56,16 @@ $('episode').onsubmit = (e) => { e.preventDefault(); copies(`${title.id}:${$('se
 
 async function copies(id) {
   const mine = ++looking, found = [], trouble = [], box = $('copyList'), say = $('copiesSay');
-  box.replaceChildren(); say.textContent = 'Asking your add-ons…';
+  box.replaceChildren(); $('reach').hidden = true; say.textContent = 'Asking your add-ons…';
   try {
     const asked = await stremio.streams(title.type, id, (name, list, error) => {
       if (mine !== looking) return;
-      if (error) trouble.push(`${name} ${error}`); found.push(...list.map((s) => ({ s, ...said(s) })));
+      if (error) trouble.push(`${name} ${error}`); found.push(...list.map((s) => ({ s, from: name, ...said(s) })));
       found.sort((a, b) => b.rank - a.rank); say.textContent = `${found.length} copies so far…`;
       box.replaceChildren(...found.slice(0, 40).map((c) => el('button', { className: 'pick', onclick: () => test(c.s.url) }, c.head, el('small', { textContent: c.file }))));
     });
     if (mine !== looking) return;
+    $('reach').hidden = !found.length; $('reach').onclick = () => readable(sample(found));
     say.textContent = !asked ? 'None of your add-ons give streams for this.' : (found.length ? `${found.length} copies. Try one with H.264 and Dolby sound first, then one with HEVC.` : 'No copies that a web page can play.') + (trouble.length ? ' ' + trouble.join('. ') + '.' : '');
   } catch (x) { if (mine === looking) say.textContent = x.message; }
 }
@@ -83,7 +85,7 @@ const dropped = () => video.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0;
 /** Whether sound is really being decoded; null where the browser doesn't say. */
 const heard = () => 'webkitAudioDecodedByteCount' in video ? video.webkitAudioDecodedByteCount : null;
 
-function start() { film?.close(); film = null; video.removeAttribute('src'); video.load(); rows = new Map(); $('report').replaceChildren(); $('soundPick').hidden = true; $('controls').hidden = true; $('big').hidden = true; $('stage').hidden = false; $('copies').hidden = true; $('find').hidden = true; $('stage').scrollIntoView({ block: 'start' }); return ++running; }
+function start() { film?.close(); film = null; video.removeAttribute('src'); video.load(); rows = new Map(); $('report').replaceChildren(); $('soundPick').hidden = true; $('controls').hidden = true; $('big').hidden = true; $('stage').hidden = false; $('screen').hidden = false; $('copies').hidden = true; $('find').hidden = true; $('stage').scrollIntoView({ block: 'start' }); return ++running; }
 
 async function playing(mine) {
   try { await video.play(); } catch (e) {
@@ -128,7 +130,16 @@ async function test(url) {
     long(mine, f, { began: Date.now(), bytes: f.link.bytes });
   } catch (e) { if (mine === running) failed(e); }
 }
-function failed(e) { console.error(e); verdict(e instanceof FilmError ? e.message : 'Something went wrong: ' + (e.message || e), true); if (film?.picture && !film.picture.plays) row('What it means', 'Play best would choose another copy on this browser.'); }
+/** Asks after a few copies without playing them: which of the sites holding them let a web page read. */
+async function readable(some) {
+  const mine = start(); address = ''; verdict(`Checking ${some.length} copies…`); $('screen').hidden = true; let good = 0;
+  for (const [i, c] of some.entries()) { const r = await reach(c.s.url); if (mine !== running) return; if (r.part.ok || r.whole?.ok) good++; row(`${i + 1}. ${c.from}`, `${c.head}\n${reachSays(r)}`, !(r.part.ok || r.whole?.ok)); rows.get(`${i + 1}. ${c.from}`).style.whiteSpace = 'pre-line'; }
+  verdict(good ? `A web page can read ${good} of these ${some.length}.` : 'A web page can\'t read any of these.', !good);
+}
+async function whereStopped(mine) { row('Where it stopped', 'Checking…'); const r = await reach(address); if (mine === running) row('Where it stopped', reachSays(r), true); }
+
+function failed(e) {
+  if (e.code === 'blocked') whereStopped(running); console.error(e); verdict(e instanceof FilmError ? e.message : 'Something went wrong: ' + (e.message || e), true); if (film?.picture && !film.picture.plays) row('What it means', 'Play best would choose another copy on this browser.'); }
 
 /** The long run: how much was really watched, and what got in the way; noted as it goes, in case the browser closes the page. */
 async function long(mine, f, from) {
@@ -167,6 +178,7 @@ $('copy').onclick = async () => {
 };
 /** For comparison: the link handed straight to the browser, as Stremio's page does with no helper. */
 $('own').onclick = async () => {
+  if (!address) return;
   const url = address, mine = start(); address = url; verdict('Handing it straight to the browser…'); video.src = url; $('controls').hidden = false;
   try { if (!await playing(mine)) return; } catch (e) { if (mine !== running) return; row('Browser\'s own way', 'Wouldn\'t play it', true); verdict('The browser can\'t play this by itself.', true); return; }
   const n = frames(), h = heard(); await sleep(6000); if (mine !== running) return;
