@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [main]
+    # The web version alone makes no new app.
+    paths-ignore: ["web/**", ".github/workflows/web.yml"]
   workflow_dispatch:
 
 permissions:

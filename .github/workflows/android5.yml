@@ -5,7 +5,8 @@ name: Android 5 check
 # Also compiles the Linux app and builds the Modern app, since shared code changes can break them too.
 on:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, gh-pages]
+    paths-ignore: ["web/**", ".github/workflows/web.yml"]
   workflow_dispatch:
 
 jobs:
