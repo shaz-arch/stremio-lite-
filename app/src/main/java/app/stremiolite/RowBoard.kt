@@ -67,7 +67,7 @@ class RowBoard(app: MainActivity, private val screen: Screen) : Board(app) {
             l.isEmpty() && r.detail.isBlank() -> Kind.GAP
             l.startsWith("──") -> if (l.any { it.isLetterOrDigit() }) Kind.HEAD else Kind.GAP
             can(r) -> Kind.CARD
-            Regex("\\S {2,}\\S").containsMatchIn(l) || r.detail.isNotBlank() -> Kind.FACT
+            parts(r).let { it.first.length <= 30 && it.second.isNotEmpty() } -> Kind.FACT
             else -> Kind.TEXT
         }
     }
@@ -92,7 +92,7 @@ class RowBoard(app: MainActivity, private val screen: Screen) : Board(app) {
                 Kind.HEAD -> put(l, intArrayOf(i), (if (out.isEmpty()) 44 else 64) * u)
                 Kind.GAP -> if (out.isNotEmpty() && out.last().look != Kind.GAP) put(l, intArrayOf(i), 18 * u)
                 Kind.FACT -> { val (_, v) = parts(r); val s = wrap(v, body, wide - 330 * u, 4).ifEmpty { listOf("") }; put(l, intArrayOf(i), (12 + s.size * 26) * u, s) }
-                Kind.TEXT -> { val s = wrap(r.label, body, wide, 8); put(l, intArrayOf(i), (6 + s.size * 26) * u, s) }
+                Kind.TEXT -> { val s = wrap(listOf(r.label, r.detail.removeSuffix("►")).joinToString("  ").trim(), body, wide, 8); put(l, intArrayOf(i), (6 + s.size * 26) * u, s) }
             }
             i++
         }
