@@ -26,7 +26,7 @@ export function reachSays(r) {
   if (r.whole.ok) return `${r.from}${to}: a page can read the whole file but not a part of it`;
   if (r.part.status || r.whole.status) return `${r.from}${to}: answered ${r.part.status || r.whole.status}`;
   if (!r.there) return `${r.from}: no answer`;
-  return `${r.from}: it answers, but ${r.sentOn ? 'the site it sends you on to won\'t let a page read it' : 'won\'t let a page read it'}`;
+  return `${r.from}: it answers, but ${r.sentOn ? 'a page is turned away on the way to the file' : 'won\'t let a page read it'}`;
 }
 
 /** A few copies that stand for the rest: two from each add-on and site, leaving out any that would start a download. */

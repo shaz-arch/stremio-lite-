@@ -54,6 +54,9 @@ function chose(type, m) {
 }
 $('episode').onsubmit = (e) => { e.preventDefault(); copies(`${title.id}:${$('season').value}:${$('number').value}`); };
 
+/** Torrentio's links turn web pages away (seen 23 Dec 2026), though the same files from AIOStreams don't. */
+const shut = (c) => Number(/(^|\.)torrentio\.strem\.fun$/.test(new URL(c.s.url).hostname));
+
 async function copies(id) {
   const mine = ++looking, found = [], trouble = [], box = $('copyList'), say = $('copiesSay');
   box.replaceChildren(); $('reach').hidden = true; say.textContent = 'Asking your add-ons…';
@@ -61,8 +64,8 @@ async function copies(id) {
     const asked = await stremio.streams(title.type, id, (name, list, error) => {
       if (mine !== looking) return;
       if (error) trouble.push(`${name} ${error}`); found.push(...list.map((s) => ({ s, from: name, ...said(s) })));
-      found.sort((a, b) => b.rank - a.rank); say.textContent = `${found.length} copies so far…`;
-      box.replaceChildren(...found.slice(0, 40).map((c) => el('button', { className: 'pick', onclick: () => test(c.s.url) }, c.head, el('small', { textContent: c.file }))));
+      found.sort((a, b) => shut(a) - shut(b) || b.rank - a.rank); say.textContent = `${found.length} copies so far…`;
+      box.replaceChildren(...found.slice(0, 40).map((c) => el('button', { className: 'pick', onclick: () => test(c.s.url) }, c.head, el('small', { textContent: `${c.from}${shut(c) ? ' · a page can\'t read these' : ''}\n${c.file}` }))));
     });
     if (mine !== looking) return;
     $('reach').hidden = !found.length; $('reach').onclick = () => readable(sample(found));
