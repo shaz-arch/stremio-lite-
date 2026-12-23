@@ -25,8 +25,10 @@ object Stremio {
     fun linkRead(code: String): String? {
         val url = LINK + "read?type=Read&code=" + URLEncoder.encode(code, "UTF-8")
         val json = JSONObject(Http.get(url, allowErrors = true))
-        val result = json.optJSONObject("result") ?: return null
-        return result.optString("authKey").ifEmpty { null }
+        // Wherever in the reply it is: the key can be asked for once, so it mustn't be missed.
+        for (o in listOfNotNull(json.optJSONObject("result"), json.optJSONObject("result")?.optJSONObject("result"), json))
+            for (name in listOf("authKey", "auth_key")) o.optString(name).takeIf { it.isNotBlank() && it != "null" }?.let { return it }
+        return null
     }
 
     fun login(email: String, password: String): String = call(

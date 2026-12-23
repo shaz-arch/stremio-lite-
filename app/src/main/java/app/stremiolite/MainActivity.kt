@@ -412,42 +412,51 @@ class MainActivity : Activity() {
         resetTo(Home.screen(this))
     }
 
-    /** Fallback sign-in with the TV's on-screen keyboard. */
-    fun askEmailAndPassword() {
-        val email = EditText(this).apply {
-            hint = "Email"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-            setSingleLine()
-        }
-        val password = EditText(this).apply {
-            hint = "Password"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine()
-        }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 0)
-            addView(email)
-            addView(password)
-            addView(Secret.toggle(this@MainActivity, password))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Sign in to Stremio")
-            .setView(box)
-            .setPositiveButton("Sign in") { _, _ ->
-                val e = email.text.toString().trim()
-                val p = password.text.toString()
-                if (e.isEmpty() || p.isEmpty()) return@setPositiveButton
+    /**
+     * Sign-in by typing: the email, then the password, each in a box of its own (a stick's remote can't always
+     * get from one to the other in the same box), with "Type on my phone" for both. Nothing typed is kept.
+     */
+    fun askEmailAndPassword(was: String = "") {
+        typeBox("Your Stremio email", "Next", was, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) { e ->
+            typeBox("Password for $e", "Sign in", "", InputType.TYPE_TEXT_VARIATION_PASSWORD, secret = true) { p ->
                 toast("Signing in…")
-                Net.async({ Stremio.login(e, p) }) { r ->
-                    r.onSuccess { key -> signedIn(key, e) }
-                        .onFailure { err ->
-                            toast(if (err is Stremio.ApiError) "Sign-in failed: ${err.message}" else "Sign-in failed: ${Net.describe(err)}")
-                        }
+                Net.async({ Stremio.login(e.trim(), p) }) { r ->
+                    r.onSuccess { key -> signedIn(key, e.trim()) }.onFailure { err ->
+                        if (isFinishing) return@async
+                        AlertDialog.Builder(this).setTitle("That didn't sign in")
+                            .setMessage(if (err is Stremio.ApiError) "Stremio said: ${err.message}" else "Couldn't reach Stremio: ${Net.describe(err)}")
+                            .setPositiveButton("Try again") { _, _ -> askEmailAndPassword(e) }
+                            .setNegativeButton("Cancel", null).show()
+                    }
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
+    }
+
+    /** One line to type; the keyboard's own Next or Done moves on as the box's button does. */
+    private fun typeBox(title: String, ok: String, was: String, kind: Int, secret: Boolean = false, done: (String) -> Unit) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or kind
+            setSingleLine()
+            setText(was)
+            setSelection(text.length)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        }
+        var sent = false
+        fun send(d: android.content.DialogInterface) {
+            val t = input.text.toString()
+            if (sent || t.isBlank()) return
+            sent = true
+            d.dismiss()
+            done(t)
+        }
+        val dialog = PhoneTyping.show(this, AlertDialog.Builder(this).setTitle(title).setPositiveButton(ok) { d, _ -> send(d) }.setNegativeButton("Cancel", null),
+            input, title, secret = secret, submit = { send(it) })
+        input.setOnEditorActionListener { _, action, event ->
+            if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE || action == android.view.inputmethod.EditorInfo.IME_ACTION_NEXT ||
+                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)) { send(dialog); true } else false
+        }
+        input.requestFocus()
     }
 
     private fun choose(position: Int) {

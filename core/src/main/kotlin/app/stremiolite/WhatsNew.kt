@@ -8,6 +8,10 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(599, listOf(
+            "Classic: signing in is sturdier. A code still works if the app closed or showed a new one meanwhile, and the screen says what it's doing.",
+            "Classic: signing in by typing asks for the email, then the password, each with Type on my phone.",
+        )),
         Note(598, listOf(
             "Classic: Settings is in six sections, the same as Modern's: Logins, Watching, Streams, Catalogue, App and Checks.",
             "Classic: Settings › Streams has a best quality and a biggest file for Play best on this device.",
