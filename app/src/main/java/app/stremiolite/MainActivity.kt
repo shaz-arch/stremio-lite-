@@ -160,6 +160,13 @@ class MainActivity : Activity() {
             return
         }
 
+        // Stopped while the lights were still going down: nothing has played.
+        when (extras?.getString("own_stop").orEmpty()) {
+            "back" -> { onPlayerFailed = null; back(); return }
+            "choose" -> { onPlayerFailed = null; Player.choosing = true; refreshTop(); stack.lastOrNull()?.onShow?.invoke(); return }
+            "gone" -> { onPlayerFailed = null; refreshTop(); return }
+        }
+
         // Internal playback reports actual errors instead of inferring them from a quick Back.
         val internal = extras?.getBoolean("own_player") == true
         val failed = if (internal) extras?.getBoolean("own_failed") == true else o.failed

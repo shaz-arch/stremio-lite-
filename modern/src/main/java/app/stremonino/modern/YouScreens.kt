@@ -1,5 +1,6 @@
 package app.stremonino.modern
 
+import app.stremiolite.PreviewData
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight

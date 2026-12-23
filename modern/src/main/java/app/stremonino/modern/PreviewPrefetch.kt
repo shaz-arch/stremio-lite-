@@ -1,5 +1,7 @@
 package app.stremonino.modern
 
+import app.stremiolite.KeyPreviews
+import app.stremiolite.previewsReady
 import android.content.Context
 import android.os.Handler
 import android.os.Looper

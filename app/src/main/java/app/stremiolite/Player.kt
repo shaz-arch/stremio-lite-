@@ -21,6 +21,24 @@ object Player {
     class LateSubs(val found: () -> List<Sub>, val done: () -> Boolean)
     var lateSubs: LateSubs? = null
 
+    /**
+     * The lights-down count over the app's own player: everything is got ready behind it, and it lifts straight onto
+     * the film. [from]: when the count began (0: none, only until it's ready). [auto]: Play best chose it, so Back
+     * leaves for the title. What either side finds out meanwhile is left here for the other.
+     */
+    class Cover(val from: Long, val auto: Boolean) {
+        /** OK: as soon as it's ready, without the rest of the count. */
+        @Volatile var hurry = false
+        /** Stopped before the player had opened: "choose", or "gone" (left the screen). */
+        @Volatile var stop = ""
+        /** What the link really serves: null until it's known; true for a stand-in clip. */
+        @Volatile var broken: Boolean? = null
+        @Volatile var taken = false
+    }
+    var cover: Cover? = null
+    /** The count was stopped to choose something else: the stream screen says so. */
+    var choosing = false
+
     fun isInstalled(context: Context, pkg: String): Boolean = try {
         @Suppress("DEPRECATION")
         context.packageManager.getPackageInfo(pkg, 0)
@@ -92,6 +110,9 @@ object Player {
             activity.restPictures()
             try {
                 activity.startActivityForResult(request, REQUEST_PLAY)
+                // The lights are already going down: no slide or fade between the two.
+                @Suppress("DEPRECATION")
+                activity.overridePendingTransition(0, 0)
                 activity.playerOpen = true
                 Sleep.started(startAt)
                 KidsGuard.arm(activity)

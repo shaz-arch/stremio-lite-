@@ -44,7 +44,7 @@ import java.io.File
 class ClassicPlayerActivity : Activity() {
     companion object {
         /** The longest the film waits for its subtitle file. */
-        private const val SUB_WAIT = 2_500L
+        private const val SUB_WAIT = 1_500L
         private const val AUDIO_PREFS = "own_player_audio"
         private fun prefs(context: Context) =
             context.getSharedPreferences(AUDIO_PREFS, Context.MODE_PRIVATE)
@@ -79,6 +79,12 @@ class ClassicPlayerActivity : Activity() {
     private var picture: PlayerView? = null
     private val main = Handler(Looper.getMainLooper())
     private var started = false
+    /** The lights are down over it until the film is ready and the count is over. */
+    private var covered = true
+    private var cover = Player.Cover(0, false).also { it.broken = false }
+    private var ready = false
+    private var openedAt = 0L
+    private var stopped = ""
     private var ended = false
     private var failed = false
     private var lastAudioReport: String? = null
@@ -158,9 +164,11 @@ class ClassicPlayerActivity : Activity() {
             // Found while it plays, if they weren't there at the start.
             if (remote.segments.isEmpty()) video?.let { Skips.known(it) }?.let { remote.segments = it }
             if (reconnects > 0 && steadySince > 0 && now - steadySince > 60_000) reconnects = 0
+            if (covered) { lights(now); if (!isFinishing) main.postDelayed(this, if (covered) 66 else 250); return }
             sitting()
             remote.tick(now)
             if (isFinishing) return
+            followPictures(now)
             draw()
             main.postDelayed(this, 250)
         }
@@ -171,7 +179,12 @@ class ClassicPlayerActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        openedAt = System.currentTimeMillis()
+        Player.cover?.let { cover = it }
+        Player.cover = null
+        cover.taken = true
         val url = intent.getStringExtra("url")
+        if (cover.stop.isNotEmpty()) { stop(cover.stop); return }
         if (url.isNullOrBlank()) {
             failed = true
             finish()
@@ -265,14 +278,17 @@ class ClassicPlayerActivity : Activity() {
                         state == MediaPlayer.STATE_READY || state == MediaPlayer.STATE_ENDED -> ""
                         else -> loading
                     }
+                    if (covered && state == MediaPlayer.STATE_BUFFERING) ready = false
                     if (state == MediaPlayer.STATE_READY) {
+                        // Behind the lights it only gets ready; [lift] starts it.
+                        if (covered) { ready = true; lights(System.currentTimeMillis()); return }
                         if (!started) remote.show(System.currentTimeMillis())
                         started = true
                         reconnecting = false
                         steadySince = System.currentTimeMillis()
                         describeAudio(p.currentTracks)
                     }
-                    if (state == MediaPlayer.STATE_ENDED) {
+                    if (state == MediaPlayer.STATE_ENDED && !covered) {
                         ended = true
                         // Over while "Next episode" was counting down: straight on to it.
                         if (remote.countdown > 0) goingNext = true
@@ -309,6 +325,7 @@ class ClassicPlayerActivity : Activity() {
 
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                     saveResult()
+                    if (covered) return
                     remote.show(System.currentTimeMillis())
                     draw()
                 }
@@ -318,7 +335,7 @@ class ClassicPlayerActivity : Activity() {
                     if (speed != 1f && now.speed == 1f) { speed = 1f; say("this sound can't change speed"); drawPanel() }
                 }
             })
-            p.playWhenReady = true
+            p.playWhenReady = false
             prepareWithSubtitles(p, url, subtitlesOff)
             main.post(tick)
         } catch (e: Exception) {
@@ -344,7 +361,7 @@ class ClassicPlayerActivity : Activity() {
         fetchSubtitles(candidates) { files, first, left ->
             if (!opened && (left == 0 || first)) {
                 // The chosen one is here: a moment more for the others, then the film.
-                if (left == 0) open(p, url, files) else main.postDelayed({ if (!opened) open(p, url, gotFiles()) }, 700)
+                if (left == 0) open(p, url, files) else main.postDelayed({ if (!opened) open(p, url, gotFiles()) }, 300)
             } else if (opened && left == 0) late(files)
         }
         main.postDelayed({ if (!opened) open(p, url, gotFiles()) }, SUB_WAIT)
@@ -376,7 +393,7 @@ class ClassicPlayerActivity : Activity() {
         var left = candidates.size
         candidates.forEachIndexed { index, sub ->
             Net.async({
-                val g = SubtitleFile.fetchFirst(listOf(sub.url))
+                val g = SubReady.get(sub.url)
                 if (subtitleCancelled || g == null || g.bytes.size > 5 * 1024 * 1024) null
                 else {
                     dir.mkdirs()
@@ -555,7 +572,46 @@ class ClassicPlayerActivity : Activity() {
             PlayerTimes.line(w, listOf(PlayerTimes.REMIND, PlayerTimes.SITTING, PlayerTimes.LEFT), hiddenTimes, kept), prefs(this).getInt("timesDim", 70) / 100f)
     }
 
+    // ---- the lights ----------------------------------------------------------------------------
+
+    /** Behind the lights: the ring fills for the count, then turns while there's still something to wait for. */
+    private fun lights(now: Long) {
+        if (!covered || isFinishing) return
+        if (cover.stop.isNotEmpty()) { stop(cover.stop); return }
+        if (cover.broken == true) { failed = true; finish(); return }
+        val left = if (cover.hurry || cover.from == 0L) 0 else cover.from + Streams.COUNTDOWN - now
+        // The link's check nearly always answers during the count; it isn't waited for past a few seconds.
+        if (left <= 0 && ready && (cover.broken != null || now - openedAt > 5_000)) { lift(); return }
+        val long = now - openedAt
+        if (long > 40_000) { failed = true; finish(); return }
+        screen?.lights(if (left > 0) 1f - left.toFloat() / Streams.COUNTDOWN else -1f, if (left > 0) "" + (left + 999) / 1000 else "",
+            if (left > 0) "Lights down" else if (cover.from > 0) "Nearly ready" else "Getting ready",
+            if (left > 0) "" else if (long > 12_000) "Taking longer than usual · Back to stop" else loading.trimEnd('…'))
+    }
+
+    private fun lift() {
+        val p = player ?: return
+        covered = false
+        started = true
+        liftedAt = System.currentTimeMillis()
+        steadySince = System.currentTimeMillis()
+        loading = ""
+        p.playWhenReady = true
+        screen?.liftLights()
+        remote.show(System.currentTimeMillis())
+        describeAudio(p.currentTracks)
+        draw()
+    }
+
+    /** Stopped under the lights: back to the title ("back"), or to choose something else ("choose"). */
+    private fun stop(how: String) {
+        stopped = if (how == "back" && !cover.auto) "choose" else how
+        setResult(RESULT_OK, Intent().putExtra("own_player", true).putExtra("own_stop", stopped))
+        finish()
+    }
+
     private fun saveResult() {
+        if (stopped.isNotEmpty()) return
         val p = player
         val result = Intent().putExtra("own_player", true)
             .putExtra("own_started", started).putExtra("own_failed", failed)
@@ -593,6 +649,14 @@ class ClassicPlayerActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = keyOf(event.keyCode) ?: return super.dispatchKeyEvent(event)
         if (event.action != KeyEvent.ACTION_DOWN || isFinishing || !::remote.isInitialized) return true
+        if (covered) {
+            if (event.repeatCount == 0) when (key) {
+                PlayerRemote.Key.OK, PlayerRemote.Key.PLAY, PlayerRemote.Key.PLAY_PAUSE -> { cover.hurry = true; lights(System.currentTimeMillis()) }
+                PlayerRemote.Key.BACK, PlayerRemote.Key.STOP -> stop("back")
+                else -> stop("choose")
+            }
+            return true
+        }
         if (panelOpen) panelKey(key, event.repeatCount) else remote.key(key, event.repeatCount, System.currentTimeMillis())
         if (!isFinishing) draw()
         return true
@@ -622,6 +686,7 @@ class ClassicPlayerActivity : Activity() {
         val s = screen ?: return
         val now = System.currentTimeMillis()
         val r = remote
+        if (covered) return
         s.middle(loading.ifEmpty { null })
         if (noteUntil in 1..now) { noteUntil = 0; noteText = "" }
         s.note(noteText)
@@ -646,6 +711,8 @@ class ClassicPlayerActivity : Activity() {
         s.track.parts = r.segments
         s.track.moments = moments.map { it.at }
         val w = PlayerTimes.words(PlayerTimes.Film(at, length, from, watched, remindEnd, speed, now), brief = false)
+        val target = r.target
+        s.shot(if (target != null) pictureAt(target) else null, if (target != null && length > 0) target.toFloat() / length else 0f)
         s.bar(
             title,
             if (r.choosing) "choose a spot: OK plays from it, Back keeps your place" else if (!film.playing) PlayerTimes.SIGN_PAUSED.toString() else "",
@@ -653,6 +720,76 @@ class ClassicPlayerActivity : Activity() {
             PlayerTimes.line(w, listOf(PlayerTimes.LEFT, PlayerTimes.FROM, PlayerTimes.SITTING, PlayerTimes.REMIND), hiddenTimes, null),
             if (r.choosing) "" else "▼ sound, subtitles and more",
         )
+    }
+
+    // ---- pictures of where you're moving to ----------------------------------------------------
+    // As Modern makes them (see [KeyPreviews]), and on an old stick fewer, smaller and gentler.
+
+    private var pictures: KeyPreviews? = null
+    private var strip: Array<ByteArray?> = emptyArray()
+    private var stripStep = 0L
+    private var noPictures = false
+    private var liftedAt = 0L
+    private var lastTarget = -1L
+    private val decoded = android.util.LruCache<Int, android.graphics.Bitmap>(12)
+
+    /** Every tick: starts them once the film is steady, and tells them where you are. */
+    private fun followPictures(now: Long) {
+        val p = player ?: return
+        val target = remote.target
+        val wants = prefs(this).getBoolean("previews", true)
+        if (!wants) { stopPictures(); return }
+        val k = pictures
+        if (k == null) {
+            // Not for 4K; and the film first: after 20 s, or as soon as you move.
+            if (!noPictures && p.videoSize.height in 1..1100 && film.length > 60_000 && (now - liftedAt > 20_000 || target != null && now - liftedAt > 4_000)) startPictures()
+            return
+        }
+        k.pos = film.position
+        k.hold = p.playbackState != MediaPlayer.STATE_READY || reconnecting || p.bufferedPosition - p.currentPosition < 12_000 && p.bufferedPosition < film.length - 1_000
+        k.dir = if (target == null || lastTarget < 0) 0 else if (target > lastTarget) 1 else if (target < lastTarget) -1 else k.dir
+        lastTarget = target ?: -1
+        k.focus = target ?: -1
+    }
+
+    private fun startPictures() {
+        val url = intent.getStringExtra("url") ?: return
+        val tv = packageManager.hasSystemFeature("android.software.leanback") || packageManager.hasSystemFeature("amazon.hardware.fire_tv")
+        val old = android.os.Build.VERSION.SDK_INT < 26 || (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
+        val net = getSystemService(CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        PreviewData.init(this)
+        pictures = KeyPreviews(
+            url = url, ua = Http.userAgent, durMs = film.length, tv = tv,
+            key = video ?: url.hashCode().toString(),
+            cacheRoot = File(cacheDir, "previews").apply { mkdirs() },
+            metered = { !tv && net?.isActiveNetworkMetered == true }, main = main,
+            ready = { step, n -> strip = arrayOfNulls(n); stripStep = step; decoded.evictAll() },
+            put = { i, jpg -> if (i in strip.indices) { strip[i] = jpg; decoded.remove(i); if (remote.target != null) draw() } },
+            failed = { why -> android.util.Log.i("Stremonino", "previews: not this one ($why)"); pictures = null; noPictures = true },
+            broken = { why -> android.util.Log.i("Stremonino", "previews: stopped ($why)"); pictures = null; noPictures = true },
+            log = { m -> android.util.Log.i("Stremonino", m) },
+            light = if (old) KeyPreviews.Light() else null,
+        ).also { it.pos = film.position; it.start() }
+    }
+
+    private fun stopPictures() { pictures?.stop(); pictures = null; strip = emptyArray() }
+
+    /** The picture nearest [ms], if there's one within two minutes. */
+    private fun pictureAt(ms: Long): android.graphics.Bitmap? {
+        if (stripStep <= 0 || strip.isEmpty()) return null
+        val at = ((ms + stripStep / 2) / stripStep).toInt().coerceIn(strip.indices)
+        for (off in 0..(120_000 / stripStep).toInt()) for (i in intArrayOf(at - off, at + off)) {
+            val jpg = strip.getOrNull(i) ?: continue
+            decoded.get(i)?.let { return it }
+            return android.graphics.BitmapFactory.decodeByteArray(jpg, 0, jpg.size)?.also { decoded.put(i, it) }
+        }
+        return null
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // The device is short of memory: the film matters more than the pictures.
+        if (level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_COMPLETE) { noPictures = true; decoded.evictAll(); stopPictures() }
     }
 
     // ---- the panel ---------------------------------------------------------------------------
@@ -770,6 +907,9 @@ class ClassicPlayerActivity : Activity() {
         step("Shape", FITS[fit].first, { keep("fit", turn(FITS, fit, -1)) }, { keep("fit", turn(FITS, fit, 1)) })
         val sp = SPEEDS.indexOf(speed).coerceAtLeast(0)
         fun pace(i: Int) { speed = SPEEDS[i.coerceIn(SPEEDS.indices)]; p.setPlaybackSpeed(speed) }
+        val previews = prefs.getBoolean("previews", true)
+        fun flipPreviews() { prefs.edit().putBoolean("previews", !previews).apply() }
+        step("Pictures as you move", if (!previews) "off" else if (noPictures) "on, none for this one" else "on", { flipPreviews() }, { flipPreviews() })
         step("Speed", if (speed == 1f) "normal" else "$speed×", { pace(sp - 1) }, { pace(sp + 1) })
 
         // The times, as in Modern: which there are, and which stay (dimmed) when the controls fade.
@@ -884,12 +1024,15 @@ class ClassicPlayerActivity : Activity() {
 
     override fun onPause() {
         player?.pause()
+        // Gone to Home under the lights: it doesn't start by itself behind another app.
+        if (covered && !isFinishing) stop("choose")
         saveResult()
         super.onPause()
     }
 
     override fun onDestroy() {
         subtitleCancelled = true
+        stopPictures()
         main.removeCallbacksAndMessages(null)
         picture?.player = null
         player?.release()

@@ -68,6 +68,13 @@ class PlayerScreen(context: Context, private val touch: Boolean) : FrameLayout(c
     private val left = text(sp * 0.85f, theme.dim)
     private val hint = text(sp * 0.85f, theme.dim)
     val track = Track(context)
+    /** The picture of the spot you're moving to, over its place on the bar. */
+    private val shot = android.widget.ImageView(context).apply {
+        setBackgroundColor(theme.bar)
+        val edge = (2 * density).toInt(); setPadding(edge, edge, edge, edge)
+        scaleType = android.widget.ImageView.ScaleType.FIT_XY
+        visibility = GONE
+    }
     private val bar = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(see(theme.background, 215))
@@ -96,6 +103,44 @@ class PlayerScreen(context: Context, private val touch: Boolean) : FrameLayout(c
         visibility = GONE
         isClickable = true
     }
+    /** The lights down: black, a ring and a word, over everything until the film is ready. */
+    private inner class Curtain(context: Context) : View(context) {
+        var part = -1f; var number = ""; var word = ""; var line = ""
+        private val u get() = width / 1280f
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+        private val box = android.graphics.RectF()
+        private val bold = if (PosterHome.on(context)) runCatching { Typeface.createFromAsset(context.assets, "fonts/space-bold.ttf") }.getOrDefault(Typeface.DEFAULT_BOLD) else Typeface.MONOSPACE
+        private fun said(c: Canvas, t: String, y: Float, size: Float, colour: Int, face: Typeface) {
+            p.style = Paint.Style.FILL; p.typeface = face; p.textSize = size * u; p.color = colour
+            c.drawText(t, (width - p.measureText(t)) / 2, y, p)
+        }
+        override fun onDraw(c: Canvas) {
+            c.drawColor(Color.BLACK)
+            val x = width / 2f
+            val y = height / 2f - 20 * u
+            val r = 46 * u
+            p.style = Paint.Style.STROKE; p.strokeWidth = 4 * u
+            p.color = see(theme.title, 60)
+            c.drawCircle(x, y, r, p)
+            p.color = theme.title
+            box.set(x - r, y - r, x + r, y + r)
+            // Filling while it counts; going round while it waits.
+            if (part >= 0) c.drawArc(box, -90f, 360f * part, false, p)
+            else c.drawArc(box, (System.currentTimeMillis() % 1_100) / 1_100f * 360f, 100f, false, p)
+            if (number.isNotEmpty()) said(c, number, y + 12 * u, 34f, Color.WHITE, bold)
+            said(c, word, y + 90 * u, 23f, Color.WHITE, bold)
+            if (line.isNotEmpty()) said(c, line, y + 124 * u, 15f, Color.argb(150, 255, 255, 255), Typeface.MONOSPACE)
+        }
+    }
+    private val curtain = Curtain(context)
+
+    /** [part]: how much of the count has gone (0 to 1), or -1 while waiting. */
+    fun lights(part: Float, number: String, word: String, line: String) {
+        curtain.part = part; curtain.number = number; curtain.word = word; curtain.line = line
+        curtain.invalidate()
+    }
+    fun liftLights() { curtain.animate().alpha(0f).setDuration(450).withEndAction { curtain.visibility = GONE }.start() }
+
     private val pool = ArrayList<TextView>()
     private var first = 0
 
@@ -131,11 +176,13 @@ class PlayerScreen(context: Context, private val touch: Boolean) : FrameLayout(c
             addView(undo, right())
             addView(prompt, right())
             addView(lowTimes, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(shot, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
             addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         addView(topTimes, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = dp(24); rightMargin = dp(36) })
         addView(low, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
         addView(panel, LayoutParams(0, MATCH_PARENT, Gravity.END))
+        addView(curtain, LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -227,7 +274,20 @@ class PlayerScreen(context: Context, private val touch: Boolean) : FrameLayout(c
     fun undo(t: String?) = undo.say(t)
     fun prompt(t: String?) = prompt.say(t)
 
-    fun hideBar() { if (bar.visibility != GONE) bar.visibility = GONE }
+    fun hideBar() { if (bar.visibility != GONE) bar.visibility = GONE; shot(null, 0f) }
+
+    /** Shows [b] above the bar at [fraction] of the film, or nothing. */
+    fun shot(b: android.graphics.Bitmap?, fraction: Float) {
+        if (b == null || track.width == 0) { if (shot.visibility != GONE) shot.visibility = GONE; return }
+        val w = width * 21 / 100
+        val h = w * b.height / b.width
+        val l = shot.layoutParams
+        if (l.width != w || l.height != h) { l.width = w; l.height = h; shot.layoutParams = l }
+        if (shot.tag !== b) { shot.tag = b; shot.setImageBitmap(b) }
+        shot.translationX = ((track.parent as View).left + track.left + track.width * fraction - w / 2f)
+            .coerceIn(bar.paddingLeft.toFloat(), (width - bar.paddingRight - w).toFloat().coerceAtLeast(bar.paddingLeft.toFloat()))
+        if (shot.visibility != VISIBLE) shot.visibility = VISIBLE
+    }
 
     fun bar(title: String, state: String, now: String, end: String, left: String, hint: String) {
         if (bar.visibility != VISIBLE) bar.visibility = VISIBLE

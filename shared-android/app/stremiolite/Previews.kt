@@ -1,4 +1,4 @@
-package app.stremonino.modern
+package app.stremiolite
 
 import android.graphics.Bitmap
 import android.media.MediaCodec
@@ -37,10 +37,10 @@ object PreviewData {
 internal fun dirName(key: String) = key.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
 /** Whether [videoId]'s previews were all made already, on this device (any spacing). */
-internal fun previewsReady(root: File, videoId: String): Boolean =
+fun previewsReady(root: File, videoId: String): Boolean =
     root.listFiles()?.any { it.isDirectory && it.name.startsWith(dirName(videoId) + "_") && File(it, "complete").exists() } == true
 
-internal class KeyPreviews(
+class KeyPreviews(
     private val url: String,
     private val ua: String,
     /** The film's length; 0 (made ahead, no player yet): read from the file. */
@@ -61,7 +61,16 @@ internal class KeyPreviews(
     private val maxHeight: Int = 0,
     /** Every picture made (or tried): called once, at the end. */
     private val finished: () -> Unit = {},
+    /** For an old stick (null: as a phone or a newer stick does it). */
+    private val light: Light? = null,
 ) {
+    /**
+     * Fewer, smaller pictures, made gently: one every [stepMs], [wide] dots across. Only [spread] of them over the
+     * film are made unasked (and a few round where it plays), with [rest] ms between them; the others only where you
+     * move. [plain]: the device's plain decoder, so the film's own is never disturbed. At most [keepMb] MB kept.
+     */
+    class Light(val stepMs: Long = 30_000, val wide: Int = 256, val spread: Int = 60, val rest: Long = 900, val plain: Boolean = true, val keepMb: Int = 40)
+
     /** Where you're moving to (-1: not moving) and which way (-1, 0, 1). */
     @Volatile var focus = -1L
     @Volatile var dir = 0
@@ -326,13 +335,19 @@ internal class KeyPreviews(
         }
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
         f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 6 shl 20)
-        val c = MediaCodec.createDecoderByType(mime)
-        c.configure(f, null, null, 0)
-        c.start()
+        val c = if (light?.plain == true) plainDecoder(mime) ?: throw IllegalStateException("no plain decoder for $mime") else MediaCodec.createDecoderByType(mime)
+        try { c.configure(f, null, null, 0); c.start() } catch (e: Exception) { runCatching { c.release() }; throw e }
         dec = c
-        outW = if (tv) 384 else 320
-        outH = ((outW.toLong() * vh.coerceAtLeast(1) / vw.coerceAtLeast(1)).toInt() and 1.inv()).coerceIn(90, 400)
+        outW = light?.wide ?: if (tv) 384 else 320
+        outH = ((outW.toLong() * vh.coerceAtLeast(1) / vw.coerceAtLeast(1)).toInt() and 1.inv()).coerceIn(64, 400)
     }
+
+    /** Android's own software decoder: slower a picture, but it takes nothing from the film. */
+    private fun plainDecoder(mime: String): MediaCodec? = runCatching {
+        android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
+            .firstOrNull { i -> !i.isEncoder && (i.name.startsWith("OMX.google.") || i.name.startsWith("c2.android.")) && i.supportedTypes.any { it.equals(mime, true) } }
+            ?.let { MediaCodec.createByCodecName(it.name) }
+    }.getOrNull()
 
     /** Length-prefixed units (as stored) to start codes (as a decoder takes them). */
     private fun toAnnexB(frame: ByteArray): ByteArray {
@@ -438,6 +453,11 @@ internal class KeyPreviews(
             for (j in 0..3) for (sg in intArrayOf(-1, 1)) { val i = s + j * sg; if (open(i)) return i }
         }
         if (onlyFocus || hold) return null
+        if (light != null) {
+            val ps = (pos / step).toInt()
+            coarse((ps - 1).coerceAtLeast(0), (ps + 4).coerceAtMost(n - 1)).firstOrNull { open(it) }?.let { return it }
+            return spread.firstOrNull { open(it) }
+        }
         val ps = (pos / step).toInt()
         coarse((ps - 1).coerceAtLeast(0), (ps + 12).coerceAtMost(n - 1)).firstOrNull { open(it) }?.let { return it }
         spread.firstOrNull { open(it) }?.let { return it }
@@ -456,13 +476,14 @@ internal class KeyPreviews(
             return
         }
         val mbps = if (total > 0 && durMs > 0) total * 8.0 / (durMs / 1000.0) / 1e6 else 0.0
-        step = if (mbps >= 20) 30_000 else 10_000
+        step = light?.stepMs ?: if (mbps >= 20) 30_000 else 10_000
         // A phone: at most about 400 pictures (a long film spaced wider; dragging doesn't need every 10 s).
         // A TV keeps one every 10 s: each ◀ ▶ press its own picture.
-        if (!tv) step = maxOf(step, ((durMs / 400 + 999) / 1000) * 1000)
+        if (!tv && light == null) step = maxOf(step, ((durMs / 400 + 999) / 1000) * 1000)
         n = (durMs / step).toInt() + 1
         done = BooleanArray(n)
-        spread = IntArray(96) { ((durMs * (it + 0.5) / 96) / step).toInt().coerceIn(0, n - 1) }.distinct().toIntArray()
+        val even = light?.spread ?: 96
+        spread = IntArray(even) { ((durMs * (it + 0.5) / even) / step).toInt().coerceIn(0, n - 1) }.distinct().toIntArray()
         main.post { ready(step, n) }
         log("previews: from the file's key frames (${keyMs.size} of them, a picture every ${step / 1000} s, ${"%.0f".format(mbps)} Mb/s)")
         // Kept from another time (or made ahead): the episode's pictures, from any file of it as long as
@@ -502,6 +523,8 @@ internal class KeyPreviews(
             if (jpg != null) { misses = 0; pictures++; runCatching { File(dir, "$i.jpg").writeBytes(jpg) } }
             done[i] = true
             main.post { put(i, jpg) }
+            // An old stick gets its breath back between pictures, unless you're moving.
+            if (light != null) { var slept = 0L; while (running && focus < 0 && slept < light.rest) { Thread.sleep(100); slept += 100 } }
             // Mobile data: once the size of a picture is known, a heavy film only where you're moving.
             if (!onlyFocus && pictures == 6 && metered() && !PreviewData.mobile) {
                 val each = (fetched - startBytes) / 6
@@ -520,6 +543,6 @@ internal class KeyPreviews(
         cacheRoot.listFiles()?.filter { it.isDirectory && it.lastModified() < week }?.forEach { it.deleteRecursively() }
         val dirs = cacheRoot.listFiles()?.filter { it.isDirectory }?.sortedBy { it.lastModified() } ?: return@runCatching
         var size = dirs.sumOf { d -> d.listFiles()?.sumOf { it.length() } ?: 0L }
-        for (d in dirs) { if (size < 300L shl 20) break; val s = d.listFiles()?.sumOf { it.length() } ?: 0L; d.deleteRecursively(); size -= s }
+        for (d in dirs) { if (size < (light?.keepMb ?: 300).toLong() shl 20) break; val s = d.listFiles()?.sumOf { it.length() } ?: 0L; d.deleteRecursively(); size -= s }
     }
 }

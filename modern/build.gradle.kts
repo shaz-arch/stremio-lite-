@@ -50,6 +50,8 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    // Android code both apps use as it is (the core has none of its own).
+    sourceSets { getByName("main") { java.srcDir("../shared-android") } }
     buildFeatures {
         compose = true
         buildConfig = true

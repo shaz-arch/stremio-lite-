@@ -182,7 +182,9 @@ object Streams {
     }
 
     /** Plays [url] with what's been found for it; subtitles still on their way follow it into the app's own player. */
-    private fun send(app: MainActivity, url: String, title: String, subs: SubPick, watch: History.Watch?, from: Long) {
+    private fun send(app: MainActivity, url: String, title: String, subs: SubPick, watch: History.Watch?, from: Long, cover: Player.Cover? = null) {
+        Player.cover = cover ?: Player.Cover(System.currentTimeMillis(), false).also { c -> Net.async({ StreamCheck.broken(url) }) { r -> c.broken = r.getOrDefault(false) } }
+        if (Settings.player(app).pkg == Player.INTERNAL && !subs.internalOff()) SubReady.want(subs.internalCandidates().map { it.url })
         Player.lateSubs = if (subs.chosen == null && !subs.done && !subs.internalOff()) Player.LateSubs({ subs.internalCandidates() }, { subs.done }) else null
         Player.play(app, url, title, listOfNotNull(subs.chosen), watch = watch, internalSubs = subs.internalCandidates(), subtitlesOff = subs.internalOff(), startAt = from)
     }
@@ -271,6 +273,7 @@ object Streams {
         fun readyToChoose() { if (screen.board != null) screen.moveTo = screen.rows.lastIndex }
 
         lateinit var retry: () -> Boolean
+        var covering: Player.Cover? = null
         val checks = HashMap<Stream, Boolean>()
         val asking = HashMap<Stream, MutableList<(Boolean) -> Unit>>()
         /** Asks once for each stream, however many want to know. */
@@ -284,8 +287,27 @@ object Streams {
             }
         }
 
+        /**
+         * The app's own player opens at once, behind the lights, so the link, its check, the subtitles and the first
+         * of the film are all got ready during the count ([from]; 0 for no count) and it plays the moment that's over.
+         */
+        fun under(s: Stream, from: Long) {
+            val cover = Player.Cover(from, true)
+            if (from > 0) screen.count = Screen.Count(from, COUNTDOWN, now = { cover.hurry = true }, stop = { cover.stop = "choose" })
+            covering = cover
+            played = true
+            tried += s
+            check(s) { cover.broken = it }
+            showId?.let { StreamMemory.remember(it, s) }
+            app.onPlayerFailed = { retry() }
+            val at = app.failedAt.takeIf { it > 0 && tried.size > 1 } ?: freshStart(app, watch, startAt)
+            app.failedAt = 0
+            send(app, s.url, title, subs, watch, at, cover)
+        }
+
         /** The count: OK plays at once, Back leaves, and any other key stops it to choose something else. */
         fun countDown(s: Stream) {
+            if (Settings.player(app).pkg == Player.INTERNAL) { under(s, System.currentTimeMillis()); return }
             check(s) { }
             screen.count = Screen.Count(System.currentTimeMillis(), COUNTDOWN, now = { Net.cancel(start); start.run() }, stop = {
                 Net.cancel(start); screen.count = null
@@ -347,6 +369,11 @@ object Streams {
             if (next == null) {
                 status.label = "That stream didn't start, and there's no other good one. Choose below."
                 nothingPlays = true
+                screen.count = null
+                if (covering?.broken == true && type == "movie" && NextList.has(app, id)) {
+                    Waiting.unplayable(app, id, title)
+                    status.label += " It's back in Waiting until one plays."
+                }
                 screen.rows = rows()
                 readyToChoose()
                 app.refresh(screen)
@@ -360,7 +387,8 @@ object Streams {
                 screen.rows = rows()
                 screen.moveTo = 0
                 app.refresh(screen)
-                countDown(next)
+                // The lights are down already: straight on to it.
+                if (Settings.player(app).pkg == Player.INTERNAL) under(next, 0) else countDown(next)
                 true
             }
         }
@@ -369,6 +397,8 @@ object Streams {
             (subs.chosen?.let { " · subtitles " + Subtitles.languageName(it.lang) } ?: "")
 
         fun update() {
+            // The files themselves, while streams are still being found: they're needed the moment one is picked.
+            if (Settings.player(app).pkg == Player.INTERNAL && subs.chosen != null && !subs.internalOff()) SubReady.want(subs.internalCandidates().map { it.url })
             if (picked != null) {
                 // Subtitles that turn up during the count.
                 if (screen.board != null && screen.count != null && status.label.startsWith("Found in") && status.label != found()) { status.label = found(); app.refresh(screen) }
@@ -419,7 +449,8 @@ object Streams {
             app.refresh(screen)
             // Three, two, one: time to read the pick, and to press Back if it's wrong. Straight on to a next
             // episode, which has had its own count, there's only a moment.
-            if (count) { countDown(best); app.refresh(screen) } else Net.later(700, start)
+            if (count) { countDown(best); app.refresh(screen) }
+            else if (Settings.player(app).pkg == Player.INTERNAL) under(best, 0) else Net.later(700, start)
         }
 
         screen = Screen("Play: $title", listOf(status))
@@ -436,7 +467,11 @@ object Streams {
                 update()
             } else if (played) {
                 val p = watch?.let { History.progress(app, it.videoId) }
+                screen.count = null
+                val chose = Player.choosing
+                Player.choosing = false
                 status.label = when {
+                    chose -> "Stopped. Play it, or choose another."
                     p == null -> "Played. Press OK below to play again or choose another."
                     p.done -> "Watched ✓"
                     else -> "Stopped at ${History.clock(p.position)}" + (if (p.duration > 0) " of ${History.clock(p.duration)}" else "")
@@ -449,6 +484,7 @@ object Streams {
         }
         screen.onHide = {
             active = false
+            covering?.let { if (!it.taken) it.stop = "gone" }
             screen.count = null
             Net.cancel(start)
             // Left before it started (Back during the pause): don't play it later.
