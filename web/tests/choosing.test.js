@@ -22,3 +22,9 @@ test('A few copies stand for the rest, none that would start a download', () => 
   assert.equal(sample([c('A', 'https://a.x/1'), c('A', 'https://a.x/2'), c('A', 'https://a.x/3'), c('B', 'https://b.x/1', 'TB download'), c('B', 'https://b.x/2')]).length, 3);
   assert.match(reachSays({ from: 'a.x', at: '', part: { ok: false, status: 0 }, whole: { ok: false, status: 0 }, sentOn: true, there: true }), /on the way/);
 });
+import { fold } from '../src/player/fold.js';
+test('Speech in the middle speaker is heard on both sides, whatever the layout', () => {
+  for (const n of [3, 4, 5, 6, 7, 8]) { const f = new Float32Array(n); f[2] = 0.5; const [l, r] = fold(f, n); assert.ok(l > 0.3 && l === r, `${n} speakers`); }
+  for (const n of [5, 6, 7, 8]) for (let c = 0; c < n; c++) { const f = new Float32Array(n); f[c] = 0.5; const [l, r] = fold(f, n); assert.equal(l + r > 0, !(n > 5 && c === 3), `speaker ${c} of ${n}`); }
+  assert.ok(Math.max(...fold(new Float32Array(8).fill(1), 8)) <= 1);
+});

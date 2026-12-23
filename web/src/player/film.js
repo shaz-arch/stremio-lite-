@@ -8,6 +8,7 @@ import {
   ALL_FORMATS, AppendOnlyStreamTarget, AudioSampleSink, AudioSampleSource, EncodedAudioPacketSource,
   EncodedPacketSink, EncodedVideoPacketSource, Input, Mp4OutputFormat, Output, UrlSource,
 } from 'mediabunny';
+import { toStereo } from './fold.js';
 import { mediaSourceKind, pickSound, soundPlan, takes } from './takes.js';
 
 /** Seconds of film kept ready ahead, and behind, of where it plays. */
@@ -207,7 +208,8 @@ export class Film {
           if (sample.timestamp < 0) continue;
           await this.#room(sample.timestamp, live);
           if (!live()) return;
-          await to.add(sample);
+          const two = toStereo(sample);
+          try { await to.add(two); } finally { if (two !== sample) two.close(); }
         } finally { sample.close(); }
       }
     }
