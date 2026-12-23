@@ -510,6 +510,7 @@ object Details {
 
     private fun episode(app: MainActivity, f: Full, seasonName: String, v: Video): Screen {
         val label = epLabel(v)
+        var told = !Settings.hideSpoilers(app)
         fun build(): List<Row> {
             val rows = playRows(app, f, v, "${f.name} $label").toMutableList()
             if (upcoming(v.released)) CalendarExport.row(app, "${f.name} $label", v.released, "Stremonino: ${f.name}")?.let { rows += it }
@@ -529,7 +530,8 @@ object Details {
             })
             if (v.overview.isNotBlank()) {
                 rows += Row("────────────────────")
-                Catalogs.wrap(v.overview, app.columns()).forEach { rows += Row(it) }
+                if (told || History.progress(app, v.id) != null) Catalogs.wrap(v.overview, app.columns()).forEach { rows += Row(it) }
+                else rows += Row("Its story is hidden until you've seen it", "show it  ►", action = { told = true; app.refreshTop() })
             }
             // Step through the episodes from here, instead of going back to the list.
             val list = ordered(f)

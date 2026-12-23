@@ -54,6 +54,9 @@ class PosterHome(app: MainActivity, private val open: (Part) -> Unit) : Board(ap
 
         private var latest: java.lang.ref.WeakReference<PosterHome>? = null
 
+        /** A setting that changes what's in the rows: they're gone through again. */
+        fun sift() { latest?.get()?.run { browse.lines.forEach { if (it.state == 2 && it.entry != null) it.state = 0 }; settle() } }
+
         /** To Search in the menu ([q]: straight to its results); false when this look isn't on. */
         fun search(app: MainActivity, q: String?): Boolean {
             val h = latest?.get() ?: return false
@@ -312,6 +315,7 @@ class PosterHome(app: MainActivity, private val open: (Part) -> Unit) : Board(ap
     /** The Basket again, from your lists as they are now. */
     private fun fillBasket() {
         CheckOutList.start(app)
+        ListsUi.refresh(app) { later() }
         val b = BasketShelves.read(app)
         dated = b.dated
         calendar.fill(dated.keys)
@@ -328,7 +332,7 @@ class PosterHome(app: MainActivity, private val open: (Part) -> Unit) : Board(ap
         // A new build first of all, as Classic's Home has it.
         Updates.available?.let { n -> fresh.add(0, line("UPDATE", "Update", Kind.POSTERS, listOf(Tile("", "Install build $n", "A newer build is ready", "Press OK to install it from here.", "", basket = null) { Updates.install(app) }))) }
         fresh += line("DOORS", "Everything else", Kind.POSTERS, listOf(
-            door("Favourites", "Films and shows you've kept") { Home.libraryScreen(app) }, door("Watched", "What you've finished") { Home.watchedScreen(app) },
+            door("Your lists", "Make, fill and share lists") { ListsUi.screen(app) }, door("Favourites", "Films and shows you've kept") { Home.libraryScreen(app) }, door("Watched", "What you've finished") { Home.watchedScreen(app) },
             door("Coming up", "The next 30 days as a list") { NewEpisodes.calendar(app) }, door("Log", "What's been found for you") { AlertsList.screen(app) },
         ))
         basketPage.put(fresh)
@@ -441,7 +445,7 @@ class PosterHome(app: MainActivity, private val open: (Part) -> Unit) : Board(ap
         l.at = at
         val hide = Settings.hideWatched(app)
         val seen = HashSet<String>()
-        val list = page.filter { seen.add(it.type + it.id) && !(hide && marks[it.id] == Marks.WATCHED) && KidsGuard.allows(app, it.id) }.take(MOST)
+        val list = (if (CataloguePages.isPersonal(e.catalog)) page else RowRating.apply(page, Settings.rowRating(app)) { RowRating.of(it) }).filter { seen.add(it.type + it.id) && !(hide && marks[it.id] == Marks.WATCHED) && KidsGuard.allows(app, it.id) }.take(MOST)
         val ids = list.map { it.id }
         // The same titles as are showing: nothing to redraw.
         if (l.state != 2 || ids != l.ids) {

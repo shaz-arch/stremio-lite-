@@ -5,7 +5,10 @@
 const MAX_MEMBERS = 10, MAX_ITEMS = 300, KEEP_DAYS = 180;
 const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I
 
-const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+// The TV web version asks from a browser, which needs these. A member is known by the token it sends, never by a
+// cookie, so another site's page has nothing to borrow.
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-max-age": "86400" };
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", ...CORS } });
 const fail = (msg, status = 400) => json({ error: msg }, status);
 const clean = (s, n) => String(s ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, n);
 
@@ -189,6 +192,7 @@ async function deleteList(env, list) {
 
 export default {
   async fetch(req, env) {
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     try { return await handle(req, env); } catch (e) { return fail("Something went wrong: " + (e && e.message || e), 500); }
   },
   // Lists nobody has opened for six months are deleted, with everything in them.

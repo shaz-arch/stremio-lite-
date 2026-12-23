@@ -50,6 +50,7 @@ object Catalogs {
             val aged = KidsGuard.ageLimited(app)
             val visible = (if (hide) items.filter { marks[it.id] != Marks.WATCHED } else items)
                 .let { l -> if (aged) l.filter { KidsGuard.allows(app, it.id) } else l }
+                .let { l -> if (CataloguePages.isPersonal(c)) l else RowRating.apply(l, Settings.rowRating(app)) { RowRating.of(it) } }
             shown = visible.size
             sortRow.detail = "◄ " + (if (sort == MetaSort.Mode.RELEVANCE) "the row's order" else sort.label) + " ►"
             val rows = MetaSort.apply(visible, sort) { it }.mapTo(ArrayList<Row>(visible.size + 4).apply { add(sortRow) }) { m ->

@@ -16,6 +16,8 @@ class PosterList private constructor(
     private val page: (Int) -> List<Pair<Addon, Meta>>,
     /** Everything comes at once. */
     private val whole: Boolean, private val placeKey: String?, private val firstOrder: String,
+    /** The rating filter is for this list (not your own lists, nor a search). */
+    private val sifted: Boolean = false,
 ) : Board(app) {
     companion object {
         private val places = HashMap<String, Int>()
@@ -25,7 +27,7 @@ class PosterList private constructor(
         /** A catalogue row. */
         fun row(app: MainActivity, a: Addon, c: Addon.Catalog, title: String): Screen = open(
             PosterList(app, title, listOf(a.name.substringBefore('|').trim().replace(Regex("(?i)\\s*\\(stick\\)"), ""), MetaParse.typeLabel(c.type)).filter { it.isNotBlank() }.joinToString(" · "),
-                { skip -> CataloguePages.page(a, c, skip).map { a to it } }, false, "${a.transportUrl}|${c.type}|${c.id}", "the row's order"), title)
+                { skip -> CataloguePages.page(a, c, skip).map { a to it } }, false, "${a.transportUrl}|${c.type}|${c.id}", "the row's order", sifted = !CataloguePages.isPersonal(c)), title)
 
         /** Titles already found (a search), or found all at once ([load], blocking). */
         fun of(app: MainActivity, title: String, about: String, load: () -> List<Pair<Addon, Meta>>): Screen =
@@ -110,7 +112,8 @@ class PosterList private constructor(
     private fun arrange() {
         val on = shown.getOrNull(at)
         val hide = placeKey != null && Settings.hideWatched(app)
-        shown = MetaSort.apply(all.filter { !(hide && marks[it.meta.id] == Marks.WATCHED) && KidsGuard.allows(app, it.meta.id) }, sort) { it.meta }
+        val kept = if (sifted) RowRating.apply(all, Settings.rowRating(app)) { RowRating.of(it.meta) } else all
+        shown = MetaSort.apply(kept.filter { !(hide && marks[it.meta.id] == Marks.WATCHED) && KidsGuard.allows(app, it.meta.id) }, sort) { it.meta }
         if (on != null && at >= 0) shown.indexOf(on).takeIf { it >= 0 }?.let { at = it }
         at = at.coerceIn(-1, (shown.size - 1).coerceAtLeast(0))
     }

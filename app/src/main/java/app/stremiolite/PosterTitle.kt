@@ -13,11 +13,13 @@ import android.view.KeyEvent
  */
 @SuppressLint("ViewConstructor")
 class PosterTitle(app: MainActivity, private val item: Meta, private val textPage: () -> Screen) : Board(app) {
-    private enum class At { PLAY, ACTS, SEASONS, CARDS }
+    private enum class At { PLAY, ACTS, SEASONS, CARDS, /** Details, and more like this. */ ABOUT }
 
     /** An episode, or a film of a collection. */
     private class Card(val video: Video, val name: String, val date: String, val picture: String) {
         var word = ""; var loud = false; var part = 0f; var out = true
+        /** Not seen, and you'd rather not know: no picture, no story. */
+        var hush = false
     }
     private class Act(val icon: Icon, val label: String, val on: Boolean, val nudge: Boolean = false, val go: () -> Unit)
     /** What Play would play. */
@@ -102,6 +104,7 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
         target.video?.let { v -> season = seasons.indexOf(v.season).coerceAtLeast(0) }
         fillCards(toTarget = true)
         work()
+        lookFor()
         want()
         invalidate()
     }
@@ -114,6 +117,7 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
         // Back from the player with the one you'd picked watched: on to whatever comes next.
         if (picked.isNotEmpty() && History.progress(app, picked)?.done == true) picked = ""
         val was = target.video?.id
+        facts2 = null
         work()
         if (at != At.CARDS && at != At.SEASONS && target.video != null && target.video?.id != was) {
             season = seasons.indexOf(target.video!!.season).coerceAtLeast(0)
@@ -124,15 +128,115 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
     }
 
     override fun covered() = rest()
-    override fun rest() { poster.rest(); art.rest(); stills.rest() }
-    override fun close() { poster.close(); art.close(); stills.close() }
+    override fun rest() { poster.rest(); art.rest(); stills.rest(); likes.rest() }
+    override fun close() { shut = true; removeCallbacks(lookup); poster.close(); art.close(); stills.close(); likes.close() }
+
+    // ---- details, and more like this -----------------------------------------------------------
+
+    private val likes = Posters(app.applicationContext, pw, ph, THEME.background, threads = 2, share = 24) { invalidate() }
+    private var liked: List<ForYou.Pick> = emptyList()
+    private var likeNote = ""
+    private var like = 0
+    private var likeX = -1f
+    private var shut = false
+    /** The facts in two columns, wrapped; put together when they're first drawn, and again when more is known. */
+    private var facts2: Pair<List<Pair<String, List<String>>>, List<Pair<String, List<String>>>>? = null
+
+    /** Asked for a moment after the page opens, so its own picture and episodes come first. */
+    private val lookup = Runnable {
+        val f = full ?: return@Runnable
+        if (f.type != "movie" && f.type != "series") return@Runnable
+        val tmdb = Settings.tmdbKey(app)
+        val mdb = Settings.mdblistKey(app)
+        fun again(r: Result<*>) { if (!shut) { facts2 = null; work(); invalidate() } }
+        if (mdb.isNotBlank() && f.id.startsWith("tt") && Ratings.known(f.id) == null) Net.async({ Ratings.load(mdb, f.type, f.id) }) { again(it) }
+        if (tmdb.isBlank()) return@Runnable
+        if (f.certification.isBlank()) Net.async({ AgeRatings.fetch(tmdb, Settings.watchRegion(app), f.type, f.id); AgeRatings.save() }) { again(it) }
+        if (!collection) Net.async({ ForYou.findSimilar(tmdb, f.type, f.id, f.name) }) { r ->
+            if (shut) return@async
+            liked = r.getOrNull().orEmpty().distinctBy { it.id }.filter { KidsGuard.allows(app, it.id) }
+            likeNote = r.exceptionOrNull()?.let { "Couldn't look for similar titles: " + Net.describe(it) } ?: if (liked.isEmpty()) "Nothing similar found." else ""
+            want(); invalidate()
+        }
+    }
+
+    private fun lookFor() {
+        val f = full ?: return
+        like = 0; likeX = -1f; facts2 = null
+        liked = ForYou.knownSimilar(f.id).orEmpty().filter { KidsGuard.allows(app, it.id) }
+        likeNote = if (collection) "" else if (Settings.tmdbKey(app).isBlank()) "Add a TMDB key in You › Settings › Streams › Your keys to see similar titles." else "Finding similar titles…"
+        removeCallbacks(lookup)
+        postDelayed(lookup, 700)
+    }
+
+    private val label = ink(16f, THEME.dim, inter)
+    private val fact = ink(17f, THEME.text, inter)
+
+    private fun factLines(): Pair<List<Pair<String, List<String>>>, List<Pair<String, List<String>>>> = facts2 ?: run {
+        val f = full
+        val one = ArrayList<Pair<String, List<String>>>()
+        val two = ArrayList<Pair<String, List<String>>>()
+        if (f != null) {
+            val w = 420 * u
+            fun add(to: ArrayList<Pair<String, List<String>>>, k: String, v: String, most: Int = 1) { if (v.isNotBlank()) to += k to wrap(v, fact, w, most) }
+            val scores = Ratings.known(f.id)
+            if (scores != null && (scores.scores.isNotEmpty() || scores.overall > 0)) one += "Ratings" to Ratings.lines(scores, Settings.ratingsConfig(app), 44).take(4)
+            else add(one, "IMDb", f.rating)
+            add(one, "Age rating", Ratings.ageLine(f.certification, scores, f.id))
+            add(one, "Director", f.director.take(3).joinToString(", "))
+            add(one, "Cast", f.cast.take(8).joinToString(", "), 3)
+            add(one, "Genres", f.genres.joinToString(", "))
+            DetailExtras.history(History.infos(app).firstOrNull { it.id == f.id }).forEach { (k, v) -> add(two, k, v) }
+            DetailExtras.facts(f, DetailExtras.today()).filter { it.first != "Age rating" }.forEach { (k, v) -> add(two, k, v, 2) }
+        }
+        (one to two).also { facts2 = it }
+    }
+
+    private fun about(c: Canvas) {
+        c.drawText(cut(name, big, width - left * 2 - 240 * u), left, 84 * u, big)
+        val (one, two) = factLines()
+        for ((n, col) in listOf(one, two).withIndex()) {
+            val x0 = left + n * 580 * u
+            var y0 = 130 * u
+            for ((k, v) in col) {
+                if (y0 + (v.size - 1) * 25 * u > 356 * u) break
+                c.drawText(k, x0, y0, label)
+                v.forEachIndexed { i, s -> c.drawText(s, x0 + 128 * u, y0 + i * 25 * u, fact) }
+                y0 += (v.size * 25 + 5) * u
+            }
+        }
+        if (collection) return
+        c.drawText("More like this", left, 398 * u, head)
+        if (liked.isEmpty()) { c.drawText(cut(likeNote, soft, width - left * 2), left, 432 * u, soft); return }
+        likeRow(c, 414 * u, lit = true)
+        liked.getOrNull(like)?.let { p -> c.drawText(cut(p.name + "  ·  " + listOf(if (p.type == "movie") "Film" else "Show", p.year).filter { it.isNotBlank() }.joinToString("  ·  "), cardInk, width - left * 2), left, 672 * u, cardInk.also { it.color = THEME.text }) }
+    }
+
+    private fun likeRow(c: Canvas, y: Float, lit: Boolean) {
+        val each = pw + 16 * u
+        val most = (liked.size * each - (width - left * 2) - 16 * u).coerceAtLeast(0f)
+        likeX = ease(likeX, ((like - 1) * each).coerceIn(0f, most))
+        for (i in ((likeX - left) / each).toInt().coerceAtLeast(0) until liked.size) {
+            val x = Math.round(left + i * each - likeX).toFloat()
+            if (x > width) break
+            val p = liked[i]
+            val b = likes.get(likes.link(History.poster(p.id), p.id))
+            if (b != null) c.drawBitmap(b, x, y, picture)
+            else {
+                round(c, x, y, pw.toFloat(), ph.toFloat(), 11 * u, RAISED)
+                wrap(p.name, soft, pw - 20 * u, 4).forEachIndexed { n, s -> c.drawText(s, x + 10 * u, y + 40 * u + n * 21 * u, soft) }
+            }
+            if (lit && i == like && !panelOpen) ring(c, x, y, pw.toFloat(), ph.toFloat(), 11 * u)
+        }
+    }
 
     private fun want() {
         poster.want(listOf(posterLink))
         art.want(listOf(artLink))
         StreamBoard.lastArt = item.id to artLink
         val first = card - 1
-        stills.want((listOf(card) + (first..card + 4) + (card - 3 until first)).distinct().mapNotNull { cards.getOrNull(it)?.picture })
+        stills.want((listOf(card) + (first..card + 4) + (card - 3 until first)).distinct().mapNotNull { cards.getOrNull(it)?.takeIf { c -> !c.hush }?.picture })
+        if (liked.isNotEmpty() && (at == At.ABOUT || cards.isEmpty())) likes.want((like - 1..like + 6).mapNotNull { liked.getOrNull(it) }.map { likes.link(History.poster(it.id), it.id) })
     }
 
     private fun ep(v: Video) = Details.epLabel(v)
@@ -178,6 +282,7 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
         cards.forEach { c ->
             val p = History.progress(app, c.video.id)
             val mine = c.video.id == target.video?.id
+            c.hush = isShow && p == null && Settings.hideSpoilers(app)
             c.out = !Details.isUpcoming(c.video.released)
             c.loud = false
             c.word = when {
@@ -297,12 +402,16 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
             Choice({ Tiers.name(p) }, { tier()?.tier == p }) {
                 if (signedIn()) put(Tiers.set(raw(Tiers.ID), f.id, f.type, f.name, if (tier()?.tier == p) null else p, tier()?.whens ?: emptySet()))
             }
-        } + (if (mine.isEmpty()) emptyList() else listOf(Choice({ "Your lists" }))) + mine.map { l ->
+        } + listOf(Choice({ "Your lists" })) + mine.map { l ->
             fun on() = MyLists.titles(raw(l.titlesId)).any { it.id == f.id }
             Choice({ l.name }, { on() }) {
                 if (signedIn()) put(if (on()) MyLists.withoutTitle(raw(l.titlesId), l, f.id) else MyLists.withTitle(raw(l.titlesId), l, NextWatch.Entry(f.id, f.type, f.name, f.year)))
             }
-        })
+        } + Choice("New list…") { ListsUi.make(app, NextWatch.Entry(f.id, f.type, f.name, f.year)) { refreshed() } } +
+            ListsUi.mine(app).let { shared -> if (shared.isEmpty()) emptyList() else listOf(Choice({ "Shared lists" })) + shared.map { m ->
+                Choice({ m.name }, { ListsUi.onShared(m, f.id) }) { ListsUi.toggleShared(app, m, NextWatch.Entry(f.id, f.type, f.name, f.year)) { refreshed() } }
+            } })
+        ListsUi.refresh(app) { invalidate() }
     }
 
     private fun follow() {
@@ -344,7 +453,7 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
 
     // ---- the remote ----------------------------------------------------------------------------
 
-    private val low get() = at == At.SEASONS || at == At.CARDS
+    private val low get() = at == At.SEASONS || at == At.CARDS || at == At.ABOUT
 
     override fun back() { if (low) at = At.PLAY else app.back() }
 
@@ -361,7 +470,7 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
                 code == KeyEvent.KEYCODE_DPAD_LEFT -> if (act > 0) act--
                 code == KeyEvent.KEYCODE_DPAD_RIGHT -> if (act < acts.size - 1) act++
                 code == KeyEvent.KEYCODE_DPAD_UP -> at = At.PLAY
-                code == KeyEvent.KEYCODE_DPAD_DOWN && repeats == 0 && cards.isNotEmpty() -> at = At.CARDS
+                code == KeyEvent.KEYCODE_DPAD_DOWN && repeats == 0 && full != null -> { at = if (cards.isNotEmpty()) At.CARDS else At.ABOUT; want() }
             }
             At.SEASONS -> when {
                 ok || code == KeyEvent.KEYCODE_DPAD_DOWN -> if (repeats == 0) at = At.CARDS
@@ -374,11 +483,21 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
             At.CARDS -> when {
                 ok -> if (repeats == 0) cards.getOrNull(card)?.let { go(it, play = false) }
                 code == KeyEvent.KEYCODE_DPAD_UP -> if (repeats == 0) at = if (seasons.size > 1) At.SEASONS else At.ACTS
-                code == KeyEvent.KEYCODE_DPAD_DOWN -> Unit
+                code == KeyEvent.KEYCODE_DPAD_DOWN -> if (repeats == 0) { at = At.ABOUT; want() }
                 else -> {
                     val by = when (code) { KeyEvent.KEYCODE_DPAD_LEFT -> -1; KeyEvent.KEYCODE_DPAD_RIGHT -> 1; KeyEvent.KEYCODE_MEDIA_REWIND -> -4; else -> 4 }
                     val to = (card + by).coerceIn(0, cards.size - 1)
                     if (to != card) { card = to; want() }
+                }
+            }
+            At.ABOUT -> when {
+                ok -> if (repeats == 0) liked.getOrNull(like)?.let { p -> Details.screenFor(app, p.id, p.type, p.name, p.year)?.let { app.push(it) } }
+                code == KeyEvent.KEYCODE_DPAD_UP -> if (repeats == 0) { at = if (cards.isNotEmpty()) At.CARDS else At.ACTS; want() }
+                code == KeyEvent.KEYCODE_DPAD_DOWN -> Unit
+                else -> {
+                    val by = when (code) { KeyEvent.KEYCODE_DPAD_LEFT -> -1; KeyEvent.KEYCODE_DPAD_RIGHT -> 1; KeyEvent.KEYCODE_MEDIA_REWIND -> -5; else -> 5 }
+                    val to = (like + by).coerceIn(0, (liked.size - 1).coerceAtLeast(0))
+                    if (to != like) { like = to; want() }
                 }
             }
         }
@@ -404,7 +523,7 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
     override fun onDraw(c: Canvas) {
         frame()
         art.get(artLink)?.let { c.drawBitmap(it, width - aw.toFloat(), 0f, picture) }
-        if (low) episodes(c) else top(c)
+        if (at == At.ABOUT) about(c) else if (low) episodes(c) else top(c)
         who(c)
         drawPanel(c)
         if (moving) postInvalidateOnAnimation()
@@ -450,6 +569,9 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
         if (cards.isNotEmpty()) {
             c.drawText(if (collection) "Films in this collection" else seasons.getOrNull(season)?.let { if (seasons.size > 1) "Episodes · " + seasonName(it) else "Episodes" } ?: "Episodes", left, 612 * u, head)
             row(c, 632 * u, lit = false)
+        } else if (full != null && !isShow) {
+            c.drawText(if (liked.isEmpty()) "Details" else "Details  ·  More like this", left, 612 * u, head)
+            if (liked.isNotEmpty()) likeRow(c, 632 * u, lit = false) else c.drawText("Ratings, cast and more  ▾".removeSuffix("  ▾"), left, 642 * u, soft)
         }
     }
 
@@ -463,13 +585,15 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
             cardFor = now
             val v = now.video
             cardHead = cut(if (collection) now.name + "  ·  " + now.date else listOf(ep(v), v.title, now.date).filter { it.isNotEmpty() }.joinToString("  ·  "), epInk, width - left * 2)
-            cardStory = wrap(v.overview.ifBlank { if (collection) "" else "No description yet." }, body, 900 * u, 4)
+            cardStory = if (now.hush && v.overview.isNotBlank()) listOf("Its story is hidden until you've seen it.") else wrap(v.overview.ifBlank { if (collection) "" else "No description yet." }, body, 900 * u, 4)
         }
         c.drawText(cut(name, big, width - left * 2), left, 84 * u, big)
         c.drawText(cardHead, left, 122 * u, epInk)
         cardStory.forEachIndexed { i, s -> c.drawText(s, left, (156 + i * 26) * u, body) }
         if (seasons.size > 1) chips(c)
         row(c, 350 * u, lit = at == At.CARDS)
+        c.drawText(if (liked.isEmpty()) "Details" else "Details  ·  More like this", left, 640 * u, head)
+        c.drawText("Press down", left, 668 * u, soft)
     }
 
     /** The seasons, the chosen one kept in view. */
@@ -503,7 +627,7 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
             val cx = Math.round(left + i * step - x).toFloat()
             if (cx > width) break
             val k = cards[i]
-            val b = stills.get(k.picture)
+            val b = if (k.hush) null else stills.get(k.picture)
             if (b != null) c.drawBitmap(b, cx, y, picture)
             else {
                 round(c, cx, y, cw.toFloat(), ch.toFloat(), 10 * u, RAISED)

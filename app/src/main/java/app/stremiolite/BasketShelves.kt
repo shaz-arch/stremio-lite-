@@ -83,13 +83,22 @@ class BasketShelves private constructor(
             val pinned = kept(Pinned.parse(raw(app, Pinned.ID)))
 
             val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-            val order = raw(app, MyLists.ORDER_ID)
             val lists = MyLists.parse(raw(app, MyLists.ID)).associateBy { "p:" + it.id }
-            val mine = MyLists.arranged(order, lists.keys.toList()).filter { it !in MyLists.hiddenOf(order) }.mapNotNull { lists[it] }
-            fun shelf(l: MyLists.UserList) = Shelf("l:" + l.id, l.name + if (l.timed) "  ·  ${l.hours}" else "", kept(MyLists.titles(raw(app, l.titlesId))))
+            val shared = ListsUi.mine(app).associateBy { "s:" + it.list }
+            val mine = ListsUi.ordered(app)
+            /** One of your lists, or a shared one with what's to watch on it. */
+            fun shelf(key: String): Shelf? = lists[key]?.let { l ->
+                Shelf("l:" + l.id, l.name + if (l.timed) "  ·  ${l.hours}" else "", kept(MyLists.titles(raw(app, l.titlesId)))) { ListsUi.list(app, l.id) }
+            } ?: shared[key]?.let { m ->
+                Shelf(key, m.name + "  ·  shared", ListsUi.views[m.list]?.toWatch.orEmpty().map { i ->
+                    val votes = if (i.votes > 0) "${i.votes} vote" + (if (i.votes == 1) "" else "s") else ""
+                    item(i.title, i.type, i.name, i.year, listOf("added by ${i.byName}", votes).filter { it.isNotEmpty() }.joinToString(" · "), votes)
+                }) { ListsUi.shared(app, m.list) }
+            }
+            fun now(key: String) = lists[key]?.on(hour) == true
             val tiers = Tiers.parse(raw(app, Tiers.ID))
 
-            val above = listOf(Shelf("PINNED", "Pinned", pinned)) + mine.filter { it.on(hour) }.map { shelf(it) } + listOf(
+            val above = listOf(Shelf("PINNED", "Pinned", pinned)) + mine.filter { now(it) }.mapNotNull { shelf(it) } + listOf(
                 Shelf("CONTINUE", "Continue watching", watching) { Home.continueScreen(app) },
                 Shelf("NEXT", "Next watch", next) { NextList.screen(app) },
                 Shelf("READY", "Ready", ready) { Ready.screen(app) },
@@ -99,7 +108,7 @@ class BasketShelves private constructor(
             val below = listOf(
                 Shelf("EPISODES", "New episodes coming", coming(false), waiting), Shelf("BETTER", "Better versions", better, waiting),
                 Shelf("STREAMS", "Waiting for a stream", streams, waiting), Shelf("SEASONS", "Next seasons", coming(true), waiting),
-            ) + mine.filter { !it.on(hour) }.map { shelf(it) } +
+            ) + mine.filter { !now(it) }.mapNotNull { shelf(it) } +
                 Tiers.ALL.map { t -> Shelf("t:$t", Tiers.name(t), kept(tiers.filter { it.tier == t }.reversed().map { NextWatch.Entry(it.id, it.type, it.name, "") })) }
 
             val dated = LinkedHashMap<String, MutableList<Item>>()

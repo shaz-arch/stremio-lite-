@@ -119,6 +119,17 @@ object Settings {
     fun syncIn(c: Context): Boolean = SharedSettings.syncIn(Host(c))
 
     /** Lists show watched films with a ✓, or leave them out. */
+    /** Pictures and stories of episodes you haven't seen are kept back. */
+    fun hideSpoilers(c: Context) = prefs(c).getBoolean("hideSpoilers", false)
+
+    /** The rating filter on rows and lists, or null when it's off. */
+    fun rowRating(c: Context): RowRating.Rule? = prefs(c).run { RowRating.rule(getString(RowRating.MIN, null), getString(RowRating.WHERE, null), getString(RowRating.MODE, null)) }
+    private fun nextRating(app: MainActivity) {
+        val p = prefs(app)
+        val (min, where) = RowRating.next(p.getString(RowRating.MIN, null), p.getString(RowRating.WHERE, null))
+        p.edit().putString(RowRating.MIN, min).putString(RowRating.WHERE, where).apply(); syncOut(app); PosterHome.sift()
+    }
+
     fun hideWatched(c: Context) = prefs(c).getBoolean("hideWatched", false)
     fun skipIntros(c: Context) = prefs(c).getBoolean("skipIntros", true)
     /** An ntfy.sh topic that alerts also go to (this device only), or "". */
@@ -201,7 +212,7 @@ object Settings {
     /** Every line on Home you can show or hide (Settings › Catalogue › Show on Home), by section. */
     private val HOME_LINES = listOf(
         "Basket" to listOf("notices" to "Notices at the top", "search" to "Search", "alerts" to "Log", "continue" to "Continue watching", "next" to "Next watch",
-            "ready" to "Ready", "waiting" to "Waiting", "calendar" to "Calendar", "watched" to "Watched", "favourites" to "Favourites", "checkout" to "Check out"),
+            "ready" to "Ready", "waiting" to "Waiting", "calendar" to "Calendar", "watched" to "Watched", "favourites" to "Favourites", "lists" to "Your lists", "checkout" to "Check out"),
         "For you" to listOf("foryou.top" to "Top picks for you", "foryou.because" to "Because you watched…", "foryou.favs" to "More like your favourites"),
         "Browse" to listOf("coming" to "Coming soon"),
         "App" to listOf("live" to "Live TV", "downloads" to "Downloads", "news" to "News", "sleep" to "Sleep timer"),
@@ -498,6 +509,7 @@ object Settings {
             subsAddonRow(app),
             flips("Auto-play next episode", "autoNext", autoNext(app)),
             flips("Skip intros (start after them)", "skipIntros", skipIntros(app), shared = false),
+            flips("Hide spoilers (episodes you haven't seen)", "hideSpoilers", hideSpoilers(app)),
             flips("Follow shows I start watching", "autoFollow", autoFollow(app)),
             SleepTimer.row(app),
             // A stick sends no alerts of its own: these are the phone's.
@@ -527,8 +539,14 @@ object Settings {
             Row("Arrange your Index", "►", opens = { Arrange.screen(app) }),
             Row("Hide rows", "►", opens = { rowsScreen(app) }),
             Row("Watched films in lists", "◄ ${if (hideWatched(app)) "Hide them" else "Show with ●"} ►", action = {
-                prefs(app).edit().putBoolean("hideWatched", !hideWatched(app)).apply(); syncOut(app); redo()
+                prefs(app).edit().putBoolean("hideWatched", !hideWatched(app)).apply(); syncOut(app); PosterHome.sift(); redo()
             }),
+            Row("Rating filter on rows and lists", "◄ ${RowRating.label(rowRating(app))} ►", action = { nextRating(app); redo() }),
+        ) + listOfNotNull(
+            rowRating(app)?.let { r -> Row("Titles under it", "◄ ${if (r.sort) "Shown last" else "Left out"} ►", action = {
+                prefs(app).edit().putString(RowRating.MODE, if (r.sort) "hide" else "sort").apply(); syncOut(app); PosterHome.sift(); redo()
+            }) },
+        ) + listOf(
             Row("Ratings", "which scores, order  ►", opens = { ratingsScreen(app) }),
             Row("Reload my rows and add-ons", action = { Home.reload(); app.toast("Reloading your rows and add-ons…") }),
         )

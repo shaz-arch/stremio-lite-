@@ -43,6 +43,11 @@ object SharedSettings {
         Key("autoNext", Kind.BOOL),
         Key("hideWatched", Kind.BOOL),
         Key("autoFollow", Kind.BOOL),
+        Key("hideSpoilers", Kind.BOOL),
+        // The rating filter ([RowRating]).
+        Key("rating.min", Kind.TEXT),
+        Key("rating.where", Kind.TEXT),
+        Key("rating.all", Kind.TEXT),
         Key("liveTv", Kind.BOOL),
         Key("newsOn", Kind.BOOL),
         Key("comingOn", Kind.BOOL),
