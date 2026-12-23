@@ -535,7 +535,13 @@ class MainActivity : Activity() {
 
     // ---- remote keys --------------------------------------------------------
 
+    /** Keys pressed here and not yet let go. */
+    private val held = HashSet<Int>()
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // A key let go here but pressed somewhere else (Back in the player, which closed it) isn't a press here.
+        if (event.action == KeyEvent.ACTION_DOWN) held += event.keyCode
+        else if (event.action == KeyEvent.ACTION_UP && !held.remove(event.keyCode)) return true
         // A game screen takes the arrows, OK and Play/Pause itself (Back still goes back).
         stack.lastOrNull()?.onKey?.let { handler ->
             val name = when (event.keyCode) {

@@ -420,6 +420,7 @@ class PlayerActivity : ComponentActivity() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
             .setUserAgent(app.stremiolite.Http.userAgent)
+            .let { app.stremiolite.StickyLink(it) }
         val sources = DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http))
         // Sound the device can't play itself (a phone and Dolby Digital Plus, DTS, TrueHD): decoded
         // here instead. What the device or the TV's sound system plays stays theirs.
@@ -437,6 +438,8 @@ class PlayerActivity : ComponentActivity() {
         val p = ExoPlayer.Builder(this, renderers)
             .setTrackSelector(tracks)
             .setMediaSourceFactory(sources)
+            // Headphones taken off or switched off: it pauses rather than play out loud.
+            .setHandleAudioBecomingNoisy(true)
             .build()
         p.setMediaItem(item(r.subs), startAt.coerceAtLeast(0))
         p.addListener(object : Player.Listener {
@@ -460,6 +463,7 @@ class PlayerActivity : ComponentActivity() {
                 }
                 if (state == Player.STATE_ENDED) { ended = true; keepResult(); finish() }
             }
+            override fun onPlayWhenReadyChanged(on: Boolean, reason: Int) { buttons?.state(on, p.currentPosition, ui.speed) }
             override fun onIsPlayingChanged(isPlaying: Boolean) { ui.playing = isPlaying; keepResult(); if (!isPlaying) show() else hideSoon() }
             override fun onTracksChanged(t: Tracks) { describe(t); ui.ver++ }
             override fun onPlaybackParametersChanged(pp: androidx.media3.common.PlaybackParameters) {
@@ -1382,6 +1386,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        buttons?.on(false)
         // The small window closed: the player closes too. Home or another app otherwise: paused where it is.
         if (ui.pip) { close(); return }
         player?.pause()
@@ -1398,13 +1403,30 @@ class PlayerActivity : ComponentActivity() {
         keepResult()
     }
 
+    /** Taps on headphones: play or pause; two or three (next, previous) move 10 seconds. */
+    private var buttons: app.stremiolite.MediaButtons? = null
+    private fun tapped(code: Int) {
+        val p = player ?: return
+        when (code) {
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { p.play(); show() }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { p.pause(); show() }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> togglePause()
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> scrub(10_000)
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> scrub(-10_000)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
+        if (buttons == null) buttons = app.stremiolite.MediaButtons(this, OwnPlayer.request?.title.orEmpty()) { tapped(it) }
+        buttons?.on(true)
+        player?.let { buttons?.state(it.playWhenReady, it.currentPosition, ui.speed) }
         if (started) main.postDelayed({ startStrip() }, 3_000)
     }
 
     override fun onDestroy() {
         PreviewPrefetch.playerBusy = false
+        buttons?.release(); buttons = null
         main.removeCallbacksAndMessages(null)
         player?.release()
         player = null

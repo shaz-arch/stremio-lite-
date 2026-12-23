@@ -84,6 +84,10 @@ class ClassicPlayerActivity : Activity() {
     private var cover = Player.Cover(0, false).also { it.broken = false }
     private var ready = false
     private var openedAt = 0L
+    private var filmAt = 0L
+    private var readyAt = 0L
+    /** Where the wait before the first picture went, for the panel. */
+    private var startNote = ""
     private var stopped = ""
     private var ended = false
     private var failed = false
@@ -231,6 +235,7 @@ class ClassicPlayerActivity : Activity() {
                 .setConnectTimeoutMs(15_000)
                 .setReadTimeoutMs(20_000)
                 .setUserAgent(Http.userAgent)
+                .let { StickyLink(it) }
             audioModeUsed = audioMode(this)
             val renderers = DefaultRenderersFactory(this)
                 .setEnableDecoderFallback(true)
@@ -252,12 +257,14 @@ class ClassicPlayerActivity : Activity() {
             val load = DefaultLoadControl.Builder()
                 .setTargetBufferBytes(PlayerRemote.bufferBytes(heap))
                 .setPrioritizeTimeOverSizeThresholds(false)
-                .setBufferDurationsMs(30_000, 60_000, 1_500, 3_000)
+                .setBufferDurationsMs(30_000, 60_000, 1_000, 3_000)
                 .setBackBuffer(0, false)
                 .build()
             val p = ExoPlayer.Builder(this, renderers)
                 .setTrackSelector(tracks)
                 .setLoadControl(load)
+                // Headphones taken off or switched off: it pauses rather than play out loud.
+                .setHandleAudioBecomingNoisy(true)
                 // A jump may land up to 2 s from the spot when that's a quicker place to start from.
                 .setSeekParameters(SeekParameters(2_000_000, 2_000_000))
                 .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
@@ -281,7 +288,7 @@ class ClassicPlayerActivity : Activity() {
                     if (covered && state == MediaPlayer.STATE_BUFFERING) ready = false
                     if (state == MediaPlayer.STATE_READY) {
                         // Behind the lights it only gets ready; [lift] starts it.
-                        if (covered) { ready = true; lights(System.currentTimeMillis()); return }
+                        if (covered) { ready = true; readyAt = System.currentTimeMillis(); lights(System.currentTimeMillis()); return }
                         if (!started) remote.show(System.currentTimeMillis())
                         started = true
                         reconnecting = false
@@ -323,7 +330,10 @@ class ClassicPlayerActivity : Activity() {
                     finish()
                 }
 
+                override fun onIsPlayingChanged(isPlaying: Boolean) { buttons?.state(p.playWhenReady && !covered, p.currentPosition, speed) }
+
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    buttons?.state(playWhenReady && !covered, p.currentPosition, speed)
                     saveResult()
                     if (covered) return
                     remote.show(System.currentTimeMillis())
@@ -336,6 +346,7 @@ class ClassicPlayerActivity : Activity() {
                 }
             })
             p.playWhenReady = false
+            buttons = MediaButtons(this, intent.getStringExtra("title").orEmpty()) { tapped(it) }
             prepareWithSubtitles(p, url, subtitlesOff)
             main.post(tick)
         } catch (e: Exception) {
@@ -370,6 +381,7 @@ class ClassicPlayerActivity : Activity() {
     private fun open(p: ExoPlayer, url: String, files: List<SubFile>) {
         if (opened || subtitleCancelled || isFinishing || player !== p) return
         opened = true
+        filmAt = System.currentTimeMillis()
         loading = "opening…"
         subFiles = files
         externalSubtitlesAttached = files.isNotEmpty()
@@ -562,11 +574,12 @@ class ClassicPlayerActivity : Activity() {
     /** The corners: with the controls, the clock times at the top; without them, only what's kept, dimmed. */
     private fun drawTimes(s: PlayerScreen, now: Long) {
         val shown = remote.barShown && !panelOpen
-        if (!started || panelOpen || (!shown && keptTimes.isEmpty())) { s.times("", "", "", 1f); return }
+        if (!started || panelOpen || (!shown && keptTimes.isEmpty())) { s.times("", "", "", 1f); s.under(""); return }
         val at = remote.target ?: film.position
         val w = PlayerTimes.words(PlayerTimes.Film(at, film.length, from, watched, remindEnd, speed, now), brief = !shown)
         val kept = if (shown) null else keptTimes
         val top = PlayerTimes.line(w, listOf(PlayerTimes.REMIND_AT, PlayerTimes.NOW, PlayerTimes.HALF, PlayerTimes.END), hiddenTimes, kept)
+        s.under(if (shown) previewLine() else "")
         if (shown) { s.times(top, "", "", 1f); return }
         s.times(top, PlayerTimes.line(w, listOf(PlayerTimes.AT, PlayerTimes.LENGTH, PlayerTimes.FROM), hiddenTimes, kept),
             PlayerTimes.line(w, listOf(PlayerTimes.REMIND, PlayerTimes.SITTING, PlayerTimes.LEFT), hiddenTimes, kept), prefs(this).getInt("timesDim", 70) / 100f)
@@ -579,6 +592,8 @@ class ClassicPlayerActivity : Activity() {
         if (!covered || isFinishing) return
         if (cover.stop.isNotEmpty()) { stop(cover.stop); return }
         if (cover.broken == true) { failed = true; finish(); return }
+        // A film of a proper length can't be a stand-in clip: no need to wait for the check.
+        if (cover.broken == null && ready && film.length > 10 * 60_000L) cover.broken = false
         val left = if (cover.hurry || cover.from == 0L) 0 else cover.from + Streams.COUNTDOWN - now
         // The link's check nearly always answers during the count; it isn't waited for past a few seconds.
         if (left <= 0 && ready && (cover.broken != null || now - openedAt > 5_000)) { lift(); return }
@@ -596,6 +611,8 @@ class ClassicPlayerActivity : Activity() {
         liftedAt = System.currentTimeMillis()
         steadySince = System.currentTimeMillis()
         loading = ""
+        fun s(ms: Long) = "%.1f".format(ms.coerceAtLeast(0) / 1000.0)
+        startNote = "started in ${s(System.currentTimeMillis() - openedAt)} s: subtitles ${s(filmAt - openedAt)}, film ${s(readyAt - filmAt)}" + if (cover.broken == null) ", check slow" else ""
         p.playWhenReady = true
         screen?.liftLights()
         remote.show(System.currentTimeMillis())
@@ -661,6 +678,23 @@ class ClassicPlayerActivity : Activity() {
         if (!isFinishing) draw()
         return true
     }
+
+    private var buttons: MediaButtons? = null
+
+    /** A tap on headphones: play or pause; two or three (next, previous) move 10 seconds. */
+    private fun tapped(code: Int) {
+        if (covered || isFinishing) return
+        val key = when (code) {
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> PlayerRemote.Key.RIGHT
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> PlayerRemote.Key.LEFT
+            else -> keyOf(code) ?: return
+        }
+        remote.key(key, 0, System.currentTimeMillis())
+        if (!isFinishing) draw()
+    }
+
+    override fun onStart() { super.onStart(); buttons?.on(true) }
+    override fun onStop() { buttons?.on(false); super.onStop() }
 
     private val taps = object : PlayerScreen.Taps {
         private val now get() = System.currentTimeMillis()
@@ -729,6 +763,8 @@ class ClassicPlayerActivity : Activity() {
     private var strip: Array<ByteArray?> = emptyArray()
     private var stripStep = 0L
     private var noPictures = false
+    /** Why there aren't any, for the panel. */
+    private var whyNone = ""
     private var liftedAt = 0L
     private var lastTarget = -1L
     private val decoded = android.util.LruCache<Int, android.graphics.Bitmap>(12)
@@ -742,7 +778,7 @@ class ClassicPlayerActivity : Activity() {
         val k = pictures
         if (k == null) {
             // Not for 4K; and the film first: after 20 s, or as soon as you move.
-            if (!noPictures && p.videoSize.height in 1..1100 && film.length > 60_000 && (now - liftedAt > 20_000 || target != null && now - liftedAt > 4_000)) startPictures()
+            if (!noPictures && p.videoSize.height in 1..1100 && film.length > 60_000 && (now - liftedAt > 12_000 || target != null && now - liftedAt > 4_000)) startPictures()
             return
         }
         k.pos = film.position
@@ -765,11 +801,28 @@ class ClassicPlayerActivity : Activity() {
             metered = { !tv && net?.isActiveNetworkMetered == true }, main = main,
             ready = { step, n -> strip = arrayOfNulls(n); stripStep = step; decoded.evictAll() },
             put = { i, jpg -> if (i in strip.indices) { strip[i] = jpg; decoded.remove(i); if (remote.target != null) draw() } },
-            failed = { why -> android.util.Log.i("Stremonino", "previews: not this one ($why)"); pictures = null; noPictures = true },
-            broken = { why -> android.util.Log.i("Stremonino", "previews: stopped ($why)"); pictures = null; noPictures = true },
+            failed = { why -> noMore(why) },
+            broken = { why -> noMore(why) },
             log = { m -> android.util.Log.i("Stremonino", m) },
             light = if (old) KeyPreviews.Light() else null,
         ).also { it.pos = film.position; it.start() }
+    }
+
+    private fun noMore(why: String) {
+        android.util.Log.i("Stremonino", "previews: none ($why)")
+        pictures = null; noPictures = true; whyNone = why
+    }
+
+    /** The count under the times, as in Modern. */
+    private fun previewLine(): String {
+        val p = player ?: return ""
+        return when {
+            !prefs(this).getBoolean("previews", true) || film.length <= 60_000 -> ""
+            noPictures -> "no previews"
+            p.videoSize.height > 1100 -> "no previews for 4K"
+            pictures == null || stripStep <= 0 -> ""
+            else -> pictures!!.percent.let { if (it >= 100) "previews ✓" else "previews $it%" }
+        }
     }
 
     private fun stopPictures() { pictures?.stop(); pictures = null; strip = emptyArray() }
@@ -789,7 +842,7 @@ class ClassicPlayerActivity : Activity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         // The device is short of memory: the film matters more than the pictures.
-        if (level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_COMPLETE) { noPictures = true; decoded.evictAll(); stopPictures() }
+        if (level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_COMPLETE) { decoded.evictAll(); stopPictures(); noMore("the device was short of memory") }
     }
 
     // ---- the panel ---------------------------------------------------------------------------
@@ -844,6 +897,12 @@ class ClassicPlayerActivity : Activity() {
         fun head(t: String) { out += PlayerScreen.Line(t, heading = true) }
         fun pick(t: String, on: Boolean? = null, act: () -> Unit) { out += PlayerScreen.Line(t, on = on, act = act) }
         fun step(t: String, value: String, less: () -> Unit, more: () -> Unit) { out += PlayerScreen.Line(t, value = value, less = less, more = more) }
+        /** A note over as many lines as it needs. */
+        fun fold(t: String): List<String> {
+            val lines = ArrayList<String>()
+            for (w in t.split(" ")) if (lines.isNotEmpty() && lines.last().length + w.length < 28) lines[lines.lastIndex] += " $w" else lines += w
+            return lines
+        }
         fun <T> turn(list: List<T>, now: Int, by: Int) = (now + by + list.size) % list.size
         val p = player ?: return out
         val prefs = prefs(this)
@@ -902,6 +961,8 @@ class ClassicPlayerActivity : Activity() {
             for (x in remote.places) pick(PlayOutcome.clock(x.at) + "  " + ((now - x.saved) / 60_000).let { if (it < 1) "just now" else "$it min ago" }) { jumpTo(x.at) }
         }
 
+        if (startNote.isNotEmpty()) for (l in fold(startNote)) out += PlayerScreen.Line(l)
+
         head("Picture")
         val fit = prefs.getInt("fit", 0).coerceIn(FITS.indices)
         step("Shape", FITS[fit].first, { keep("fit", turn(FITS, fit, -1)) }, { keep("fit", turn(FITS, fit, 1)) })
@@ -909,7 +970,8 @@ class ClassicPlayerActivity : Activity() {
         fun pace(i: Int) { speed = SPEEDS[i.coerceIn(SPEEDS.indices)]; p.setPlaybackSpeed(speed) }
         val previews = prefs.getBoolean("previews", true)
         fun flipPreviews() { prefs.edit().putBoolean("previews", !previews).apply() }
-        step("Pictures as you move", if (!previews) "off" else if (noPictures) "on, none for this one" else "on", { flipPreviews() }, { flipPreviews() })
+        step("Previews", if (previews) "on" else "off", { flipPreviews() }, { flipPreviews() })
+        if (previews && noPictures) for (l in fold("none here: $whyNone")) out += PlayerScreen.Line(l)
         step("Speed", if (speed == 1f) "normal" else "$speed×", { pace(sp - 1) }, { pace(sp + 1) })
 
         // The times, as in Modern: which there are, and which stay (dimmed) when the controls fade.
@@ -1033,6 +1095,8 @@ class ClassicPlayerActivity : Activity() {
     override fun onDestroy() {
         subtitleCancelled = true
         stopPictures()
+        buttons?.release()
+        buttons = null
         main.removeCallbacksAndMessages(null)
         picture?.player = null
         player?.release()

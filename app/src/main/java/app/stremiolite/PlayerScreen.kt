@@ -86,6 +86,7 @@ class PlayerScreen(context: Context, private val touch: Boolean) : FrameLayout(c
     /** The times in the corners: beside the controls, or left on by themselves, dimmed. */
     private fun corner() = text(sp * 0.85f, Color.WHITE).apply { setShadowLayer(3f * density, 0f, density, Color.BLACK); visibility = GONE }
     private val topTimes = corner()
+    private val underTimes = corner().apply { alpha = 0.6f }
     private val leftTimes = corner()
     private val rightTimes = corner()
     private val lowTimes = LinearLayout(context).apply {
@@ -180,6 +181,7 @@ class PlayerScreen(context: Context, private val touch: Boolean) : FrameLayout(c
             addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         addView(topTimes, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = dp(24); rightMargin = dp(36) })
+        addView(underTimes, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = dp(48); rightMargin = dp(36) })
         addView(low, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
         addView(panel, LayoutParams(0, MATCH_PARENT, Gravity.END))
         addView(curtain, LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -269,6 +271,8 @@ class PlayerScreen(context: Context, private val touch: Boolean) : FrameLayout(c
         }
     }
 
+    /** A quiet line under the times: how the previews are coming on. */
+    fun under(t: String) = underTimes.say(t)
     fun middle(t: String?) = middle.say(t)
     fun note(t: String?) = note.say(t)
     fun undo(t: String?) = undo.say(t)

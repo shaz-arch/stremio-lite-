@@ -67,9 +67,9 @@ class KeyPreviews(
     /**
      * Fewer, smaller pictures, made gently: one every [stepMs], [wide] dots across. Only [spread] of them over the
      * film are made unasked (and a few round where it plays), with [rest] ms between them; the others only where you
-     * move. [plain]: the device's plain decoder, so the film's own is never disturbed. At most [keepMb] MB kept.
+     * move. The graphics chip shrinks them ([PictureCatcher]). At most [keepMb] MB kept.
      */
-    class Light(val stepMs: Long = 30_000, val wide: Int = 256, val spread: Int = 60, val rest: Long = 900, val plain: Boolean = true, val keepMb: Int = 40)
+    class Light(val stepMs: Long = 30_000, val wide: Int = 256, val spread: Int = 60, val rest: Long = 900, val keepMb: Int = 40)
 
     /** Where you're moving to (-1: not moving) and which way (-1, 0, 1). */
     @Volatile var focus = -1L
@@ -78,6 +78,8 @@ class KeyPreviews(
     @Volatile var pos = 0L
     @Volatile var hold = false
     @Volatile private var running = true
+    /** How much of what it makes unasked is made (0 to 100). */
+    @Volatile var percent = 0; private set
 
     fun start() = Thread({ run() }, "previews").apply { priority = Thread.MIN_PRIORITY; isDaemon = true }.start()
     fun stop() { running = false }
@@ -297,6 +299,9 @@ class KeyPreviews(
     // ── Decoding one picture ─────────────────────────────────────────────
 
     private var dec: MediaCodec? = null
+    private var catcher: PictureCatcher? = null
+    /** The light way's decoder: 0 the device's own, 1 Android's plain one (before Android 6 that can't do most films). */
+    private var way = 0
     private var nalLen = 4
     private var outW = 320
     private var outH = 180
@@ -333,16 +338,29 @@ class KeyPreviews(
             }
             f.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(annexB(*all.toTypedArray())))
         }
-        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 6 shl 20)
-        val c = if (light?.plain == true) plainDecoder(mime) ?: throw IllegalStateException("no plain decoder for $mime") else MediaCodec.createDecoderByType(mime)
-        try { c.configure(f, null, null, 0); c.start() } catch (e: Exception) { runCatching { c.release() }; throw e }
-        dec = c
         outW = light?.wide ?: if (tv) 384 else 320
         outH = ((outW.toLong() * vh.coerceAtLeast(1) / vw.coerceAtLeast(1)).toInt() and 1.inv()).coerceIn(64, 400)
+        if (light != null) {
+            f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 shl 20)
+            val to = catcher ?: PictureCatcher(outW, outH).also { catcher = it }
+            var why: Exception? = null
+            while (way < 2) {
+                val c = if (way == 0) runCatching { MediaCodec.createDecoderByType(mime) }.getOrNull() else plainDecoder(mime)
+                if (c != null) try { c.configure(f, to.surface, null, 0); c.start(); dec = c; return } catch (e: Exception) { why = e; runCatching { c.release() } }
+                way++
+            }
+            throw IllegalStateException("this device's decoder is busy with the film" + (why?.let { " (" + it.javaClass.simpleName + ")" } ?: ""))
+        }
+        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+        f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 6 shl 20)
+        val c = MediaCodec.createDecoderByType(mime)
+        try { c.configure(f, null, null, 0); c.start() } catch (e: Exception) { runCatching { c.release() }; throw e }
+        dec = c
     }
 
-    /** Android's own software decoder: slower a picture, but it takes nothing from the film. */
+    private fun closeDecoder() { dec?.let { c -> runCatching { c.stop() }; runCatching { c.release() } }; dec = null }
+
+    /** Android's own software decoder. */
     private fun plainDecoder(mime: String): MediaCodec? = runCatching {
         android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
             .firstOrNull { i -> !i.isEncoder && (i.name.startsWith("OMX.google.") || i.name.startsWith("c2.android.")) && i.supportedTypes.any { it.equals(mime, true) } }
@@ -377,6 +395,15 @@ class KeyPreviews(
         while (System.currentTimeMillis() < until) {
             val oi = c.dequeueOutputBuffer(info, 50_000)
             if (oi >= 0) {
+                val to = catcher
+                if (to != null) {
+                    val show = info.size > 0 && jpg == null
+                    if (show) to.ready()
+                    c.releaseOutputBuffer(oi, show)
+                    if (show) jpg = to.take()?.let { small(it) }
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                    continue
+                }
                 if (info.size > 0 && jpg == null) jpg = runCatching { c.getOutputImage(oi)?.use { toJpeg(it) } }.getOrNull()
                 c.releaseOutputBuffer(oi, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
@@ -384,6 +411,13 @@ class KeyPreviews(
         }
         c.flush()
         return jpg
+    }
+
+    private fun small(b: Bitmap): ByteArray {
+        val o = ByteArrayOutputStream()
+        b.compress(Bitmap.CompressFormat.JPEG, 72, o)
+        b.recycle()
+        return o.toByteArray()
     }
 
     /** The decoded picture, shrunk (every few pixels sampled) and turned to colour, as a small JPEG. */
@@ -472,7 +506,8 @@ class KeyPreviews(
         } catch (e: Throwable) {
             val why = e.message ?: e.javaClass.simpleName
             main.post { failed(why) }
-            runCatching { dec?.release() }
+            closeDecoder()
+            catcher?.release()
             return
         }
         val mbps = if (total > 0 && durMs > 0) total * 8.0 / (durMs / 1000.0) / 1e6 else 0.0
@@ -503,7 +538,9 @@ class KeyPreviews(
         runCatching { File(dir, "length").writeText(durMs.toString()) }
         trim()
         val t0 = System.currentTimeMillis()
-        var pictures = 0; var misses = 0; var noted = false
+        var pictures = 0; var misses = 0; var noted = false; var none = 0
+        fun counted() { percent = if (light != null) spread.count { done[it] } * 100 / spread.size.coerceAtLeast(1) else done.count { it } * 100 / n }
+        counted()
         val startBytes = fetched
         while (running) {
             val i = pick()
@@ -520,8 +557,20 @@ class KeyPreviews(
                 if (misses >= 8) { main.post { broken(e.message ?: e.javaClass.simpleName) }; return@let }
             }
             if (misses >= 8) break
+            // The light way: a decoder that failed is opened afresh, and one that never gives a picture is changed for the other.
+            if (light != null && jpg == null && pictures == 0) none++
+            if (light != null && (err != null || none >= 3 && pictures == 0)) {
+                log("previews: decoder ${way + 1}: " + (err?.let { it.javaClass.simpleName + " " + (it.message ?: "") } ?: "no pictures"))
+                closeDecoder()
+                val before = way
+                if (none >= 3 && pictures == 0) { way++; none = 0 }
+                val again = runCatching { openDecoder() }
+                if (again.isFailure) { main.post { broken(if (before == 0) "the decoder gave no pictures" else "no decoder here can make them") }; break }
+                if (way != before) { made.remove(k); continue }
+            }
             if (jpg != null) { misses = 0; pictures++; runCatching { File(dir, "$i.jpg").writeBytes(jpg) } }
             done[i] = true
+            counted()
             main.post { put(i, jpg) }
             // An old stick gets its breath back between pictures, unless you're moving.
             if (light != null) { var slept = 0L; while (running && focus < 0 && slept < light.rest) { Thread.sleep(100); slept += 100 } }
@@ -532,7 +581,8 @@ class KeyPreviews(
                 if (est > 40) { onlyFocus = true; onlyMoving(); if (!noted) { noted = true; log("previews: on mobile data, only where you move (the whole film would be about $est MB)") } }
             }
         }
-        runCatching { dec?.stop(); dec?.release() }
+        closeDecoder()
+        catcher?.release()
         if (running && done.all { it }) { runCatching { File(dir, "complete").writeText("1") }; main.post { finished() } }
         if (pictures > 0) log("previews: $pictures pictures in ${(System.currentTimeMillis() - t0) / 1000} s, ${(fetched - startBytes) / (1 shl 20)} MB")
     }

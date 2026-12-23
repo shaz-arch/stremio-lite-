@@ -8,6 +8,11 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(603, listOf(
+            "Headphones: a tap plays or pauses in the app's own player, two taps go on 10 seconds and three go back. Taking them off pauses.",
+            "Films open quicker: the add-on is asked for a link once, not at every step.",
+            "Classic: previews now work on the old stick, with a count under the times. Back during the 3-2-1 goes to the title's page.",
+        )),
         Note(602, listOf(
             "Classic's own player: the film loads behind the 3-2-1, so it plays as the count ends. OK starts it as soon as it can, Back leaves, any other key stops to choose.",
             "Classic's own player: pictures of where you're moving to, for MKV films up to 1080p. Fewer on an old stick. Switch them off in the player's panel, under Picture.",
