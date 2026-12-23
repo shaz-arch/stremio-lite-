@@ -8,6 +8,11 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(602, listOf(
+            "Classic's own player: the film loads behind the 3-2-1, so it plays as the count ends. OK starts it as soon as it can, Back leaves, any other key stops to choose.",
+            "Classic's own player: pictures of where you're moving to, for MKV films up to 1080p. Fewer on an old stick. Switch them off in the player's panel, under Picture.",
+            "Classic: your lists and shared lists, fuller title pages, hide spoilers, and a lowest rating for rows.",
+        )),
         Note(600, listOf(
             "Classic on a TV: posters everywhere. Lists, Watched, Favourites, Waiting, the log, the calendar, profiles, Settings and signing in are all in the poster look, and it's how the app now opens.",
             "Classic: to go back to text, Settings › App › Home.",
