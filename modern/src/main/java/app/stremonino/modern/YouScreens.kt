@@ -209,11 +209,7 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
                 ModernPlatform.async({ WaitingCheck.runAll(c.applicationContext) }) { r -> bg = r.getOrNull() ?: ("couldn't: " + r.exceptionOrNull()?.let { app.stremiolite.Http.describe(it) }) }
             }
         }
-        line("Timings", "this device's speed ›", tv) { Pages.open(TimingsPage) }
-        line("Debug log", "what each check did ›", tv) { Pages.open(DebugLogPage) }
-        line("Matches litmus tests", LitmusPage.summary() + " ›", tv) { Pages.open(LitmusPage) }
-        line("Your kind of thing", KindCheckPage.summary() + " ›", tv) { Pages.open(KindCheckPage) }
-        line("Which score is right?", "the Taste lab's % against your groups ›", tv) { Pages.open(ScoreTestPage) }
+        line("Developer", "timings, debug log, tests ›", tv) { Pages.open(DeveloperPage) }
     }
     val sections = listOf(
         sec("Logins") {
@@ -320,6 +316,21 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
 
 /** A section of You: its name and its lines. */
 private fun sec(name: String, lines: LazyListScope.() -> Unit): Pair<String, LazyListScope.() -> Unit> = name to lines
+
+/** You › Checks › Developer: this device's timings, the debug log and the tests of how titles are chosen. */
+object DeveloperPage : Page()
+
+@Composable
+fun DeveloperScreen(tv: Boolean) {
+    YouList(tv, DeveloperPage.list) {
+        item { ScreenTop("Developer", tv, back = { Pages.back() }, line = "For looking into a problem. Nothing here needs setting.") }
+        line("Timings", "this device's speed ›", tv) { Pages.open(TimingsPage) }
+        line("Debug log", "what each check did ›", tv) { Pages.open(DebugLogPage) }
+        line("Matches litmus tests", LitmusPage.summary() + " ›", tv) { Pages.open(LitmusPage) }
+        line("Your kind of thing", KindCheckPage.summary() + " ›", tv) { Pages.open(KindCheckPage) }
+        line("Which score is right?", "the Taste lab's % against your groups ›", tv) { Pages.open(ScoreTestPage) }
+    }
+}
 
 /** You › Player: which player, and how each handles subtitles. */
 object PlayerPage : Page()
@@ -553,7 +564,7 @@ fun StreamBanner(tv: Boolean) {
     }
 }
 
-/** You › Checks › Timings. */
+/** You › Checks › Developer › Timings. */
 object TimingsPage : Page() {
     var version by androidx.compose.runtime.mutableIntStateOf(0)
 }
@@ -579,7 +590,7 @@ fun TimingsScreen(tv: Boolean) {
 
 private fun LazyListScope.info(k: String, s: String, tv: Boolean) = item { ListLine(k, s, tv) {} }
 
-/** You › Checks › Matches litmus tests: fixed tests a good Matches list has to pass, run by hand. */
+/** You › Checks › Developer › Matches litmus tests: fixed tests a good Matches list has to pass, run by hand. */
 object LitmusPage : Page() {
     val results = androidx.compose.runtime.mutableStateListOf<app.stremiolite.Litmus.Result>()
     var running by androidx.compose.runtime.mutableStateOf(false)
@@ -635,7 +646,7 @@ fun LitmusScreen(tv: Boolean) {
     }
 }
 
-/** You › Checks › Debug log. */
+/** You › Checks › Developer › Debug log. */
 object DebugLogPage : Page() {
     var version by androidx.compose.runtime.mutableIntStateOf(0)
     var note by androidx.compose.runtime.mutableStateOf("")

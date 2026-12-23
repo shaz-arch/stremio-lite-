@@ -1,6 +1,6 @@
 package app.stremiolite
 
-/** Settings › Your keys › Check all my keys: each key with its own service. */
+/** Settings › Streams › Your keys › Check all my keys: each key with its own service. */
 object KeysCheck {
     /** The key checks for this profile ([withTmdb] false when Is everything working? already checks TMDB). */
     fun checks(app: MainActivity, withTmdb: Boolean = true) = KeyCheck.checks(

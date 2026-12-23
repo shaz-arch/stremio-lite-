@@ -7,7 +7,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import org.json.JSONObject
 
-/** Settings › Backup ([Backup]): this device's own settings, locked with your passphrase, kept on your account. */
+/** Settings › App › Backup ([Backup]): this device's own settings, locked with your passphrase, kept on your account. */
 object BackupUi {
     private const val KIND = "android"
     /** The settings files backed up: the profile's own ones, and the device's kids lock. */
@@ -133,7 +133,7 @@ object HistorySearch {
     }
 }
 
-/** Settings › About › What's new, and once after each update. */
+/** Settings › App › What's new, and once after each update. */
 object WhatsNewUi {
     fun screen(now: Int): Screen {
         val rows = mutableListOf<Row>()

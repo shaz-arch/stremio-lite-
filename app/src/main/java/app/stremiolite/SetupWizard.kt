@@ -1,7 +1,7 @@
 package app.stremiolite
 
 /**
- * Settings › Set up Stremonino: the whole setup in order (account, keys, rows, streams, Home,
+ * Settings › App › Set up Stremonino: the whole setup in order (account, keys, rows, streams, Home,
  * a check), using the screens Settings already has. Shows what's done; every step can be skipped;
  * nothing already set up is replaced without asking. One password for rows and streams.
  */
@@ -166,7 +166,7 @@ object SetupWizard {
         val rows = mutableListOf(Row("All done. Where everything lives:"), Row("────────────────────"))
         STEPS.forEach { (id, name) -> rows += Row(info(name, status(app, id))) }
         rows += Row("────────────────────")
-        rows += Row("Keys: Settings › Your keys.  Rows and streams: Settings › Configuration.")
+        rows += Row("Keys: Settings › Streams › Your keys.  Rows: Settings › Catalogue.")
         rows += Row("Back to Settings", action = { app.back(); app.back() })
         return Screen("Set up Stremonino", rows)
     }

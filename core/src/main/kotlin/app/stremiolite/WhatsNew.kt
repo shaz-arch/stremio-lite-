@@ -8,6 +8,13 @@ object WhatsNew {
     class Note(val build: Int, val lines: List<String>)
 
     val NOTES = listOf(
+        Note(598, listOf(
+            "Classic: Settings is in six sections, the same as Modern's: Logins, Watching, Streams, Catalogue, App and Checks.",
+            "Classic: Settings › Streams has a best quality and a biggest file for Play best on this device.",
+            "Classic: amber is the one look now. Other themes, your own colours, lines and bars, and Drives are gone from the menus.",
+            "Classic on a TV: posters (Settings › App › Home) and its own player (Settings › Watching › Player), both off until you switch them on.",
+            "Modern: the tests in You › Checks are together under Developer.",
+        )),
         Note(343, listOf(
             "Modern: Add to basket is now Check out on a title's page, coloured with a tick once it's on (tap again to take it off), and posters say check out.",
         )),

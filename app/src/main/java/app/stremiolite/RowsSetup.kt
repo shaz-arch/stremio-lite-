@@ -4,7 +4,7 @@ import android.text.InputType
 import android.widget.EditText
 
 /**
- * Settings › Your rows: pick streaming services and categories from the full catalogue, either
+ * Settings › Catalogue › Your rows: pick streaming services and categories from the full catalogue, either
  * switching them on and off in your AIOMetadata or creating a new AIOMetadata install with them.
  */
 object RowsSetup {

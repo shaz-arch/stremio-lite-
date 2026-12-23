@@ -39,7 +39,7 @@ object AiCheck {
         fun run() {
             val key = Settings.geminiKey(app)
             lines.clear()
-            lines["Your Gemini key"] = if (key.isBlank()) "not set (Settings › Your keys)" else "checking with Google…"
+            lines["Your Gemini key"] = if (key.isBlank()) "not set (Settings › Streams › Your keys)" else "checking with Google…"
             val installs = AiSearch.installs(Home.allAddons())
             if (installs.isEmpty()) lines["AIOMetadata"] = "none on this account"
             installs.forEach { lines[(if (it.stickRows) "Stremonino's rows" else "Stremio's rows")] = "asking…" }

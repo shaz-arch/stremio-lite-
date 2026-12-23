@@ -3,7 +3,7 @@ package app.stremiolite
 import android.widget.EditText
 
 /**
- * Settings › Arrange your Index: move rows between folders (or onto the front page), make and
+ * Settings › Catalogue › Arrange your Index: move rows between folders (or onto the front page), make and
  * rename folders, rename rows and put everything in order. Saved with the shared settings,
  * so the stick, the phone and Linux all show the same Index.
  */
@@ -128,7 +128,7 @@ object Arrange {
                     app.toast("Renamed"); app.back()
                 }
             }),
-            Row("Hide it everywhere", action = { Settings.setHidden(app, key, true); Home.redraw(); app.toast("Hidden. Settings › Hide rows brings it back."); app.back() }),
+            Row("Hide it everywhere", action = { Settings.setHidden(app, key, true); Home.redraw(); app.toast("Hidden. Settings › Catalogue › Hide rows brings it back."); app.back() }),
             Row("Done", action = { app.back() }),
         ))
     }

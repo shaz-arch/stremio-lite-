@@ -2,7 +2,7 @@ package app.stremiolite
 
 import android.os.Build
 
-/** Settings › Your keys: send them to another device on your Wi-Fi, or receive them from one. */
+/** Settings › Streams › Your keys: send them to another device on your Wi-Fi, or receive them from one. */
 object KeyDropUi {
     private var receiver: KeyDrop.Receiver? = null
 
@@ -16,7 +16,7 @@ object KeyDropUi {
         val status = Row("Starting…")
         val s = Screen("Receive keys", listOf(
             status,
-            Row("On your phone (signed in to this account): Settings › Your keys › Send my keys to another device."),
+            Row("On your phone (signed in to this account): Settings › Streams › Your keys › Send my keys to another device."),
         ))
         val key = Account.authKey(app)
         val ip = LocalFiles.lanAddress()

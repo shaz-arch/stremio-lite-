@@ -166,7 +166,7 @@ object Settings {
 
     private fun setRatingsOrder(c: Context, order: List<String>) { prefs(c).edit().putString("ratingsOrder", order.joinToString(",")).apply(); syncOut(c) }
 
-    /** Settings › Ratings: which scores, in what order, vote counts, percentages. */
+    /** Settings › Catalogue › Ratings: which scores, in what order, vote counts, percentages. */
     fun ratingsScreen(app: MainActivity): Screen {
         lateinit var s: Screen
         fun name(k: String) = Ratings.SOURCES.firstOrNull { it.first == k }?.second ?: k
@@ -198,13 +198,13 @@ object Settings {
         return s
     }
 
-    /** Every line on Home you can show or hide (Settings › Home › Show on Home), by section. */
+    /** Every line on Home you can show or hide (Settings › Catalogue › Show on Home), by section. */
     private val HOME_LINES = listOf(
         "Basket" to listOf("notices" to "Notices at the top", "search" to "Search", "alerts" to "Log", "continue" to "Continue watching", "next" to "Next watch",
             "ready" to "Ready", "waiting" to "Waiting", "calendar" to "Calendar", "watched" to "Watched", "favourites" to "Favourites", "checkout" to "Check out"),
         "For you" to listOf("foryou.top" to "Top picks for you", "foryou.because" to "Because you watched…", "foryou.favs" to "More like your favourites"),
         "Browse" to listOf("coming" to "Coming soon"),
-        "App" to listOf("live" to "Live TV", "drives" to "Drives", "downloads" to "Downloads", "news" to "News", "sleep" to "Sleep timer"),
+        "App" to listOf("live" to "Live TV", "downloads" to "Downloads", "news" to "News", "sleep" to "Sleep timer"),
     )
     private fun hiddenOnHome(c: Context): Set<String> = prefs(c).getStringSet("homeHidden", emptySet()) ?: emptySet()
 
@@ -272,7 +272,7 @@ object Settings {
     fun setWatchRegion(c: Context, r: String) { prefs(c).edit().putString("watchRegion", r).apply(); syncOut(c) }
 
     /** Settings → Where to watch: your TMDB key and the country. */
-    /** Settings › Your keys: see, change or remove each key this profile uses. */
+    /** Settings › Streams › Your keys: see, change or remove each key this profile uses. */
     fun keysScreen(app: MainActivity): Screen {
         lateinit var s: Screen
         fun set(k: String) = if (k.isBlank()) "not set" else "…" + k.takeLast(4)
@@ -448,180 +448,144 @@ object Settings {
         return screen
     }
 
-    fun screen(app: MainActivity): Screen {
-        lateinit var screen: Screen
-        lateinit var playerRow: Row
-        lateinit var audioModeRow: Row
-        lateinit var langRow: Row
-        lateinit var skipRow: Row
-        lateinit var ntfyRow: Row
-        lateinit var nextRow: Row
-        lateinit var followRow: Row
-        lateinit var themeRow: Row
-        lateinit var sizeRow: Row
-        lateinit var clockRow: Row
-        lateinit var watchedRow: Row
-        lateinit var lookRow: Row
-        lateinit var liveRow: Row
-        lateinit var newsRow: Row
-        lateinit var comingRow: Row
-        lateinit var sleepHomeRow: Row
-
-        fun show() {
-            audioModeRow.detail = "◄ ${ClassicPlayerActivity.audioMode(app)} ►"
-            lookRow.detail = "◄ ${if (lookLocal(app)) "This device only" else "Same on all devices"} ►"
-            themeRow.detail = "◄ ${Look.theme(app).name} ►"
-            sizeRow.detail = "◄ ${Look.size(app).name} ►"
-            clockRow.detail = "◄ ${Look.clock(app).name} ►"
-            watchedRow.detail = "◄ ${if (hideWatched(app)) "Hide them" else "Show with ●"} ►"
-            playerRow.detail = "◄ ${player(app).name} ►"
-            langRow.detail = "◄ ${subtitleLanguage(app).name} ►"
-            nextRow.detail = "◄ ${if (autoNext(app)) "On" else "Off"} ►"
-            followRow.detail = "◄ ${if (autoFollow(app)) "On" else "Off: I choose"} ►"
-            skipRow.detail = "◄ ${if (skipIntros(app)) "On" else "Off"} ►"
-            ntfyRow.detail = ntfyTopic(app).ifEmpty { "off" } + "  ►"
-            liveRow.detail = "◄ ${if (liveTv(app)) "Shown" else "Hidden"} ►"
-            newsRow.detail = "◄ ${if (newsOn(app)) "Shown" else "Hidden"} ►"
-            comingRow.detail = "◄ ${if (comingOn(app)) "Shown" else "Hidden"} ►"
-            sleepHomeRow.detail = "◄ ${if (sleepOnHome(app)) "Shown" else "Hidden"} ►"
-            app.refresh(screen)
-        }
-        lateinit var updateRow: Row
-        updateRow = Row("Check for updates", action = {
-            Updates.checkNow(app) {
-                updateRow.label = "Install build ${Updates.available}"
-                updateRow.detail = "►"
-                app.refresh(screen)
-                Updates.install(app)
-            }
-        })
-        themeRow = Row("Theme", action = { Look.nextTheme(app); app.applyLook(); show() })
-        sizeRow = Row("Text size", action = { Look.nextSize(app); app.applyLook(); syncOut(app); show() })
-        lookRow = Row("Theme, text size and clock", action = {
-            val local = !lookLocal(app)
-            prefs(app).edit().putBoolean("lookLocal", local).apply()
-            // Back to shared: this device's look becomes everyone's.
-            if (!local) syncOut(app)
-            app.toast(if (local) "This device keeps its own look" else "Your look is now shared with your other devices")
-            show()
-        })
-        clockRow = Row("Clock", action = { Look.nextClock(app); app.updateClock(); show() })
-        watchedRow = Row("Watched films in lists", action = { prefs(app).edit().putBoolean("hideWatched", !hideWatched(app)).apply(); syncOut(app); show() })
-        followRow = Row("Follow shows I start watching", action = {
-            prefs(app).edit().putBoolean("autoFollow", !autoFollow(app)).apply()
-            syncOut(app)
-            show()
-        })
-        liveRow = Row("Live TV on Home", action = {
-            prefs(app).edit().putBoolean("liveTv", !liveTv(app)).apply()
-            syncOut(app)
-            Home.redraw()
-            show()
-        })
-        newsRow = Row("News on Home", action = {
-            prefs(app).edit().putBoolean("newsOn", !newsOn(app)).apply()
-            syncOut(app)
-            Home.redraw()
-            show()
-        })
-        comingRow = Row("Coming soon in Browse", action = {
-            prefs(app).edit().putBoolean("comingOn", !comingOn(app)).apply()
-            syncOut(app)
-            Home.redraw()
-            show()
-        })
-        sleepHomeRow = Row("Sleep timer on Home", action = {
-            prefs(app).edit().putBoolean("sleepOnHome", !sleepOnHome(app)).apply(); Home.redraw(); show()
-        })
-        skipRow = Row("Skip intros (start after them)", action = {
-            prefs(app).edit().putBoolean("skipIntros", !skipIntros(app)).apply(); show()
-        })
-        ntfyRow = Row("Alerts also to ntfy", action = {
-            val input = android.widget.EditText(app).apply { setText(ntfyTopic(app)); setSingleLine(); hint = "a topic name only you know" }
-            android.app.AlertDialog.Builder(app).setTitle("ntfy topic (empty: off)")
-                .setMessage("Ready and new-episode alerts from this phone also go to ntfy.sh/<topic>. Subscribe to the same topic in the ntfy app or website on any device. Pick a long, unguessable name: anyone who knows it can read the alerts.")
-                .setView(input)
-                .setPositiveButton("Save") { _, _ ->
-                    val t = input.text.toString().trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
-                    prefs(app).edit().putString("ntfyTopic", t).apply(); show()
-                    if (t.isNotEmpty()) Ntfy.send(app, "Stremonino alerts will arrive here")
-                }
-                .setNegativeButton("Cancel", null).show()
-        })
-        nextRow = Row("Auto-play next episode", action = {
-            prefs(app).edit().putBoolean("autoNext", !autoNext(app)).apply()
-            syncOut(app)
-            show()
-        })
-
-        playerRow = Row("Player", action = {
-            val next = (players.indexOf(player(app)) + 1) % players.size
-            prefs(app).edit().putInt("player", next).apply()
-            show()
-        })
-        audioModeRow = Row("Sound in this app's player", action = {
-            ClassicPlayerActivity.toggleAudioMode(app)
-            show()
-        })
-        langRow = Row("Subtitle language", action = {
-            val next = (languages.indexOf(subtitleLanguage(app)) + 1) % languages.size
-            prefs(app).edit().putInt("subLang", next).apply()
-            syncOut(app)
-            show()
-        })
-        screen = Screen(
-            "Settings",
-            listOf(
-                Row("──── Playback ────"), playerRow,
-                audioModeRow,
-                Row("Last thing played in this app", "►", action = {
-                    android.app.AlertDialog.Builder(app).setTitle("Last thing played in this app")
-                        .setMessage(ClassicPlayerActivity.lastAudioCheck(app)).setPositiveButton("OK", null).show()
-                }), langRow, subsAddonRow(app), nextRow, skipRow, SleepTimer.row(app),
-                Row("──── Alerts ────"), followRow, ntfyRow,
-                Row("──── Drives ────"), Drives.settingsRow(app), *listOfNotNull(Offline.settingsRow(app)).toTypedArray(),
-                Row("──── Home ────"),
-                Row("Show on Home", "►", opens = { homeLines(app) }),
-                Row("Arrange your Index", "►", opens = { Arrange.screen(app) }),
-                Row("Hide rows", "►", opens = { rowsScreen(app) }),
-                Row("──── Look ────"),
-                *(if (!PosterHome.onTv(app)) emptyList() else listOf(
-                    Row("Home", "◄ ${if (PosterHome.on(app)) "Posters" else "Text"} ►", action = {
-                        PosterHome.set(app, !PosterHome.on(app)); app.applyLook(); app.resetTo(Home.screen(app))
-                    }),
-                )).toTypedArray(),
-                lookRow, themeRow,
-                Row("Your own colours", (if (prefs(app).getInt("theme", 0) == Look.OWN) "in use  " else "") + "►", opens = { RiceUi.colours(app) }),
-                Row("Lines and bars", "►", opens = { RiceUi.style(app) }),
-                sizeRow, clockRow, watchedRow,
-                Row("Ratings", "which scores, order  ►", opens = { ratingsScreen(app) }),
-                Row("──── Configuration ────"),
-                Row("Set up Stremonino", "step by step  ►", opens = { SetupWizard.screen(app) }),
-                Row("Reload my rows and add-ons", action = { Home.reload(); app.toast("Reloading your rows and add-ons…") }),
-                Row("Your rows (AIOMetadata)", "►", opens = { RowsSetup.screen(app) }),
-                Row("Your streams (AIOStreams)", "►", opens = { StreamsSetup.screen(app) }),
-                Row(info("Stream speed", SpeedCheck.summary(app)), "►", opens = { SpeedScreen.screen(app) }),
-                Row("Your add-ons", (Home.addonCount()?.let { "$it  " } ?: "") + "►", opens = { Home.addonsScreen(app) }),
-                Row("Your keys", "TMDB, debrid, MDBList, Gemini  ►", opens = { keysScreen(app) }),
-                Row("──── Share ────"),
-                Row("Share Stremonino", "download links  ►", opens = { AppShare.screen(app) }),
-                Row("Export my setup to another account", "►", opens = { Share.screen(app) }),
-                Row("Import a setup from another account", "►", opens = { Share.importScreen(app) }),
-                BackupUi.row(app),
-                Row("──── About ────"),
-                Row(info("App version", BuildConfig.VERSION_NAME)),
-                updateRow,
-                Row("What's new", "►", opens = { WhatsNewUi.screen(BuildConfig.VERSION_CODE) }),
-                Row("Checks", "►", opens = { Screen("Checks", listOf(
-                    Row("Is everything working?", "check it all  ►", opens = { HealthScreen.screen(app) }),
-                    Row("Device check", "►", opens = { DemoMenus.deviceCheck(app) }),
-                    Row("Timings", "►", opens = { Screen("Timings", Timings.lines().ifEmpty { listOf("Nothing timed yet" to "") }.map { (k, v) -> Row(info(k, v)) }) }),
-                )) }),
-                Row("About Stremonino", "►", opens = { DemoMenus.about() }),
-            ),
-        )
-        screen.position = 1
-        screen.onShow = { show() }
-        return screen
+    /** A page of settings: built again after each change, so every line shows how it is now. */
+    private fun page(app: MainActivity, title: String, lines: (redo: () -> Unit) -> List<Row>): Screen {
+        lateinit var s: Screen
+        fun build(): List<Row> = lines { s.rows = build(); app.refresh(s) }
+        s = Screen(title, emptyList())
+        s.rows = build()
+        s.onShow = { s.rows = build(); app.refresh(s) }
+        return s
     }
+
+    private fun onOff(b: Boolean) = "◄ ${if (b) "On" else "Off"} ►"
+
+    /** Settings, in the same six sections as Modern's and the web version's. */
+    fun screen(app: MainActivity): Screen = page(app, "Settings") { _ ->
+        listOfNotNull(
+            Updates.available?.let { Row("Install build $it", "ready  ►", action = { Updates.install(app) }) },
+            Row("Logins", "profiles, sign out  ►", opens = { logins(app) }),
+            Row("Watching", "player, subtitles, next episode  ►", opens = { watching(app) }),
+            Row("Streams", "where they come from, quality  ►", opens = { streams(app) }),
+            Row("Catalogue", "your rows, Home, ratings  ►", opens = { catalogue(app) }),
+            Row("App", "look, updates, backup  ►", opens = { appPage(app) }),
+            Row("Checks", "is everything working?  ►", opens = { checks(app) }),
+        )
+    }
+
+    private fun logins(app: MainActivity) = page(app, "Logins") { _ ->
+        listOf(
+            Row(info("Using now", Profiles.current(app)?.name ?: "…")),
+            Row("Switch or add a profile", "►", opens = { Profiles.chooser(app) }),
+            Row("Sign out of this profile", "►", opens = { Home.signOut(app) }),
+        )
+    }
+
+    private fun watching(app: MainActivity) = page(app, "Watching") { redo ->
+        /** Flips an on/off line; [shared]: on your other devices too. */
+        fun flips(label: String, key: String, now: Boolean, shared: Boolean = true) = Row(label, onOff(now), action = {
+            prefs(app).edit().putBoolean(key, !now).apply(); if (shared) syncOut(app); redo()
+        })
+        val own = player(app).pkg == Player.INTERNAL
+        listOfNotNull(
+            Row("Player", "◄ ${player(app).name} ►", action = {
+                prefs(app).edit().putInt("player", (players.indexOf(player(app)) + 1) % players.size).apply(); redo()
+            }),
+            if (own) Row("Sound in this app's player", "◄ ${ClassicPlayerActivity.audioMode(app)} ►", action = { ClassicPlayerActivity.toggleAudioMode(app); redo() }) else null,
+            Row("Subtitle language", "◄ ${subtitleLanguage(app).name} ►", action = {
+                prefs(app).edit().putInt("subLang", (languages.indexOf(subtitleLanguage(app)) + 1) % languages.size).apply(); syncOut(app); redo()
+            }),
+            subsAddonRow(app),
+            flips("Auto-play next episode", "autoNext", autoNext(app)),
+            flips("Skip intros (start after them)", "skipIntros", skipIntros(app), shared = false),
+            flips("Follow shows I start watching", "autoFollow", autoFollow(app)),
+            SleepTimer.row(app),
+            // A stick sends no alerts of its own: these are the phone's.
+            if (app.isPhone) ntfyRow(app, redo) else null,
+            Offline.settingsRow(app),
+            // Drives are hidden; if this phone was already sharing its videos, it can still be switched off.
+            if (PhoneShare.on(app)) PhoneShare.row(app) else null,
+        )
+    }
+
+    private fun streams(app: MainActivity) = page(app, "Streams") { redo ->
+        listOf(
+            Row("Your streams (AIOStreams)", "►", opens = { StreamsSetup.screen(app) }),
+            Row("Your add-ons", (Home.addonCount()?.let { "$it  " } ?: "") + "►", opens = { Home.addonsScreen(app) }),
+            Row("Your keys", "TMDB, debrid, MDBList, Gemini  ►", opens = { keysScreen(app) }),
+            Row("──── Play best on this device ────"),
+            Row("Best quality to pick", "◄ ${Limits.height()} ►", action = { Limits.nextHeight(app); redo() }),
+            Row("Biggest file to pick", "◄ ${Limits.size()} ►", action = { Limits.nextSize(app); redo() }),
+            Row("Anything over these is only played when there's nothing smaller."),
+        )
+    }
+
+    private fun catalogue(app: MainActivity) = page(app, "Catalogue") { redo ->
+        listOf(
+            Row("Your rows (AIOMetadata)", "►", opens = { RowsSetup.screen(app) }),
+            Row("Show on Home", "►", opens = { homeLines(app) }),
+            Row("Arrange your Index", "►", opens = { Arrange.screen(app) }),
+            Row("Hide rows", "►", opens = { rowsScreen(app) }),
+            Row("Watched films in lists", "◄ ${if (hideWatched(app)) "Hide them" else "Show with ●"} ►", action = {
+                prefs(app).edit().putBoolean("hideWatched", !hideWatched(app)).apply(); syncOut(app); redo()
+            }),
+            Row("Ratings", "which scores, order  ►", opens = { ratingsScreen(app) }),
+            Row("Reload my rows and add-ons", action = { Home.reload(); app.toast("Reloading your rows and add-ons…") }),
+        )
+    }
+
+    private fun appPage(app: MainActivity) = page(app, "App") { redo ->
+        listOfNotNull(
+            Row(Updates.available?.let { "Install build $it" } ?: "Check for updates", if (Updates.available != null) "ready  ►" else BuildConfig.VERSION_NAME, action = {
+                if (Updates.available != null) Updates.install(app) else Updates.checkNow(app) { redo(); Updates.install(app) }
+            }),
+            Row("What's new", "►", opens = { WhatsNewUi.screen(BuildConfig.VERSION_CODE) }),
+            if (PosterHome.onTv(app)) Row("Home", "◄ ${if (PosterHome.on(app)) "Posters" else "Text"} ►", action = {
+                PosterHome.set(app, !PosterHome.on(app)); app.applyLook(); app.resetTo(Home.screen(app))
+            }) else null,
+            if (PosterHome.on(app)) Row("Posters slide along", onOff(PosterHome.slides(app)), action = { PosterHome.setSlides(app, !PosterHome.slides(app)); redo() }) else null,
+            Row("Text size", "◄ ${Look.size(app).name} ►", action = { Look.nextSize(app); app.applyLook(); syncOut(app); redo() }),
+            Row("Clock", "◄ ${Look.clock(app).name} ►", action = { Look.nextClock(app); app.updateClock(); redo() }),
+            Row("Text size and clock for", "◄ ${if (lookLocal(app)) "This device only" else "All your devices"} ►", action = {
+                val local = !lookLocal(app)
+                prefs(app).edit().putBoolean("lookLocal", local).apply()
+                if (!local) syncOut(app)   // back to shared: this device's become everyone's
+                redo()
+            }),
+            Row("──── Your setup ────"),
+            Row("Set up Stremonino", "step by step  ►", opens = { SetupWizard.screen(app) }),
+            BackupUi.row(app),
+            Row("Export my setup to another account", "►", opens = { Share.screen(app) }),
+            Row("Import a setup from another account", "►", opens = { Share.importScreen(app) }),
+            // Links are easier to send from a phone.
+            if (app.isPhone) Row("Share Stremonino", "download links  ►", opens = { AppShare.screen(app) }) else null,
+        )
+    }
+
+    private fun checks(app: MainActivity) = page(app, "Checks") { _ ->
+        listOfNotNull(
+            Row("Is everything working?", "check it all  ►", opens = { HealthScreen.screen(app) }),
+            Row(info("Stream speed", SpeedCheck.summary(app)), "►", opens = { SpeedScreen.screen(app) }),
+            Row("Last thing played in this app", "►", action = {
+                android.app.AlertDialog.Builder(app).setTitle("Last thing played in this app")
+                    .setMessage(ClassicPlayerActivity.lastAudioCheck(app)).setPositiveButton("OK", null).show()
+            }),
+            if (PosterHome.on(app)) Row("Poster speed", "►", opens = { PosterHome.speed(app) }) else null,
+            Row("Device check", "►", opens = { DemoMenus.deviceCheck(app) }),
+            Row("Timings", "►", opens = { Screen("Timings", Timings.lines().ifEmpty { listOf("Nothing timed yet" to "") }.map { (k, v) -> Row(info(k, v)) }) }),
+        )
+    }
+
+    private fun ntfyRow(app: MainActivity, done: () -> Unit) = Row("Alerts also to ntfy", ntfyTopic(app).ifEmpty { "off" } + "  ►", action = {
+        val input = android.widget.EditText(app).apply { setText(ntfyTopic(app)); setSingleLine(); hint = "a topic name only you know" }
+        android.app.AlertDialog.Builder(app).setTitle("ntfy topic (empty: off)")
+            .setMessage("Ready and new-episode alerts from this phone also go to ntfy.sh/<topic>. Subscribe to the same topic in the ntfy app or website on any device. Pick a long, unguessable name: anyone who knows it can read the alerts.")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val t = input.text.toString().trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+                prefs(app).edit().putString("ntfyTopic", t).apply(); done()
+                if (t.isNotEmpty()) Ntfy.send(app, "Stremonino alerts will arrive here")
+            }
+            .setNegativeButton("Cancel", null).show()
+    })
 }

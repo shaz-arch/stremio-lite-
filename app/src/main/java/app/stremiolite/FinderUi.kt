@@ -3,7 +3,7 @@ package app.stremiolite
 import android.net.Uri
 import android.widget.EditText
 
-/** Settings › Your add-ons › Find add-ons: browse add-on lists, set one up on its page, install it. */
+/** Settings › Streams › Your add-ons › Find add-ons: browse add-on lists, set one up on its page, install it. */
 object FinderUi {
     private const val SITE_ADDON = "https://stremio-addons.net/addons/stremio-addons.net"
 

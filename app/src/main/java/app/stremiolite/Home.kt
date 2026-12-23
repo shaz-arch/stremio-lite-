@@ -87,7 +87,7 @@ object Home {
         val games = Row("Games", "►", opens = { GamesScreen.screen(app) })
         fun tools() = listOf(Row("──── App ────")) +
             (if (Settings.liveTv(app) && !KidsGuard.hides(app)) listOf(Row("Live TV", Live.homeDetail(app), opens = { Live.screen(app) })) else emptyList()) +
-            listOfNotNull(Drives.homeRow(app)?.takeIf { Settings.onHome(app, "drives") }, Offline.homeRow(app)?.takeIf { Settings.onHome(app, "downloads") }) +
+            listOfNotNull(Offline.homeRow(app)?.takeIf { Settings.onHome(app, "downloads") }) +
             (if (KidsGuard.hides(app)) emptyList() else if (Settings.newsOn(app)) news else emptyList()) +
             (if (KidsGuard.locked(app)) listOf(games) else emptyList()) + appRows()
 
@@ -187,7 +187,7 @@ object Home {
                     return when (p) {
                         PosterHome.Part.BASKET -> all.subList(0, at("Browse")).filter { it.label != "──── Basket ────" && it !== search }
                         PosterHome.Part.INDEX -> if (at("Index") < all.size) all.subList(at("Index") + 1, at("App")) else emptyList()
-                        else -> all.subList((at("App") + 1).coerceAtMost(all.size), all.size) + Row("Poster speed", "►", opens = { PosterHome.speed(app) })
+                        else -> all.subList((at("App") + 1).coerceAtMost(all.size), all.size)
                     }.toList().ifEmpty { listOf(Row("Nothing here yet.")) }
                 }
                 s = Screen(p.label, listOf(Row("…")))
@@ -575,7 +575,7 @@ object Home {
 
     private fun openInBrowser(app: MainActivity, url: String) {
         LinkOut.open(app, url)
-        app.toast("For AIOMetadata: Load Configuration, your password, change things, Save. Then Settings › Reload my rows and add-ons.")
+        app.toast("For AIOMetadata: Load Configuration, your password, change things, Save. Then Settings › Catalogue › Reload my rows and add-ons.")
     }
 
     private fun copy(app: MainActivity, text: String, what: String) =
@@ -610,7 +610,7 @@ object Home {
                 Row(""),
                 Row("For AIOMetadata: press Load Configuration,"),
                 Row("enter your password, change things, then Save."),
-                Row("Back here, choose Settings › Reload my rows and add-ons."),
+                Row("Back here, choose Settings › Catalogue › Reload my rows and add-ons."),
                 Row(""),
                 Row("Your install link stays the same,"),
                 Row("so nothing needs reinstalling."),
@@ -620,7 +620,7 @@ object Home {
         return s
     }
 
-    private fun signOut(app: MainActivity) = Screen(
+    internal fun signOut(app: MainActivity) = Screen(
         "Sign out?",
         listOf(
             Row("No, go back", action = { app.back() }),

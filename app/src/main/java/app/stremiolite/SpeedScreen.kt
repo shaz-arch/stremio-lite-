@@ -1,6 +1,6 @@
 package app.stremiolite
 
-/** Settings › Stream speed: your usual speed, the last few tests, and a test now. */
+/** Settings › Checks › Stream speed: your usual speed, the last few tests, and a test now. */
 object SpeedScreen {
     fun screen(app: MainActivity): Screen {
         lateinit var s: Screen

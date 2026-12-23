@@ -273,6 +273,7 @@ private fun Beneath(tab: Tab, setTab: (Tab) -> Unit, tv: Boolean, openTitle: (Me
                 is SharedListPage -> SharedListScreen(page, tv) { openTitle(it) }
                 is SpeedPage -> SpeedScreen(tv)
                 is TimingsPage -> TimingsScreen(tv)
+                is DeveloperPage -> DeveloperScreen(tv)
                 is DebugLogPage -> DebugLogScreen(tv)
                 is LitmusPage -> LitmusScreen(tv)
                 is ScoreTestPage -> ScoreTestScreen(tv)

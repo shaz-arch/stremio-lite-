@@ -2,7 +2,7 @@ package app.stremiolite
 
 import android.content.Intent
 
-/** Settings › Share › Share Stremonino: the download links, to send or scan. */
+/** Settings › App › Share Stremonino: the download links, to send or scan. */
 object AppShare {
     private fun send(app: MainActivity, text: String) {
         runCatching { app.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share Stremonino")) }

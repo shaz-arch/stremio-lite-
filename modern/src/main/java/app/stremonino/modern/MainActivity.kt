@@ -163,7 +163,7 @@ object CrashNote {
         prefs.getString("last", null)?.let { t ->
             prefs.edit().remove("last").commit()
             t.lines().take(14).forEach { app.stremiolite.DebugLog.add("Closed on an error: " + it.trim()) }
-            Say.it("Stremonino closed on an error last time: Checks › Debug log has what happened")
+            Say.it("Stremonino closed on an error last time: Checks › Developer › Debug log has what happened")
         }
         if (set) return
         set = true

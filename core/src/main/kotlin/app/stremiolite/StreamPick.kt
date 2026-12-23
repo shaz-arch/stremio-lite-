@@ -322,6 +322,16 @@ object Best {
      */
     @Volatile var linkMbps: Double? = null
 
+    /**
+     * Chosen limits for this device: the tallest picture (720, 1080…) and the biggest file (GB); 0 = none.
+     * Anything over one comes after everything within them, so a title with nothing smaller still plays.
+     */
+    @Volatile var maxHeight = 0
+    @Volatile var maxGb = 0
+    private val heights = mapOf(4 to 2160, 3 to 1080, 2 to 720, 1 to 480)
+    fun overLimit(s: Stream): Boolean =
+        (maxHeight > 0 && (heights[s.rank] ?: 0) > maxHeight) || (maxGb > 0 && s.sizeMb > maxGb * 1024.0)
+
     private val camWords = Regex("""\b(CAM|CAMRIP|HDCAM|TS|HDTS|TELESYNC|TC|TELECINE|SCR|SCREENER|DVDSCR)\b""")
     fun isCam(up: String) = camWords.containsMatchIn(up)
 
@@ -429,6 +439,7 @@ object Best {
             }
             linkMbps?.let { limit -> if (mbps > limit) sc -= 30.0 + (mbps - limit) * 8 }   // more than your connection keeps up with
         }
+        if (overLimit(s)) sc -= 1000.0
         return sc
     }
 

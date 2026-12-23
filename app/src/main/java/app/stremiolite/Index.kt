@@ -6,7 +6,7 @@ package app.stremiolite
  * A row named "Folder: Name" goes into that folder. Any other row that is not on the
  * add-on's home (discover-only) is sorted by keywords in its name, or into "More".
  * Rows on the home with no folder prefix stay on the Home front page.
- * Your own arrangement (Settings › Arrange your Index) is applied on top.
+ * Your own arrangement (Settings › Catalogue › Arrange your Index) is applied on top.
  */
 object Index {
     fun openable(c: Addon.Catalog) = Folders.openable(c)

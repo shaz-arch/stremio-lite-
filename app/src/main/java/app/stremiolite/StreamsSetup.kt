@@ -3,7 +3,7 @@ package app.stremiolite
 import android.text.InputType
 import android.widget.EditText
 
-/** Settings › Your streams: create an AIOStreams install tuned for Stremonino, with your debrid services. */
+/** Settings › Streams › Your streams: create an AIOStreams install tuned for Stremonino, with your debrid services. */
 object StreamsSetup {
     /** [keysOnly]: just the debrid keys and their order (Your keys), without making or updating streams. */
     fun screen(app: MainActivity, keysOnly: Boolean = false): Screen {
@@ -50,7 +50,7 @@ object StreamsSetup {
             if (keysOnly) {
                 rows += Row("────────────────────")
                 rows += Row("Your streams use these after 'Update my streams' or 'Create my streams'")
-                rows += Row("in Settings › Your streams.")
+                rows += Row("in Settings › Streams › Your streams.")
                 return rows
             }
             val current = SetupFlow.currentStreams(existing)
