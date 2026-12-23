@@ -155,7 +155,7 @@ class RowBoard(app: MainActivity, private val screen: Screen) : Board(app) {
     private fun want() {
         val n = lineOf(at).coerceAtLeast(0)
         val near = (listOf(n) + (n - 2..n + 4)).distinct().mapNotNull { lines.getOrNull(it) }
-        fun links(l: Kind, f: (About) -> String) = near.filter { it.look == l }.flatMap { x -> x.rows.mapNotNull { screen.rows.getOrNull(it)?.about } }.map(f).filter { it.isNotEmpty() }.distinct()
+        fun links(l: Kind, f: (About) -> String) = near.filter { it.look == l }.flatMap { x -> x.rows.toList().mapNotNull { screen.rows.getOrNull(it)?.about } }.map(f).filter { it.isNotEmpty() }.distinct()
         if (near.any { it.look == Kind.POSTERS }) grid().want(links(Kind.POSTERS) { art(it) })
         if (lines.any { it.look == Kind.STRIP }) strip().want((n - 4..n + 9).mapNotNull { lines.getOrNull(it) }.filter { it.look == Kind.STRIP }.mapNotNull { screen.rows.getOrNull(it.rows[0])?.about }.map { small(it) }.distinct())
     }
