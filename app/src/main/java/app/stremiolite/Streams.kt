@@ -472,6 +472,8 @@ object Streams {
                 Player.choosing = false
                 status.label = when {
                     chose -> "Stopped. Play it, or choose another."
+                    // Nothing played: what was said about that stays.
+                    p == null && nothingPlays -> status.label
                     p == null -> "Played. Press OK below to play again or choose another."
                     p.done -> "Watched ✓"
                     else -> "Stopped at ${History.clock(p.position)}" + (if (p.duration > 0) " of ${History.clock(p.duration)}" else "")
