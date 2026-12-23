@@ -172,10 +172,11 @@ class PosterList private constructor(
         if (foot.isNotEmpty()) c.drawText(cut(foot, mono, wide - left * 2), left, top + shown.size * each - y + 34 * u, mono)
         c.restore()
 
-        c.drawText(cut(title, big, wide - left * 2 - 330 * u), left, 66 * u, big)
+        c.drawText(cut(title, big, wide - left * 2 - 580 * u), left, 66 * u, big)
         c.drawText(about, left, 98 * u, mono)
         val label = "Sort: " + if (sort == MetaSort.Mode.RELEVANCE) firstOrder else sort.label.replaceFirstChar { it.lowercase() }
         val w = chip.measureText(label) + 36 * u
+        who(c, wide - left - w - 26 * u, 58 * u)
         round(c, wide - left - w, 36 * u, w, 44 * u, 10 * u, if (at == -1) THEME.title else RAISED)
         chip.color = if (at == -1) THEME.barText else THEME.text
         c.drawText(label, wide - left - w + 18 * u, 64 * u, chip)

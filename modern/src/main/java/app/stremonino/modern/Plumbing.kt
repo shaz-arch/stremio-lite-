@@ -179,7 +179,10 @@ object Shared {
     fun flag(key: String): Boolean = runCatching { prefs.getBoolean(key, false) }.getOrNull() ?: false
 
     /** Takes the account's settings (blocks: call in the background). */
-    fun syncIn() = SharedSettings.syncIn(host)
+    fun syncIn(): Boolean {
+        outgoing = null
+        return SharedSettings.syncIn(host).also { outgoing?.let { AccountLibrary.put(Account.authKey, it) }; outgoing = null }
+    }
 
     private val host = object : SharedSettings.Host {
         override fun has(key: String) = prefs.contains(key)
@@ -207,8 +210,8 @@ object Shared {
             }
             e.apply()
         }
-        override fun profileName(): String? = null
-        override fun takeName(name: String) {}
+        override fun profileName(): String? = Profiles.ownName()
+        override fun takeName(name: String) = Profiles.takeName(name)
         override fun record(): String? {
             val key = Account.authKey ?: return null
             return Sync.pullIds(key, listOf(SharedSettings.ID)).optJSONObject(0)?.toString()

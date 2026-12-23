@@ -284,7 +284,7 @@ fun LoginsSection(tv: Boolean) {
             naming = null
             val n = name?.trim().orEmpty()
             if (n.isEmpty() || n == c.name) return@AskText
-            if (c.isLogin) { Profiles.rename(c.login.id, n); ver++ }
+            if (c.isLogin) { Profiles.renameEverywhere(c.login.id, n); ver++ }
             else onStremio(c.login, "Renamed") { key -> StremioProfiles.update(key, c.sub!!.id, name = n) }.also { c.here?.let { Profiles.rename(it.id, n) } }
         }
     }

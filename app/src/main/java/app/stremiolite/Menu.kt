@@ -70,6 +70,14 @@ class Screen(
 
     /** Still looking for something (the light screens show it). */
     var busy: Boolean = false
+
+    /** Counting down to something ([from], for [ms]): OK does it [now]; any other key but Back [stop]s it. */
+    class Count(val from: Long, val ms: Long, val now: () -> Unit, val stop: () -> Unit) {
+        val left get() = (from + ms - System.currentTimeMillis()).coerceAtLeast(0)
+        val part get() = 1f - left.toFloat() / ms
+        val number get() = ((left + 999) / 1000).coerceAtLeast(1).toInt()
+    }
+    var count: Count? = null
 }
 
 

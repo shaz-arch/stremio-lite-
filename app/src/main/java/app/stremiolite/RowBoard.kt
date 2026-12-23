@@ -273,6 +273,7 @@ class RowBoard(app: MainActivity, private val screen: Screen) : Board(app) {
             val s = screen.tag.ifEmpty { if (n > 1) "$n titles" else "" }
             if (s.isNotEmpty()) c.drawText(cut(s, gold, room), left, 112 * u, gold)
         }
+        if (screen.image == null) who(c)
         screen.image?.let { b ->
             val s = 400 * u
             round(c, width - left - s, top, s, s, 14 * u, android.graphics.Color.WHITE)

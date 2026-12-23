@@ -405,6 +405,7 @@ class PosterTitle(app: MainActivity, private val item: Meta, private val textPag
         frame()
         art.get(artLink)?.let { c.drawBitmap(it, width - aw.toFloat(), 0f, picture) }
         if (low) episodes(c) else top(c)
+        who(c)
         drawPanel(c)
         if (moving) postInvalidateOnAnimation()
     }

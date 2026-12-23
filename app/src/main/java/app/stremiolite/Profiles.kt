@@ -115,13 +115,15 @@ object Profiles {
     fun rename(c: Context, id: String, name: String) {
         write(c, all(c).map { if (it.id == id) it.copy(name = name) else it })
         // The name follows the account to other devices: now, or when that profile is next used.
-        if (current(c)?.id == id) Settings.syncOut(c) else settingsOf(c, id).edit().putBoolean("pendingSync", true).apply()
+        settingsOf(c, id).edit().putLong("profileNameAt", System.currentTimeMillis()).apply()
+        if (current(c)?.id == id) Settings.syncOut(c)
     }
 
     /** The account's name for the profile in use, from another device (no sync back). */
     fun takeName(c: Context, name: String) {
         val cur = current(c) ?: return
-        if (name.isBlank() || name == cur.name) return
+        // One of Stremio's own profiles has its name on Stremio ([refreshStremio]).
+        if (name.isBlank() || name == cur.name || cur.isStremioProfile) return
         write(c, all(c).map { if (it.id == cur.id) it.copy(name = name) else it })
     }
 
@@ -189,6 +191,17 @@ object Profiles {
 
     // ---- screens ----------------------------------------------------------------------------
 
+    private var namesAt = 0L
+    /** Stremio's own profiles may have been renamed on another device: asked now and then. */
+    fun renewNames(app: MainActivity, done: () -> Unit) {
+        if (System.currentTimeMillis() - namesAt < 10 * 60_000L) return
+        namesAt = System.currentTimeMillis()
+        val list = all(app)
+        list.filter { m -> list.any { it.parent == m.id } }.forEach { m ->
+            Net.async({ StremioProfiles.info(m.authKey) }) { r -> r.onSuccess { refreshStremio(app, m, it.subs); done() } }
+        }
+    }
+
     /** "Who's watching?" (shown at start-up when there's more than one profile, and from Home). */
     fun chooser(app: MainActivity): Screen {
         lateinit var screen: Screen
@@ -210,7 +223,10 @@ object Profiles {
         }
         screen = Screen("Who's watching?", build())
         screen.position = all(app).indexOfFirst { it.id == current(app)?.id }.coerceAtLeast(0)
-        screen.onShow = { screen.rows = build(); app.refresh(screen) }
+        screen.onShow = {
+            screen.rows = build(); app.refresh(screen)
+            renewNames(app) { screen.rows = build(); app.refresh(screen) }
+        }
         return screen
     }
 

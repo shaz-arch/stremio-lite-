@@ -27,6 +27,9 @@ object SharedSettings {
     private const val SYNCED_AT = "syncedAt"
     private const val PENDING = "pendingSync"
     private const val LOOK_LOCAL = "lookLocal"
+    private const val NAME = "profileName"
+    /** When the profile was last renamed, on the account and on each device: the latest name wins. */
+    private const val NAME_AT = "profileNameAt"
 
     val KEYS = listOf(
         Key("subLang", Kind.INT),
@@ -80,6 +83,11 @@ object SharedSettings {
 
     private fun Host.shares(k: Key) = !k.look || get(LOOK_LOCAL, Kind.BOOL) != true
     private fun Host.syncedAt() = get(SYNCED_AT, Kind.LONG) as? Long ?: 0L
+    private fun Host.nameAt() = get(NAME_AT, Kind.LONG) as? Long ?: 0L
+
+    /** This device has just renamed the profile: its name goes to the others with the next [syncOut]. */
+    fun renamed(h: Host) = h.edit(mapOf(NAME_AT to System.currentTimeMillis()))
+
     @Suppress("UNCHECKED_CAST")
     private fun Host.hiddenRows() = get(HIDDEN_ROWS, Kind.LIST) as? Set<String> ?: emptySet()
 
@@ -133,7 +141,12 @@ object SharedSettings {
         }
         o.put(HIDDEN_ROWS, JSONArray(h.hiddenRows().toList()))
         // The profile's name, so every device signed in to this account shows the same one.
-        h.profileName()?.takeIf { !ProfileName.isAuto(it) }?.let { o.put("profileName", it) }
+        // One given on another device since this one's isn't undone.
+        val named = h.nameAt()
+        h.profileName()?.takeIf { !ProfileName.isAuto(it) && (named >= o.optLong(NAME_AT) || o.optString(NAME).isBlank()) }?.let {
+            o.put(NAME, it)
+            if (named > 0) o.put(NAME_AT, named)
+        }
         o.put("updated", now)
         h.edit(mapOf(SYNCED_AT to now))
         item.put("name", o.toString()).put("removed", true).put("temp", false).put("_mtime", Sync.iso(now))
@@ -180,17 +193,22 @@ object SharedSettings {
             resend = hidden != remote
         }
         // The account's name when it's newer, or always if this device named the profile itself ("Profile 1").
-        val accName = o.optString("profileName")
+        val accName = o.optString(NAME)
         val cur = h.profileName() ?: ""
-        val rename = !ProfileName.isAuto(accName) && accName != cur && (newer || ProfileName.isAuto(cur))
+        val accAt = o.optLong(NAME_AT)
+        val curAt = h.nameAt()
+        val rename = !ProfileName.isAuto(accName) && accName != cur && (accAt > curAt || ProfileName.isAuto(cur) || (accAt == curAt && newer))
         if (rename) h.takeName(accName)
         val changed = changes.isNotEmpty() || rename
         if (newer) changes[SYNCED_AT] = updated
+        if (accAt > curAt) changes[NAME_AT] = accAt
         if (changes.isNotEmpty()) h.edit(changes)
         when {
             resend -> syncOut(h)
+            // Renamed here while this profile wasn't the one in use, or while offline.
+            curAt > accAt && !ProfileName.isAuto(cur) -> syncOut(h)
             // Set up before names were synced: a device that's synced before sends its profile name once.
-            !newer && !o.has("profileName") && syncedAt > 0 -> syncOut(h)
+            !newer && !o.has(NAME) && !ProfileName.isAuto(cur) && syncedAt > 0 -> syncOut(h)
         }
         return changed
     }

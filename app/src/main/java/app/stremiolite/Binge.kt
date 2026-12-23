@@ -27,7 +27,7 @@ object Binge {
     fun now(app: MainActivity, w: History.Watch) {
         val nw = nextWatch(w) ?: run { app.refreshTop(); return }
         if (Sleep.timeUp()) { app.toast("Sleep timer: stopped before the next episode"); app.refreshTop(); return }
-        app.push(Streams.playBest(app, nw.type, nw.videoId, "${nw.name} ${nw.label.substringBefore(' ')}", nw.runtime, nw, 0))
+        app.push(Streams.playBest(app, nw.type, nw.videoId, "${nw.name} ${nw.label.substringBefore(' ')}", nw.runtime, nw, 0, count = false))
     }
 
     fun upNext(app: MainActivity, w: History.Watch): Screen {
@@ -45,7 +45,7 @@ object Binge {
             // The sleep timer ran out during the countdown: stop here.
             if (Sleep.timeUp() || Sleep.stoppedSince(shownAt)) { app.back(); app.toast("Sleep timer: stopped before the next episode"); return }
             val title = "${nw.name} ${nw.label.substringBefore(' ')}"
-            app.replaceTop(Streams.playBest(app, nw.type, nw.videoId, title, nw.runtime, nw, 0))
+            app.replaceTop(Streams.playBest(app, nw.type, nw.videoId, title, nw.runtime, nw, 0, count = false))
         }
 
         val tick = object : Runnable {

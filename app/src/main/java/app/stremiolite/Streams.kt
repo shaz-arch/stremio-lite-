@@ -156,7 +156,7 @@ object Streams {
                     app.toast("Checking the stream…")
                     Net.async({ StreamCheck.broken(s.url) }) { r ->
                         if (r.getOrDefault(false)) app.toast("That release has no playable video. Pick another.")
-                        else Player.play(app, s.url, title, listOfNotNull(subs.chosen), watch = watch, internalSubs = subs.internalCandidates(), subtitlesOff = subs.internalOff(), startAt = freshStart(app, watch, startAt))
+                        else send(app, s.url, title, subs, watch, freshStart(app, watch, startAt))
                     }
                 }).also { it.stream = s; it.kind = if (s in broken) "out" else if (s === star) "flag:PLAY BEST'S PICK" else "" }
             }
@@ -181,6 +181,17 @@ object Streams {
         return screen
     }
 
+    /** Plays [url] with what's been found for it; subtitles still on their way follow it into the app's own player. */
+    private fun send(app: MainActivity, url: String, title: String, subs: SubPick, watch: History.Watch?, from: Long) {
+        Player.lateSubs = if (subs.chosen == null && !subs.done && !subs.internalOff()) Player.LateSubs({ subs.internalCandidates() }, { subs.done }) else null
+        Player.play(app, url, title, listOfNotNull(subs.chosen), watch = watch, internalSubs = subs.internalCandidates(), subtitlesOff = subs.internalOff(), startAt = from)
+    }
+
+    /** Another player needs the subtitle file before it starts, so for one the film waits this long for them; the app's own player takes them late. */
+    private const val SUBS_WAIT = 5_000L
+    /** The lights-down count before the player opens, as in Modern. */
+    const val COUNTDOWN = 3_000L
+
     // ---- play the best one ----------------------------------------------------------------------
 
     /**
@@ -191,7 +202,7 @@ object Streams {
      * [checkOnly]: find the best stream and say what it is, without playing it (so nothing is filed as
      * watched); Play now and Add to Next watch are offered instead.
      */
-    fun playBest(app: MainActivity, type: String, id: String, title: String, runtime: String, watch: History.Watch? = null, startAt: Long = 0, checkOnly: Boolean = false): Screen {
+    fun playBest(app: MainActivity, type: String, id: String, title: String, runtime: String, watch: History.Watch? = null, startAt: Long = 0, checkOnly: Boolean = false, count: Boolean = true): Screen {
         if (type == "series" && ':' in id && Settings.skipIntros(app) && Skips.known(id) == null) Net.async({ Skips.find(id) }) { }
         val status = Row("")
         val pickRow = Row("")
@@ -202,6 +213,9 @@ object Streams {
         var active = false
         var played = false
         var picked: Stream? = null
+        // When every stream add-on had answered (0: not yet).
+        var foundAt = 0L
+        var took = 0.0
         val tried = mutableSetOf<Stream>()
         var askedAt = 0L
         // Nothing here plays (none found, none suits the device, or every try failed).
@@ -237,11 +251,11 @@ object Streams {
             // Back from the player part-way: carry on from there. "Play" once it's finished.
             val resume = if (played && watch != null) History.resumeAt(app, watch.videoId).takeIf { it > 0 } else null
             if (picked != null && resume != null) list += Row("Resume from ${History.clock(resume)}", "►", action = {
-                picked?.let { Player.play(app, it.url, title, listOfNotNull(subs.chosen), watch = watch, internalSubs = subs.internalCandidates(), subtitlesOff = subs.internalOff(), startAt = resume) }
+                picked?.let { send(app, it.url, title, subs, watch, resume) }
             })
             // Only checked so far: "Play now" is already there.
             if (picked != null && !(checkOnly && !played)) list += Row(if (resume != null) "Play from the start" else "Play", action = {
-                picked?.let { Player.play(app, it.url, title, listOfNotNull(subs.chosen), watch = watch, internalSubs = subs.internalCandidates(), subtitlesOff = subs.internalOff(), startAt = if (resume != null) 0 else freshStart(app, watch, startAt)) }
+                picked?.let { send(app, it.url, title, subs, watch, if (resume != null) 0 else freshStart(app, watch, startAt)) }
             })
             // The next episode straight from here, without going back to the episode list.
             if (watch != null && !checkOnly) Binge.nextWatch(watch)?.let { nw ->
@@ -257,15 +271,47 @@ object Streams {
         fun readyToChoose() { if (screen.board != null) screen.moveTo = screen.rows.lastIndex }
 
         lateinit var retry: () -> Boolean
+        val checks = HashMap<Stream, Boolean>()
+        val asking = HashMap<Stream, MutableList<(Boolean) -> Unit>>()
+        /** Asks once for each stream, however many want to know. */
+        fun check(s: Stream, then: (Boolean) -> Unit) {
+            checks[s]?.let { then(it); return }
+            asking[s]?.let { it += then; return }
+            asking[s] = mutableListOf(then)
+            Net.async({ StreamCheck.broken(s.url) }) { r ->
+                checks[s] = r.getOrDefault(false)
+                asking.remove(s)?.forEach { it(checks[s] == true) }
+            }
+        }
+
+        /** The count: OK plays at once, Back leaves, and any other key stops it to choose something else. */
+        fun countDown(s: Stream) {
+            check(s) { }
+            screen.count = Screen.Count(System.currentTimeMillis(), COUNTDOWN, now = { Net.cancel(start); start.run() }, stop = {
+                Net.cancel(start); screen.count = null
+                status.label = "Stopped. Play it, or choose another."
+                screen.rows = rows(); screen.moveTo = screen.rows.indexOfFirst { it.label.startsWith("Play") }.coerceAtLeast(0); app.refresh(screen)
+            })
+            // In plain text the seconds are in the line.
+            if (screen.board == null) {
+                val line = status.label
+                fun say() { val n = screen.count ?: return; status.label = "$line · playing in ${n.number}"; app.refresh(screen); Net.later(1_000) { say() } }
+                say()
+            }
+            Net.later(COUNTDOWN, start)
+        }
+
         start = Runnable {
             val s = picked
+            screen.count = null
             if (s != null && active && !played) {
                 played = true
+                if (screen.board != null) { status.label = "Opening the player…"; screen.busy = true; app.refresh(screen) }
                 tried += s
-                // Check what the link really serves first: a broken release gives a tiny error clip.
-                Net.async({ StreamCheck.broken(s.url) }) { r ->
-                    if (!active || picked !== s) return@async
-                    if (r.getOrDefault(false)) {
+                // What the link really serves (looked at during the count): a broken release gives a tiny error clip.
+                check(s) { broken ->
+                    if (!active || picked !== s) return@check
+                    if (broken) {
                         val next = if (tried.size >= 6) null else Best.pick(fetch.found.filter { it !in tried }, minutes, prefer)
                         if (next == null) {
                             status.label = "That release has no playable video, and there's no other good one. Choose below."
@@ -284,13 +330,13 @@ object Streams {
                             screen.rows = rows(); screen.moveTo = 0; app.refresh(screen)
                             Net.later(300, start)
                         }
-                        return@async
+                        return@check
                     }
                     showId?.let { StreamMemory.remember(it, s) }
                     app.onPlayerFailed = { retry() }
                     val from = app.failedAt.takeIf { it > 0 && tried.size > 1 } ?: freshStart(app, watch, startAt)
                     app.failedAt = 0
-                    Player.play(app, s.url, title, listOfNotNull(subs.chosen), watch = watch, internalSubs = subs.internalCandidates(), subtitlesOff = subs.internalOff(), startAt = from)
+                    send(app, s.url, title, subs, watch, from)
                 }
             }
         }
@@ -308,22 +354,35 @@ object Streams {
             } else {
                 picked = next
                 played = false
-                status.label = "That stream didn't start. Trying the next one in 3 seconds… (Back to stop)"
+                status.label = "That stream didn't start. Trying the next one…"
                 pickRow.label = next.summary
                 pickRow.detail = next.addon
                 screen.rows = rows()
                 screen.moveTo = 0
                 app.refresh(screen)
-                Net.later(3_000, start)
+                countDown(next)
                 true
             }
         }
 
+        fun found(): String = "Found in $took s (${fetch.found.size} streams)" + (if (startAt > 0) " · from ${History.clock(startAt)}" else "") +
+            (subs.chosen?.let { " · subtitles " + Subtitles.languageName(it.lang) } ?: "")
+
         fun update() {
-            if (picked != null) return
-            // Subtitles: go as soon as one in your language has arrived (the same one that would be
-            // chosen anyway); if none has yet, wait for every subtitle add-on to answer, as before.
-            val waitingSubs = !subs.done && subs.chosen == null
+            if (picked != null) {
+                // Subtitles that turn up during the count.
+                if (screen.board != null && screen.count != null && status.label.startsWith("Found in") && status.label != found()) { status.label = found(); app.refresh(screen) }
+                return
+            }
+            // Subtitles: go as soon as one in your language has arrived (the same one that would be chosen
+            // anyway). None yet: the app's own player takes them when they come, so nothing waits; another
+            // player can't, so the film holds on for them, but never for long.
+            val t = System.currentTimeMillis()
+            if (fetch.done && foundAt == 0L) {
+                foundAt = t
+                if (!subs.done && subs.chosen == null) Net.later(SUBS_WAIT + 50) { if (active) update() }
+            }
+            val waitingSubs = !subs.done && subs.chosen == null && Settings.player(app).pkg != Player.INTERNAL && t - foundAt < SUBS_WAIT
             if (!fetch.done || waitingSubs) {
                 status.label = "Finding the best stream… ${fetch.answered} of ${fetch.addons.size} add-ons, ${fetch.found.size} streams" +
                     if (fetch.done && waitingSubs) " · getting subtitles" else ""
@@ -344,8 +403,7 @@ object Streams {
             }
             picked = best
             val sub = subs.chosen?.let { " · subtitles " + Subtitles.languageName(it.lang) } ?: ""
-            val from = if (startAt > 0) " from ${History.clock(startAt)}" else ""
-            val took = (System.currentTimeMillis() - (if (askedAt > 0) askedAt else fetch.started)) / 100 / 10.0
+            took = (System.currentTimeMillis() - (if (askedAt > 0) askedAt else fetch.started)) / 100 / 10.0
             pickRow.label = best.summary
             pickRow.detail = best.addon
             if (checkOnly) {
@@ -355,12 +413,13 @@ object Streams {
                 app.refresh(screen)
                 return
             }
-            status.label = "Found in $took s (${fetch.found.size} streams). Playing$from…$sub"
+            status.label = found()
             screen.rows = rows()
             screen.moveTo = 0
             app.refresh(screen)
-            // A short pause so you can read the pick, and press Back if it's wrong.
-            Net.later(1_000, start)
+            // Three, two, one: time to read the pick, and to press Back if it's wrong. Straight on to a next
+            // episode, which has had its own count, there's only a moment.
+            if (count) { countDown(best); app.refresh(screen) } else Net.later(700, start)
         }
 
         screen = Screen("Play: $title", listOf(status))
@@ -390,6 +449,7 @@ object Streams {
         }
         screen.onHide = {
             active = false
+            screen.count = null
             Net.cancel(start)
             // Left before it started (Back during the pause): don't play it later.
             if (picked != null && !played) played = true

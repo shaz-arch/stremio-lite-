@@ -133,11 +133,11 @@ object Profiles {
     fun rename(id: String, name: String) {
         save(all().map { if (it.id == id) Profile(it.id, name, it.email) else it }, current()?.id)
         // The name follows the account: now, or when that profile is next used.
-        if (current()?.id == id) Prefs.syncOut()
+        if (current()?.id == id) { Prefs.renamed(); Prefs.syncOut() }
         else runCatching {
             val f = File(dirFor(id), "settings.json")
             val d = if (f.isFile) JSONObject(f.readText()) else JSONObject()
-            f.parentFile?.mkdirs(); f.writeText(d.put("pendingSync", true).toString(2))
+            f.parentFile?.mkdirs(); f.writeText(d.put("pendingSync", true).put("profileNameAt", System.currentTimeMillis()).toString(2))
         }
     }
 

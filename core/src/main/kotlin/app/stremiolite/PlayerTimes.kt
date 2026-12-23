@@ -6,11 +6,17 @@ import java.util.Locale
 
 /**
  * The player's times, as Modern's own player shows them: which there are, which are switched off, and which
- * stay on screen, dimmed, when the controls fade. The words only; each player draws them its own way.
+ * stay on screen, dimmed, when the controls fade. Each is the time and a sign after it, never a word; the
+ * signs are single private characters ([SIGNS]) that each player draws its own way.
  */
 object PlayerTimes {
     const val AT = "at"; const val LENGTH = "length"; const val FROM = "from"; const val SITTING = "sitting"; const val LEFT = "left"
     const val REMIND = "remind"; const val REMIND_AT = "remindAt"; const val NOW = "now"; const val HALF = "half"; const val END = "end"
+
+    /** A circle filling as it plays; a half circle; a full one; an alarm clock; a clock turned back; a triangle after a bar; two bars. */
+    const val SIGN_PIE = '\uE001'; const val SIGN_HALF = '\uE002'; const val SIGN_FULL = '\uE003'
+    const val SIGN_ALARM = '\uE004'; const val SIGN_SITTING = '\uE005'; const val SIGN_FROM = '\uE006'; const val SIGN_PAUSED = '\uE007'
+    val SIGNS = SIGN_PIE..SIGN_PAUSED
 
     /** Each one's name in the panel, in its order. */
     val ALL = listOf(AT to "Playing time", LENGTH to "Length", FROM to "Resumed from", SITTING to "Watched this sitting", LEFT to "Time left",
@@ -33,7 +39,7 @@ object PlayerTimes {
     /** Where the film is (ms). [from]: where it was resumed (-1: from the start); [watched]: played this sitting; [remindEnd]: in [watched]'s time (-1: none). */
     class Film(val at: Long, val length: Long, val from: Long, val watched: Long, val remindEnd: Long, val speed: Float, val now: Long)
 
-    /** Each time in words; one that doesn't apply just now isn't there. [brief]: hours and minutes only, as they stand when dimmed. */
+    /** Each time with its sign; one that doesn't apply just now isn't there. [brief]: hours and minutes only, as they stand when dimmed. */
     fun words(f: Film, brief: Boolean): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         fun span(ms: Long): String {
@@ -44,17 +50,17 @@ object PlayerTimes {
         val known = f.length > 0
         out[AT] = span(f.at)
         if (known) out[LENGTH] = span(f.length)
-        if (f.from >= 0) { out[FROM] = "from " + span(f.from); out[SITTING] = "watched " + span(f.watched) }
-        if (known) out[LEFT] = "-" + span(f.length - f.at)
-        if (f.remindEnd >= 0) { out[REMIND] = "reminder in " + span(f.remindEnd - f.watched); out[REMIND_AT] = "reminder " + day(f.now + ((f.remindEnd - f.watched).coerceAtLeast(0) / f.speed).toLong()) }
-        out[NOW] = "now " + day(f.now)
-        if (known && f.at < f.length / 2) out[HALF] = "half way " + day(f.now + ((f.length / 2 - f.at) / f.speed).toLong())
-        if (known) out[END] = "ends " + day(f.now + ((f.length - f.at).coerceAtLeast(0) / f.speed).toLong())
+        if (f.from >= 0) { out[FROM] = span(f.from) + " $SIGN_FROM"; out[SITTING] = span(f.watched) + " $SIGN_SITTING" }
+        if (known) out[LEFT] = "-" + span(f.length - f.at) + " $SIGN_PIE"
+        if (f.remindEnd >= 0) { out[REMIND] = span(f.remindEnd - f.watched) + " $SIGN_ALARM"; out[REMIND_AT] = day(f.now + ((f.remindEnd - f.watched).coerceAtLeast(0) / f.speed).toLong()) + " $SIGN_ALARM" }
+        out[NOW] = day(f.now) + " $SIGN_PIE"
+        if (known && f.at < f.length / 2) out[HALF] = day(f.now + ((f.length / 2 - f.at) / f.speed).toLong()) + " $SIGN_HALF"
+        if (known) out[END] = day(f.now + ((f.length - f.at).coerceAtLeast(0) / f.speed).toLong()) + " $SIGN_FULL"
         return out
     }
 
     /** One line of [keys] that are to be seen: not switched off and, while the controls are away, among the [kept]. */
-    fun line(words: Map<String, String>, keys: List<String>, hidden: Set<String>, kept: Set<String>?, between: String = "  ·  "): String =
+    fun line(words: Map<String, String>, keys: List<String>, hidden: Set<String>, kept: Set<String>?, between: String = "   "): String =
         keys.filter { it !in hidden && (kept == null || it in kept) }.mapNotNull { words[it] }.joinToString(between)
 }
 

@@ -147,7 +147,69 @@ class PlayerScreen(context: Context, private val touch: Boolean) : FrameLayout(c
     private fun TextView.say(t: String?) {
         val v = if (t.isNullOrEmpty()) GONE else VISIBLE
         if (visibility != v) visibility = v
-        if (v == VISIBLE && text.toString() != t) text = t
+        if (v == VISIBLE && text.toString() != t) text = signed(t!!)
+    }
+
+    /** How much of the film has played (0 to 1), for the circle that fills. */
+    var part = 0f
+
+    /** The signs in [t] drawn as pictures the height of the letters. */
+    private fun signed(t: String): CharSequence {
+        if (t.none { it in PlayerTimes.SIGNS }) return t
+        return android.text.SpannableString(t).apply {
+            t.forEachIndexed { i, ch -> if (ch in PlayerTimes.SIGNS) setSpan(Sign(ch), i, i + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        }
+    }
+
+    private inner class Sign(private val sign: Char) : android.text.style.ReplacementSpan() {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        private val box = android.graphics.RectF()
+        private fun side(paint: Paint) = paint.textSize * 0.78f
+        override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?) = Math.ceil(side(paint).toDouble()).toInt()
+
+        override fun draw(c: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+            val s = side(paint)
+            val cx = x + s / 2
+            val cy = y - paint.textSize * 0.34f
+            val line = s * 0.12f
+            val r = s / 2 - line / 2
+            p.color = paint.color
+            p.strokeWidth = line
+            fun ring(r: Float) { p.style = Paint.Style.STROKE; c.drawCircle(cx, cy, r, p) }
+            fun wedge(part: Float) {
+                p.style = Paint.Style.FILL
+                box.set(cx - r, cy - r, cx + r, cy + r)
+                if (part >= 1f) c.drawCircle(cx, cy, r, p) else if (part > 0f) c.drawArc(box, -90f, 360f * part, true, p)
+            }
+            fun hands(r: Float) { p.style = Paint.Style.STROKE; c.drawLine(cx, cy, cx, cy - r * 0.55f, p); c.drawLine(cx, cy, cx + r * 0.42f, cy + r * 0.22f, p) }
+            when (sign) {
+                PlayerTimes.SIGN_PIE -> { ring(r); wedge(part) }
+                PlayerTimes.SIGN_HALF -> { ring(r); wedge(0.5f) }
+                PlayerTimes.SIGN_FULL -> { ring(r); wedge(1f) }
+                PlayerTimes.SIGN_ALARM -> {
+                    val small = r * 0.8f
+                    ring(small); hands(small)
+                    c.drawLine(cx - r, cy - r * 0.6f, cx - r * 0.55f, cy - r, p); c.drawLine(cx + r, cy - r * 0.6f, cx + r * 0.55f, cy - r, p)
+                }
+                // A clock turned back: most of a circle, with its arrow head at the open end.
+                PlayerTimes.SIGN_SITTING -> {
+                    p.style = Paint.Style.STROKE
+                    box.set(cx - r, cy - r, cx + r, cy + r)
+                    c.drawArc(box, -150f, 300f, false, p)
+                    c.drawLine(cx - r, cy - r * 0.95f, cx - r * 0.87f, cy - r * 0.45f, p); c.drawLine(cx - r * 0.35f, cy - r * 0.4f, cx - r * 0.87f, cy - r * 0.45f, p)
+                    hands(r)
+                }
+                PlayerTimes.SIGN_FROM -> {
+                    p.style = Paint.Style.FILL_AND_STROKE
+                    c.drawLine(cx - r, cy - r * 0.8f, cx - r, cy + r * 0.8f, p)
+                    c.drawPath(android.graphics.Path().apply { moveTo(cx - r * 0.4f, cy - r * 0.75f); lineTo(cx + r * 0.85f, cy); lineTo(cx - r * 0.4f, cy + r * 0.75f); close() }, p)
+                }
+                PlayerTimes.SIGN_PAUSED -> {
+                    p.style = Paint.Style.FILL
+                    c.drawRect(cx - r * 0.75f, cy - r, cx - r * 0.2f, cy + r, p); c.drawRect(cx + r * 0.2f, cy - r, cx + r * 0.75f, cy + r, p)
+                }
+            }
+        }
     }
 
     /** What each corner says ("" for nothing) and how bright; it eases there as the controls come and go. */

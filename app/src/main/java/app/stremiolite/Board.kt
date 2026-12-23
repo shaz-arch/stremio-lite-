@@ -122,6 +122,36 @@ abstract class Board(protected val app: MainActivity) : View(app) {
         return if (Math.abs(to - next) < 0.75f) to else { moving = true; next }
     }
 
+    // ---- whose profile -------------------------------------------------------------------------
+
+    private val whoInk = ink(15f, THEME.dim, inter)
+    private val initialInk = ink(16f, THEME.title, space)
+    protected var whose = Profiles.current(app)?.name.orEmpty()
+        private set
+    /** Read again whenever a screen comes to the front: it may have been renamed, or changed. */
+    fun readName() { whose = Profiles.current(app)?.name.orEmpty() }
+
+    /** Your initial in a circle, as in Modern's menu. */
+    protected fun initial(c: Canvas, x: Float, cy: Float, r: Float, lit: Boolean = false) {
+        fill.color = if (lit) THEME.barText else TINT
+        c.drawCircle(x, cy, r, fill)
+        stroke.color = THEME.title
+        stroke.strokeWidth = 1.5f * u
+        if (!lit) c.drawCircle(x, cy, r, stroke)
+        val t = whose.trim().take(1).uppercase()
+        initialInk.textSize = r * 1.05f
+        c.drawText(t, x - initialInk.measureText(t) / 2, cy + r * 0.37f, initialInk)
+    }
+
+    /** Whose profile this is, at the top right of a page. */
+    protected fun who(c: Canvas, right: Float = width - 37 * u, cy: Float = 40 * u) {
+        if (whose.isBlank()) return
+        val x = right - 15 * u
+        initial(c, x, cy, 15 * u)
+        val t = cut(whose, whoInk, 220 * u)
+        c.drawText(t, x - 25 * u - whoInk.measureText(t), cy + 5 * u, whoInk)
+    }
+
     // ---- the panel -----------------------------------------------------------------------------
 
     /** A line of the panel: [on] shows a tick and keeps it open; no [act] makes it a heading. */

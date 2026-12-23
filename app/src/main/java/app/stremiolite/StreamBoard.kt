@@ -2,6 +2,7 @@ package app.stremiolite
 
 import android.annotation.SuppressLint
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Typeface
 import android.view.KeyEvent
 
@@ -107,6 +108,7 @@ class StreamBoard private constructor(app: MainActivity, private val screen: Scr
     }
 
     override fun press(code: Int, repeats: Int) {
+        screen.count?.let { n -> if (repeats == 0) { if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_MEDIA_PLAY) n.now() else n.stop() }; return }
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> if (!move(-1)) wantY = 0f
             KeyEvent.KEYCODE_DPAD_DOWN -> move(1)
@@ -188,8 +190,31 @@ class StreamBoard private constructor(app: MainActivity, private val screen: Scr
             c.drawText(headLines.first(), left, 66 * u, title)
             c.drawText(cut(under, mono, w), left, 98 * u, mono)
         }
+        screen.count?.let { lights(c, it) }
         drawPanel(c)
         if (moving) postInvalidateOnAnimation()
+    }
+
+    private val countInk = ink(34f, THEME.text, space)
+    private val countHead = ink(23f, THEME.text, space)
+
+    /** The lights going down, and a ring filling round 3, 2, 1. */
+    private fun lights(c: Canvas, n: Screen.Count) {
+        c.drawColor(Color.argb((140 + 100 * n.part).toInt(), 0, 0, 0))
+        val x = width / 2f
+        val y = height / 2f - 20 * u
+        stroke.strokeWidth = 4 * u
+        stroke.color = Color.argb(60, Color.red(THEME.title), Color.green(THEME.title), Color.blue(THEME.title))
+        c.drawCircle(x, y, 46 * u, stroke)
+        stroke.color = THEME.title
+        box.set(x - 46 * u, y - 46 * u, x + 46 * u, y + 46 * u)
+        c.drawArc(box, -90f, 360f * n.part, false, stroke)
+        val t = "" + n.number
+        c.drawText(t, x - countInk.measureText(t) / 2, y + 12 * u, countInk)
+        val h = "Lights down"
+        c.drawText(h, x - countHead.measureText(h) / 2, y + 90 * u, countHead)
+        // Fifteen steps a second: smooth enough for a ring, and light on an old stick.
+        postInvalidateDelayed(66)
     }
 
     private fun press(c: Canvas, r: Row, y: Float, lit: Boolean) {

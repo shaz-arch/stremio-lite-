@@ -17,6 +17,10 @@ object Player {
     /** Finds the next episode's streams early, while the app's own player shows the end of this one. */
     var nextSoon: (() -> Unit)? = null
 
+    /** Subtitles still being looked for as the app's own player opens: it puts them on when they turn up. */
+    class LateSubs(val found: () -> List<Sub>, val done: () -> Boolean)
+    var lateSubs: LateSubs? = null
+
     fun isInstalled(context: Context, pkg: String): Boolean = try {
         @Suppress("DEPRECATION")
         context.packageManager.getPackageInfo(pkg, 0)
@@ -102,6 +106,7 @@ object Player {
                 return
             }
         }
+        lateSubs = null
         // VLC only takes a subtitle file on the device: fetch it and save it first.
         if (choice == VLC && subFile == null && subs.isNotEmpty()) {
             activity.toast("Getting subtitles…")

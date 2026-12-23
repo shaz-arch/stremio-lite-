@@ -90,7 +90,7 @@ object Settings {
             }
             e.apply()
         }
-        override fun profileName(): String? = Profiles.current(c)?.name
+        override fun profileName(): String? = Profiles.current(c)?.takeIf { !it.isStremioProfile }?.name
         override fun takeName(name: String) = Profiles.takeName(c, name)
         override fun record(): String? = History.rawRemote(c, SharedSettings.ID)
         override fun putRecord(item: JSONObject) = History.putRemote(c, item)

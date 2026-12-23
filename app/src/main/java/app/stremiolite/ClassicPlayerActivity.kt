@@ -43,6 +43,8 @@ import java.io.File
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class ClassicPlayerActivity : Activity() {
     companion object {
+        /** The longest the film waits for its subtitle file. */
+        private const val SUB_WAIT = 2_500L
         private const val AUDIO_PREFS = "own_player_audio"
         private fun prefs(context: Context) =
             context.getSharedPreferences(AUDIO_PREFS, Context.MODE_PRIVATE)
@@ -84,6 +86,12 @@ class ClassicPlayerActivity : Activity() {
     @Volatile private var subtitleCancelled = false
     private var subtitleDir: File? = null
     private var externalSubtitlesAttached = false
+    /** The film has been opened: subtitle files from here on are late. */
+    private var opened = false
+    /** Still being looked for when the film was started (asked once a second until they turn up). */
+    private var later: Player.LateSubs? = null
+    /** Files that came after it opened, not in use: the panel offers them. */
+    private var lateFiles: List<SubFile> = emptyList()
     private var retriedWithoutSubtitles = false
     private var screen: PlayerScreen? = null
     private var title = ""
@@ -108,6 +116,8 @@ class ClassicPlayerActivity : Activity() {
 
     /** The subtitles to be on: a track's label, "" for the player's own choice, null for none yet decided. */
     private var wanted: String? = null
+    private var textPicked = false
+    private var lateUsed = false
 
     // The times, and this sitting (see [PlayerTimes]).
     private var hiddenTimes: Set<String> = emptySet()
@@ -144,7 +154,7 @@ class ClassicPlayerActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
-            if (++ticks % 4 == 0) saveResult()
+            if (++ticks % 4 == 0) { saveResult(); lookLate() }
             // Found while it plays, if they weren't there at the start.
             if (remote.segments.isEmpty()) video?.let { Skips.known(it) }?.let { remote.segments = it }
             if (reconnects > 0 && steadySince > 0 && now - steadySince > 60_000) reconnects = 0
@@ -171,6 +181,8 @@ class ClassicPlayerActivity : Activity() {
         title = intent.getStringExtra("title").orEmpty()
         video = intent.getStringExtra("video")
         hasNext = intent.getBooleanExtra("has_next", false)
+        later = Player.lateSubs
+        Player.lateSubs = null
         moments = readMoments()
         from = intent.getLongExtra("startAt", 0L).takeIf { it > 60_000 } ?: -1L
         prefs(this).let { p -> hiddenTimes = words(p.getString("timesHidden", "")); keptTimes = words(p.getString("timesKept", "")) }
@@ -270,12 +282,12 @@ class ClassicPlayerActivity : Activity() {
 
                 override fun onPlayerError(error: PlaybackException) {
                     // A bad subtitle file mustn't stop the film: once, without the files.
-                    if (!started && externalSubtitlesAttached && !retriedWithoutSubtitles) {
+                    if ((!started || lateUsed) && externalSubtitlesAttached && !retriedWithoutSubtitles) {
                         retriedWithoutSubtitles = true
                         externalSubtitlesAttached = false
                         subFiles = emptyList()
                         say("trying without the subtitle files")
-                        p.setMediaItem(MediaItem.fromUri(url), intent.getLongExtra("startAt", 0L).coerceAtLeast(0L))
+                        p.setMediaItem(MediaItem.fromUri(url), if (started) p.currentPosition else intent.getLongExtra("startAt", 0L).coerceAtLeast(0L))
                         p.prepare()
                         return
                     }
@@ -315,63 +327,111 @@ class ClassicPlayerActivity : Activity() {
         }
     }
 
-    /** Fetches the chosen subtitle and up to two others in its language first, then opens the film. */
+    /**
+     * Fetches the chosen subtitle and up to two others in its language, all at once, and opens the film as soon as
+     * the chosen one is here: it never waits more than [SUB_WAIT] for them. Any that come after are put on then.
+     */
     @Suppress("DEPRECATION")
     private fun prepareWithSubtitles(p: ExoPlayer, url: String, off: Boolean) {
-        val position = intent.getLongExtra("startAt", 0L).coerceAtLeast(0L)
-        fun open(files: List<SubFile>) {
-            if (subtitleCancelled || isFinishing || player !== p) return
-            loading = "opening…"
-            subFiles = files
-            externalSubtitlesAttached = files.isNotEmpty()
-            p.setMediaItem(item(url, files.map { it.file }), position)
-            p.prepare()
-        }
-
-        if (off) { open(emptyList()); return }
-        val candidates = intent.getParcelableArrayListExtra<Bundle>("subtitles").orEmpty().mapNotNull { b ->
+        if (off) later = null
+        val candidates = if (off) emptyList() else intent.getParcelableArrayListExtra<Bundle>("subtitles").orEmpty().mapNotNull { b ->
             val link = b.getString("url") ?: return@mapNotNull null
             Sub(link, b.getString("lang").orEmpty(), b.getString("addon").orEmpty())
-        }.distinctBy { it.url }.take(3)
-        if (candidates.isEmpty()) { open(emptyList()); return }
-
-        // Unique private cache prevents collisions with other launches or VLC's subtitle files.
-        val dir = File(File(cacheDir, "internal-subtitles"), java.util.UUID.randomUUID().toString())
-        subtitleDir = dir
+        }
+        if (candidates.isEmpty()) { open(p, url, emptyList()); return }
+        later = null
         loading = "getting subtitles…"
-        Net.async({
-            val configs = mutableListOf<SubFile>()
-            for ((index, sub) in candidates.withIndex()) {
-                if (subtitleCancelled) break
-                val got = runCatching { SubtitleFile.fetchFirst(listOf(sub.url)) }.getOrNull() ?: continue
-                if (subtitleCancelled || got.bytes.size > 5 * 1024 * 1024) continue
-                val config = runCatching {
+        fetchSubtitles(candidates) { files, first, left ->
+            if (!opened && (left == 0 || first)) {
+                // The chosen one is here: a moment more for the others, then the film.
+                if (left == 0) open(p, url, files) else main.postDelayed({ if (!opened) open(p, url, gotFiles()) }, 700)
+            } else if (opened && left == 0) late(files)
+        }
+        main.postDelayed({ if (!opened) open(p, url, gotFiles()) }, SUB_WAIT)
+    }
+
+    private fun open(p: ExoPlayer, url: String, files: List<SubFile>) {
+        if (opened || subtitleCancelled || isFinishing || player !== p) return
+        opened = true
+        loading = "opening…"
+        subFiles = files
+        externalSubtitlesAttached = files.isNotEmpty()
+        try {
+            p.setMediaItem(item(url, files.map { it.file }), intent.getLongExtra("startAt", 0L).coerceAtLeast(0L))
+            p.prepare()
+        } catch (e: Exception) {
+            failed = true
+            finish()
+        }
+    }
+
+    private val got = java.util.TreeMap<Int, SubFile>()
+    private fun gotFiles() = got.values.toList()
+
+    /** [each] is told after every answer: what's here so far, whether the chosen one is, and how many are still to come. */
+    private fun fetchSubtitles(from: List<Sub>, each: (List<SubFile>, Boolean, Int) -> Unit) {
+        val candidates = from.distinctBy { it.url }.take(3)
+        // Unique private cache prevents collisions with other launches or VLC's subtitle files.
+        val dir = subtitleDir ?: File(File(cacheDir, "internal-subtitles"), java.util.UUID.randomUUID().toString()).also { subtitleDir = it }
+        var left = candidates.size
+        candidates.forEachIndexed { index, sub ->
+            Net.async({
+                val g = SubtitleFile.fetchFirst(listOf(sub.url))
+                if (subtitleCancelled || g == null || g.bytes.size > 5 * 1024 * 1024) null
+                else {
                     dir.mkdirs()
-                    val f = File(dir, "$index." + got.ext).apply { writeBytes(got.bytes) }
-                    val mime = when (got.ext) {
+                    val f = File(dir, "$index." + g.ext).apply { writeBytes(g.bytes) }
+                    val mime = when (g.ext) {
                         "vtt" -> MimeTypes.TEXT_VTT
                         "ass" -> MimeTypes.TEXT_SSA
                         else -> MimeTypes.APPLICATION_SUBRIP
                     }
                     SubFile(f, mime, sub.lang, Languages.name(sub.lang) + " " + (index + 1) + " · " + sub.addon, sub.addon)
-                }.getOrNull()
-                if (config != null) configs += config
-            }
-            configs.toList()
-        }) { result ->
-            if (subtitleCancelled || isFinishing || player !== p) {
-                dir.deleteRecursively()
-                return@async
-            }
-            val configs = result.getOrNull().orEmpty()
-            if (configs.isEmpty()) say("no subtitle file could be had; the video may have its own")
-            try {
-                open(configs)
-            } catch (e: Exception) {
-                failed = true
-                    finish()
+                }
+            }) { r ->
+                if (subtitleCancelled || isFinishing) { dir.deleteRecursively(); return@async }
+                r.getOrNull()?.let { got[index] = it }
+                left--
+                each(gotFiles(), 0 in got, left)
             }
         }
+    }
+
+    /** None in your language had been found when the film started: looks again each second until they are, or none will be. */
+    private fun lookLate() {
+        val l = later ?: return
+        if (!opened) return
+        val found = l.found()
+        if (found.isEmpty()) { if (l.done()) later = null; return }
+        later = null
+        fetchSubtitles(found) { files, _, left -> if (left == 0) late(files) }
+    }
+
+    /**
+     * Files that came once the film was going. With nothing on yet they're put on (the picture holds for a
+     * moment); with the film's own subtitles on, or them turned off, nothing is interrupted: the panel has them.
+     */
+    private fun late(files: List<SubFile>) {
+        val p = player ?: return
+        if (files.isEmpty() || subFiles.isNotEmpty()) return
+        lateFiles = files
+        val on = p.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+        if (on || prefs(this).getString(titleKey(), null) == "off" || textPicked) { drawPanel(); return }
+        useLate()
+    }
+
+    private fun useLate() {
+        val p = player ?: return
+        val url = intent.getStringExtra("url") ?: return
+        if (lateFiles.isEmpty()) return
+        subFiles = lateFiles
+        lateFiles = emptyList()
+        externalSubtitlesAttached = true
+        lateUsed = true
+        wanted = null
+        val at = if (started) p.currentPosition else intent.getLongExtra("startAt", 0L).coerceAtLeast(0L)
+        p.setMediaItem(item(url, subFiles.map { it.file }), at)
+        p.prepare()
     }
 
     // Only report audio formats and decoder availability; never log stream URLs or account data.
@@ -564,6 +624,7 @@ class ClassicPlayerActivity : Activity() {
         s.middle(loading.ifEmpty { null })
         if (noteUntil in 1..now) { noteUntil = 0; noteText = "" }
         s.note(noteText)
+        s.part = if (film.length > 0) ((r.target ?: film.position).toFloat() / film.length).coerceIn(0f, 1f) else 0f
         drawTimes(s, now)
         if (panelOpen) { s.hideBar(); s.prompt(null); s.undo(null); return }
         s.undo(r.undo?.let { "Back: return to " + PlayOutcome.clock(it) })
@@ -586,7 +647,7 @@ class ClassicPlayerActivity : Activity() {
         val w = PlayerTimes.words(PlayerTimes.Film(at, length, from, watched, remindEnd, speed, now), brief = false)
         s.bar(
             title,
-            if (r.choosing) "choose a spot: OK plays from it, Back keeps your place" else if (!film.playing) "paused" else "",
+            if (r.choosing) "choose a spot: OK plays from it, Back keeps your place" else if (!film.playing) PlayerTimes.SIGN_PAUSED.toString() else "",
             if (PlayerTimes.AT in hiddenTimes) "" else PlayOutcome.clock(at), if (length <= 0) "live" else if (PlayerTimes.LENGTH in hiddenTimes) "" else PlayOutcome.clock(length),
             PlayerTimes.line(w, listOf(PlayerTimes.LEFT, PlayerTimes.FROM, PlayerTimes.SITTING, PlayerTimes.REMIND), hiddenTimes, null),
             if (r.choosing) "" else "▼ sound, subtitles and more",
@@ -659,6 +720,8 @@ class ClassicPlayerActivity : Activity() {
             val name = file?.label ?: (listOfNotNull(f.language?.let { Languages.name(it) }, f.label).distinct().joinToString(" · ").ifEmpty { "Subtitles" } + " · in the video")
             pick(name, !textOff && g.isTrackSelected(i)) { chooseText(g to i) }
         }
+        if (lateFiles.isNotEmpty()) pick("Use the files found since (${lateFiles.size})") { prefs.edit().remove(titleKey()).apply(); useLate() }
+        else if (later != null) out += PlayerScreen.Line("still looking for files…")
         val size = prefs.getInt("subSize", 1).coerceIn(SUB_SIZES.indices)
         step("Size", SUB_SIZES[size].first, { keep("subSize", (size - 1).coerceAtLeast(0)) }, { keep("subSize", (size + 1).coerceAtMost(SUB_SIZES.lastIndex)) })
         val height = prefs.getInt("subHeight", 0).coerceIn(SUB_HEIGHTS.indices)
@@ -729,6 +792,7 @@ class ClassicPlayerActivity : Activity() {
     /** Subtitles picked by you: kept for this title (and a show's other episodes). */
     private fun chooseText(t: Pair<Tracks.Group, Int>?) {
         val p = player ?: return
+        textPicked = true
         val track = t?.let { (g, i) -> textTracks(p).firstOrNull { it.second === g && it.third == i }?.first }
         wanted = if (t == null) "" else track?.label ?: ""
         prefs(this).edit().putString(titleKey(), SubtitlePick.remember(if (t == null) null else track ?: SubtitlePick.Track("", true)))

@@ -48,6 +48,8 @@ class PosterHome(app: MainActivity, private val open: (Part) -> Unit) : Board(ap
         fun slides(c: Context) = Profiles.prefsFor(c, "settings").getBoolean("posterSlide", true)
         fun setSlides(c: Context, on: Boolean) = Profiles.prefsFor(c, "settings").edit().putBoolean("posterSlide", on).apply()
 
+        /** Who's watching, in the menu: after the five parts, though it's drawn above them. */
+        private val WHO = Part.values().size
         private const val MOST = 30      // posters in a row; "See all" opens the rest
 
         private var latest: java.lang.ref.WeakReference<PosterHome>? = null
@@ -501,10 +503,12 @@ class PosterHome(app: MainActivity, private val open: (Part) -> Unit) : Board(ap
 
     private fun menuKey(k: Int, repeats: Int) {
         when (k) {
-            KeyEvent.KEYCODE_DPAD_UP -> if (menuAt > 0) menuAt--
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (menuAt < Part.values().size - 1) menuAt++
+            // Who's watching is above the first of them.
+            KeyEvent.KEYCODE_DPAD_UP -> if (menuAt == 0 && whose.isNotBlank()) menuAt = WHO else if (menuAt in 1 until WHO) menuAt--
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (menuAt == WHO) menuAt = 0 else if (menuAt < WHO - 1) menuAt++
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (lines.isNotEmpty()) menuAt = -1
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (repeats == 0) {
+                if (menuAt == WHO) { app.push(Profiles.chooser(app)); return }
                 val p = Part.values()[menuAt]
                 if (p != Part.YOU) turnTo(p) else open(p)
             }
@@ -775,6 +779,13 @@ class PosterHome(app: MainActivity, private val open: (Part) -> Unit) : Board(ap
         fill.color = BAR
         c.drawRect(0f, 0f, (if (inIt) 250 else 80) * u, height.toFloat(), fill)
         if (inIt) { fill.color = LINE; c.drawRect(249 * u, 0f, 250 * u, height.toFloat(), fill) }
+        if (whose.isNotBlank()) {
+            val cy = 54 * u
+            val lit = inIt && menuAt == WHO
+            if (lit) round(c, 12 * u, cy - 26 * u, 226 * u, 52 * u, 11 * u, THEME.title)
+            initial(c, 40 * u, cy, 17 * u)
+            if (inIt) { menuInk.color = if (lit) THEME.barText else THEME.text; c.drawText(cut(whose, menuInk, 156 * u), 78 * u, cy + 7 * u, menuInk) }
+        }
         Part.values().forEachIndexed { i, p ->
             val cy = (128 + i * 62) * u
             val lit = if (inIt) i == menuAt else p == part

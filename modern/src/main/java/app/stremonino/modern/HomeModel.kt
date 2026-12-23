@@ -82,6 +82,8 @@ object HomeModel {
                 (synced.exceptionOrNull()?.let { ", account settings failed: " + Http.describe(it) } ?: "")
             Triple(list, front, Layout.tree(entries, layout))
         }) { r ->
+            // Stremio's own profiles may have been renamed on another device.
+            Profiles.all().map { it.parent }.filter { it.isNotEmpty() }.distinct().forEach { LoginsModel.load(it) }
             r.onSuccess { (list, front, index) ->
                 tree = index
                 addons = list

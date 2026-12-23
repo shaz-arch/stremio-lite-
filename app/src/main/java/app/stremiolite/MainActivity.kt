@@ -97,6 +97,7 @@ class MainActivity : Activity() {
         History.onPulled = {
             if (Settings.syncIn(this)) {
                 applyLook()
+                stack.forEach { it.board?.readName() }
                 Home.redraw()
                 refreshTop()
             }
@@ -213,7 +214,7 @@ class MainActivity : Activity() {
         // A profile locked (or unlocked) on another device: follow it here.
         KidsGuard.syncSoon(this) { Home.redraw() }
         TvRemote.listen(this)
-        stack.lastOrNull()?.board?.shown()
+        stack.lastOrNull()?.board?.run { readName(); shown() }
         PhoneShare.resume(this)
     }
 
@@ -479,7 +480,7 @@ class MainActivity : Activity() {
             for (i in boards.childCount - 1 downTo 0) boards.getChildAt(i).let { if (it !== board) boards.removeViewAt(i) }
             boards.visibility = View.VISIBLE
             findViewById<View>(R.id.root).visibility = View.INVISIBLE
-            board.shown()
+            board.readName(); board.shown()
             return
         }
         if (boards.visibility != View.GONE) {

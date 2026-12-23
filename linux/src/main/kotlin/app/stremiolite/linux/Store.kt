@@ -393,6 +393,8 @@ object Prefs {
 
     /** Sends this computer's shared settings, keeping anything else the record holds. */
     fun syncOut() = SharedSettings.syncOut(host)
+    /** The profile in use has just been given a new name here. */
+    fun renamed() = SharedSettings.renamed(host)
 }
 
 object Look {

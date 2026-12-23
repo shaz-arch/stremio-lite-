@@ -92,6 +92,24 @@ object Profiles {
 
     fun rename(id: String, name: String) = write(all().map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }) else it })
 
+    /** Renamed by you: the name goes to your other devices, now, or when that profile is next used. */
+    fun renameEverywhere(id: String, name: String) {
+        rename(id, name)
+        app.getSharedPreferences(name("settings", id), Context.MODE_PRIVATE).edit().putLong("profileNameAt", System.currentTimeMillis()).commit()
+        if (id == currentId) Shared.send()
+    }
+
+    /**
+     * The name in use, for your other devices: not one of Stremio's own profiles (its name is on Stremio),
+     * nor a name the app gave by itself ("New profile 2", or the start of the email).
+     */
+    fun ownName(): String? = current()?.takeIf { p ->
+        !p.isStremioProfile && !p.name.startsWith("New profile") && !p.name.equals(email(p.id).substringBefore('@'), ignoreCase = true)
+    }?.name
+
+    /** Your name for this profile, from another device. */
+    fun takeName(name: String) { current()?.takeIf { !it.isStremioProfile && name.isNotBlank() && it.name != name }?.let { rename(it.id, name) } }
+
     /** Takes a profile off this device (its account and everything in it stay on Stremio). */
     fun remove(c: Context, id: String) {
         if (id == currentId) return
