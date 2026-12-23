@@ -562,7 +562,8 @@ class KeyPreviews(
             val k = nearestKey(i * step)
             if (kotlin.math.abs(keyMs[k] - i * step) > step * 6 / 10) { done[i] = true; counted(); main.post { put(i, null) }; continue }
             var err: Throwable? = null
-            val jpg = if (made.containsKey(k)) made[k] else runCatching { keyFrame(k)?.let { if (dec == null) openDecoder(); decode(it) } }.onFailure { err = it }.getOrNull().also { made[k] = it }
+            // An old decoder sometimes says it's finished without giving the picture; asked again, it does.
+            val jpg = if (made.containsKey(k)) made[k] else runCatching { keyFrame(k)?.let { if (dec == null) openDecoder(); decode(it) ?: if (light != null) decode(it) else null } }.onFailure { err = it }.getOrNull().also { made[k] = it }
             err?.let { e ->
                 misses++
                 if (misses >= 8) { main.post { broken(e.message ?: e.javaClass.simpleName) }; return@let }
