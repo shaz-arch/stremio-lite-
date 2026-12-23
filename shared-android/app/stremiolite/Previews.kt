@@ -549,7 +549,7 @@ class KeyPreviews(
                 Thread.sleep(250); continue
             }
             val k = nearestKey(i * step)
-            if (kotlin.math.abs(keyMs[k] - i * step) > step * 6 / 10) { done[i] = true; main.post { put(i, null) }; continue }
+            if (kotlin.math.abs(keyMs[k] - i * step) > step * 6 / 10) { done[i] = true; counted(); main.post { put(i, null) }; continue }
             var err: Throwable? = null
             val jpg = if (made.containsKey(k)) made[k] else runCatching { keyFrame(k)?.let { decode(it) } }.onFailure { err = it }.getOrNull().also { made[k] = it }
             err?.let { e ->
