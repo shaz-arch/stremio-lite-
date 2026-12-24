@@ -3,6 +3,8 @@
 import { Film, FilmError } from './film.js';
 import { icon, pie } from './icons.js';
 import { log } from './log.js';
+import { finished } from '../account/record.js';
+import { creditsAt, skipAt } from '../account/skips.js';
 import { DIMS, FITS, prefs, SETS, setOf, SIZES, SPEEDS, TIMES } from './prefs.js';
 import { english, remember, Subtitles, whole, words } from './subs.js';
 import { channels, pictureName, soundName } from './takes.js';
@@ -14,19 +16,29 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /** How long the controls stay up by themselves, and how far a jump must be to be offered a way back (seconds). */
 const STAY = 3500, FAR = 60, BACK_FOR = 8000;
+/** Your place is saved this often while it plays (ms); the next episode counts down this long (seconds). */
+const SAVE_EVERY = 180_000, COUNT = 10;
 
 /**
- * Opens the player over the page and plays [r]: { url, title, line, id, type, from, subtitles(each), another() }.
- * Must be called from a press, so the phone lets it fill the screen. Settles when it's closed, with where it got to.
+ * Opens the player over the page and plays [r]: { url, title, line, id, type, from, subtitles(each), another, spares, parts, next, save }.
+ * [from]: seconds, or a promise of them. [spares]: other copies' links, tried in turn if one won't start. [parts]: a promise of the
+ * episode's recap, intro and credits. [next]: { title, get() }, get giving the next episode's own [r]. [save]({ at, length, done }): keeps your place.
+ * Must be called from a press, so the phone lets it fill the screen. Settles when it's closed, with where it got to and in what.
  */
 export function play(r) { return new Promise((done) => { new Screen(r, done).start(); }); }
 
 class Screen {
   constructor(r, done) {
     this.r = r; this.done = done; this.touch = matchMedia('(hover: none), (pointer: coarse)').matches;
-    this.watched = 0; this.from = r.from > 5 ? r.from : -1; this.target = null; this.was = null; this.upAt = 0; this.speed = 1; this.titleId = (r.id || '').split(':')[0];
-    this.subs = new Subtitles(() => { this.#panel(); this.#lines(); }, (m) => log.add(m));
-    this.#build();
+    this.speed = 1; this.#fresh(r); this.#build();
+  }
+
+  /** What belongs to one film or episode, as it is before it starts. */
+  #fresh(r) {
+    Object.assign(this, { r, watched: 0, from: r.from > 5 ? r.from : -1, target: null, was: null, upAt: 0, titleId: (r.id || '').split(':')[0], shownOnce: false, lastAt: undefined, lastSubs: null, allSubs: false, at: 0,
+      parts: [], saved: { at: -1, when: Date.now(), done: false }, count: null, offerNow: null, ready: null, turned: false });
+    const subs = this.subs = new Subtitles(() => { if (this.subs === subs) { this.#panel(); this.#lines(); } }, (m) => log.add(m));
+    Promise.resolve(r.parts).then((p) => { if (this.r === r && p?.length) { this.parts = p; log.add('parts: ' + p.map((x) => `${x.kind} ${clock(x.start)}`).join(', ')); } }, () => {});
   }
 
   // ── Laying it out ─────────────────────────────────────────────────────────
@@ -45,12 +57,13 @@ class Screen {
     this.mid = button('p-mid c', 'Pause', () => this.#toggle());
     this.volume = button('round mouse', 'Mute', () => this.#mute()); this.full = button('round', 'Full screen', () => this.#fullscreen());
     const buttons = el('div', 'p-buttons c', this.volume, button('round', 'Subtitles, sound and settings', () => this.#open(true), icon('tune')), this.full);
-    this.top = el('div', 'p-top', button('round c', 'Close', () => this.close(), icon('back')), el('div', 'p-what c', el('h2', 'p-title', this.r.title || 'Film'), this.line = el('div', 'p-line', this.r.line || '')),
+    this.top = el('div', 'p-top', button('round c', 'Close', () => this.close(), icon('back')), el('div', 'p-what c', this.name = el('h2', 'p-title', this.r.title || 'Film'), this.line = el('div', 'p-line', this.r.line || '')),
       el('div', 'p-corner', el('div', 'p-ends', end('now', 'left'), end('half', 'half'), end('end', 'full')), buttons));
     this.wait = el('div', 'p-wait', 'loading…'); this.subLow = el('div', 'subs low'); this.subTop = el('div', 'subs top');
     this.undo = button('p-undo', 'Go back to where you were', () => this.#goBack(), icon('undo', 18), this.undoWord = el('span'));
+    this.offer = button('p-offer', '', () => this.#takeOffer()); this.offer.title = ''; this.up = el('div', 'p-next'); this.up.hidden = true; this.up.setAttribute('role', 'group'); this.up.ariaLabel = 'Up next';
     this.side = el('aside', 'p-panel'); this.side.ariaLabel = 'Player settings'; this.fail = el('div', 'p-fail'); this.fail.hidden = true; this.fail.setAttribute('role', 'alert');
-    this.root = el('div', 'player', v, el('div', 'cover'), el('div', 'shade up c'), el('div', 'shade low c'), this.subTop, this.subLow, this.top, this.low, this.mid, this.undo, this.wait, this.side, this.fail);
+    this.root = el('div', 'player', v, el('div', 'cover'), el('div', 'shade up c'), el('div', 'shade low c'), this.subTop, this.subLow, this.top, this.low, this.mid, this.undo, this.offer, this.up, this.wait, this.side, this.fail);
     this.root.tabIndex = -1; this.root.setAttribute('role', 'dialog'); this.root.ariaLabel = this.r.title || 'Player';
     this.root.classList.toggle('mouse', !this.touch);
     this.#look(); this.#icons(); this.#hands();
@@ -81,47 +94,61 @@ class Screen {
     if (this.touch) this.#fullscreen(true);
     this.ticks = setInterval(() => this.#tick(), 200); this.size = new ResizeObserver(() => this.#measure()); this.size.observe(this.low); this.size.observe(this.root);
     this.#show(); this.#awake(); this.#keysOnHeadphones();
-    this.subs.start(prefs.forTitle('text', this.titleId) ?? null);
-    this.r.subtitles?.((list) => this.subs.files(list), (why) => { log.add('subtitle add-ons: ' + why); });
-    await this.#load(this.r.from || 0);
+    await this.#begin();
   }
 
-  async #load(from) {
+  async #begin() {
+    const subs = this.subs; subs.start(prefs.forTitle('text', this.titleId) ?? null);
+    this.r.subtitles?.((list) => subs.files(list), (why) => { log.add('subtitle add-ons: ' + why); });
+    await this.#load(this.r.from || 0, true);
+  }
+
+  /** Another film or episode in the same player, so it stays full screen and needs no press. */
+  #change(r) {
+    this.loading = null; clearTimeout(this.commit); this.video.pause(); this.#fresh(r); this.root.classList.remove('shown', 'moving', 'canundo'); this.up.hidden = true; this.up.said = ''; this.#open(false);
+    this.name.textContent = this.root.ariaLabel = r.title || 'Film'; this.line.textContent = r.line || ''; this.shownLines = null; this.#look(); this.#lines(); this.#keysOnHeadphones(); this.#wait(true);
+    return this.#begin();
+  }
+
+  async #load(from, first) {
     const mine = this.loading = {}; this.fail.hidden = true; this.root.classList.remove('shown'); this.wait.textContent = 'loading…'; this.film?.close(); this.stopped = false;
     const film = this.film = new Film(this.video, (_, e) => { if (this.film === film) this.#failed(e); });
     try {
-      await film.open(this.r.url, (at, bytes) => this.subs.film.feed(at, bytes)); if (this.loading !== mine) return film.close();
+      await film.open(this.r.url, ((subs) => (at, bytes) => subs.film.feed(at, bytes))(this.subs)); if (this.loading !== mine) return film.close();
+      from = Number(await from) || 0; if (this.loading !== mine) return film.close();
       const p = film.picture, s = film.sound, before = prefs.forTitle('sound', this.titleId);
       const again = before && film.sounds.find((x) => x.plan && x.lang === before && !/comment/i.test(x.name || '')); if (again) film.sound = again;
       log.add(`opened in ${film.openedIn.toFixed(1)} s: ${film.kind}, ${pictureName(p.codec)} ${p.width}×${p.height}, ${film.sounds.map((x) => `${x.lang} ${soundName(x.codec)} ${channels(x.channels)}${x.plan ? x.plan.how === 'as it is' ? '' : ' (converted)' : ' (can\'t)'}`).join(', ') || 'no sound'}`);
       if (!this.r.line) this.line.textContent = [p.height > 1100 || p.width > 2000 ? '4K' : p.width > 1300 ? '1080p' : p.width > 1000 ? '720p' : `${p.height}p`, pictureName(p.codec), s && soundName(s.codec)].filter(Boolean).join(' · ');
       if (film.sounds.length && !film.sound) this.#say('No sound here: this browser can\'t play this film\'s kind');
-      from = from < film.length - 30 ? from : 0; await film.load(from); if (this.loading !== mine) return;
+      from = from < film.length - 30 ? from : 0; if (first && from > 5) { this.from = from; this.saved.at = from; this.#look(); } await film.load(from); if (this.loading !== mine) return;
       this.video.playbackRate = this.speed; this.#panel();
       await this.video.play().catch((e) => { if (e.name === 'NotAllowedError') { this.wait.textContent = 'press play'; this.#show(); } else if (e.name !== 'AbortError') throw e; });
     } catch (e) { if (this.loading === mine) this.#failed(e); }
   }
 
   #failed(e) {
-    if (this.closed || this.stopped) return; this.stopped = true; this.at = this.target ?? (this.video.currentTime || this.r.from || 0);
+    if (this.closed || this.stopped) return;
+    if (!this.shownOnce && this.r.spares?.length) { log.add(`that copy wouldn't start (${e.code || e.message || e}): trying another`); this.film?.close(); this.stopped = true; const [url, ...spares] = this.r.spares; this.#change({ ...this.r, url, spares }); return; }
+    this.stopped = true; this.at = this.target ?? (this.video.currentTime || (this.r.from > 0 ? this.r.from : 0)); this.#save();
     this.#wait(false); log.add(`stopped at ${clock(this.at)}: ${e.code || ''} ${e.message || e}`); console.error(e);
     const act = (name, go, main) => { const b = button(main ? 'main' : '', name, go, name); b.title = ''; return b; }, was = this.shownOnce;
     const kids = [el('p', '', e instanceof FilmError ? e.message : 'The film stopped: ' + (e.message || e))], row = el('div');
-    if (was || !['picture', 'blocked', 'browser'].includes(e.code)) row.append(act(was ? 'Carry on from ' + clock(this.at) : 'Try again', () => { this.fail.hidden = true; this.#load(this.at); }, true));
+    if (!this.r.nowhere && (was || !['picture', 'blocked', 'browser'].includes(e.code))) row.append(act(was ? 'Carry on from ' + clock(this.at) : 'Try again', () => { this.fail.hidden = true; this.#load(this.at); }, true));
     if (this.r.another) row.append(act('Another copy', () => this.close(), !row.children.length));
-    if (/Android/.test(navigator.userAgent)) { const a = el('a', '', 'Open in VLC'); const u = new URL(this.r.url); a.href = `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=video/*;package=org.videolan.vlc;end`; row.append(a); }
+    if (this.r.nowhere) { /* there's no copy to open */ } else if (/Android/.test(navigator.userAgent)) { const a = el('a', '', 'Open in VLC'); const u = new URL(this.r.url); a.href = `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=video/*;package=org.videolan.vlc;end`; row.append(a); }
     else row.append(act('Copy link for VLC', () => navigator.clipboard?.writeText(this.r.url).then(() => this.#say('Copied: in VLC, Media › Open network stream'), () => {})));
     row.append(act('Close', () => this.close())); this.fail.replaceChildren(...kids, row); this.fail.hidden = false; this.film?.close(); row.querySelector('button, a')?.focus();
   }
 
   close() {
-    if (this.closed) return; this.closed = true; this.loading = null; clearInterval(this.ticks); clearTimeout(this.commit); this.size?.disconnect(); for (const f of this.off) f();
+    if (this.closed) return; this.#save(); this.closed = true; this.loading = null; clearInterval(this.ticks); clearTimeout(this.commit); this.size?.disconnect(); for (const f of this.off) f();
     const at = this.stopped ? this.at : this.video.currentTime, length = this.film?.length || 0; this.film?.close(); this.lock?.release?.().catch(() => {});
     removeEventListener('popstate', this.onPop); if (!this.popped && history.state?.player) history.back();
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     if (navigator.mediaSession) for (const k of ['play', 'pause', 'seekbackward', 'seekforward']) try { navigator.mediaSession.setActionHandler(k, null); } catch { /* not known here */ }
     this.root.remove(); document.documentElement.style.overflow = ''; this.before?.focus?.(); log.add(`closed at ${clock(at)}`);
-    this.done({ at, length, watched: this.watched });
+    this.done({ at, length, watched: this.watched, r: this.r, saving: this.saving });
   }
 
   async #awake() { try { this.lock = await navigator.wakeLock?.request('screen'); } catch { /* the film itself usually keeps it on */ } }
@@ -144,17 +171,17 @@ class Screen {
 
   #hands() {
     this.off = []; const v = this.video, on = (e, w, f, o) => this.#listen(e, w, f, o);
-    on(v, 'play', () => { this.#icons(); this.#show(); }); on(v, 'pause', () => { this.#icons(); if (!this.closed) this.#show(); });
+    on(v, 'play', () => { this.#icons(); this.#show(); }); on(v, 'pause', () => { this.#icons(); if (this.closed) return; this.#show(); clearTimeout(this.saveSoon); this.saveSoon = setTimeout(() => { if (v.paused && !this.closed) this.#save(); }, 1500); });
     on(v, 'playing', () => { this.shownOnce = true; this.root.classList.add('shown'); this.#wait(false); this.upAt = Date.now(); });
     on(v, 'waiting', () => this.#wait(true)); on(v, 'seeked', () => { this.target = null; this.root.classList.remove('moving'); if (v.readyState >= 2) this.root.classList.add('shown'); this.#tick(); });
-    on(v, 'volumechange', () => { prefs.set('volume', v.volume); prefs.set('muted', v.muted); this.#icons(); }); on(v, 'ended', () => { log.add('the end'); this.#show(); });
+    on(v, 'volumechange', () => { prefs.set('volume', v.volume); prefs.set('muted', v.muted); this.#icons(); }); on(v, 'ended', () => { log.add('the end'); this.#show(); this.#save(); if (this.count) { if (this.count.held) this.count.away = false; else this.#next(); } });
     on(v, 'error', () => { if (v.error && v.src) this.#failed(new FilmError('picture', 'The browser gave up on this film' + (v.error.message ? ': ' + v.error.message : '.'))); });
-    on(document, 'fullscreenchange', () => { this.#icons(); this.#show(); }); on(document, 'visibilitychange', () => { if (!document.hidden) this.#awake(); });
+    on(document, 'fullscreenchange', () => { this.#icons(); this.#show(); }); on(document, 'visibilitychange', () => { if (!document.hidden) this.#awake(); else this.#save(); }); on(window, 'pagehide', () => this.#save());
 
     // The picture. Touch: a tap shows or hides the controls, two at a side jump 10 seconds. Mouse: a click pauses, two fill the screen.
     let tap = 0;
     on(this.root, 'click', (e) => {
-      if (e.target.closest('.p-panel, .p-fail, .bar')) return;
+      if (e.target.closest('.p-panel, .p-fail, .p-next, .bar')) return;
       if (this.root.classList.contains('panelled')) return this.#open(false);
       const touch = e.pointerType ? e.pointerType !== 'mouse' : this.touch;
       if (tap) { clearTimeout(tap); tap = 0; if (!touch) return this.#fullscreen(); return this.#scrub(e.clientX < innerWidth / 2 ? -10 : 10); }
@@ -177,7 +204,7 @@ class Screen {
     if (this.closed || e.ctrlKey || e.metaKey || e.altKey) return;
     const panel = this.root.classList.contains('panelled'), k = e.key, act = {
       ' ': () => this.#toggle(), k: () => this.#toggle(), ArrowLeft: () => this.#scrub(e.shiftKey ? -60 : -10), ArrowRight: () => this.#scrub(e.shiftKey ? 60 : 10), j: () => this.#scrub(-10), l: () => this.#scrub(10),
-      ArrowUp: () => this.#louder(0.05), ArrowDown: () => this.#louder(-0.05), m: () => this.#mute(), f: () => this.#fullscreen(), c: () => this.#flipSubs(), s: () => this.#open(true), t: () => this.#keep(), Backspace: () => this.#goBack(), Home: () => this.#go(0),
+      ArrowUp: () => this.#louder(0.05), ArrowDown: () => this.#louder(-0.05), m: () => this.#mute(), f: () => this.#fullscreen(), c: () => this.#flipSubs(), s: () => this.#open(true), t: () => this.#keep(), i: () => this.#takeOffer(), n: () => { if (this.offerNow?.next || this.count) this.#next(); }, Backspace: () => this.#goBack(), Home: () => this.#go(0),
       Escape: () => this.close(),
     }[k.length === 1 ? k.toLowerCase() : k] || (/^\d$/.test(k) ? () => this.#go((this.film?.length || 0) * k / 10) : null);
     if (panel) { if (k === 'Escape' || k === 's') { e.preventDefault(); this.#open(false); } else if (k === 'ArrowDown' || k === 'ArrowUp') { const all = [...this.side.querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement); e.preventDefault(); all[clamp(i + (k === 'ArrowDown' ? 1 : -1), 0, all.length - 1)]?.focus(); } return; }
@@ -205,6 +232,45 @@ class Screen {
   }
   #goBack() { if (this.was != null) this.#go(this.was, true); }
 
+  // ── Your place, and what comes next ───────────────────────────────────────
+
+  /** Keeps your place on the account. Not for a look of a few seconds, and "watched" is only said once a sitting. */
+  #save(done) {
+    const length = this.film?.length || 0, at = this.stopped ? this.at : this.target ?? this.video.currentTime, s = this.saved; if (!this.r.save || !this.shownOnce || !length || !(at >= 0)) return;
+    const credits = creditsAt(this.parts); done ||= finished(at * 1000, length * 1000) || (credits != null && credits > length / 2 && at >= credits);
+    if (done ? s.done : at < 10 || this.watched < 5 || Math.abs(at - s.at) < 2) return;
+    this.saved = { at, when: Date.now(), done }; const r = this.r;
+    this.saving = r.save({ at, length, done }).then(() => log.add(done ? 'saved as watched' : 'place saved at ' + clock(at)), (e) => { log.add('place not saved: ' + e.message); if (this.r === r) { this.saved = { at: -1, when: Date.now(), done: false }; if (!this.closed) this.#say('Couldn\'t save your place: ' + e.message); } });
+  }
+
+  #takeOffer() { const o = this.offerNow; if (!o) return; if (o.next) return this.#next(); this.#go(o.to, true); this.#say(o.word + ' skipped'); }
+
+  /** Skip intro, Next episode, and the card that counts down to it. */
+  #offers(at, length) {
+    const up = this.root.classList.contains('on') || this.video.paused, busy = !this.shownOnce || this.target != null || this.stopped || this.turned || this.root.classList.contains('panelled');
+    const skip = !busy && skipAt(this.parts, at); let o = skip ? { to: skip.end, word: skip.kind === 'recap' ? 'Recap' : 'Intro', text: `Skip ${skip.kind} ›` } : null;
+    if (this.r.next && length >= 300) {
+      const said = creditsAt(this.parts), credits = said != null && said > length / 2 ? said : length - 25;
+      if (at >= credits - 60 && !this.ready && !busy) this.#ready();
+      if (!busy && at >= credits) this.count ??= { left: COUNT, held: false }; else if (at < credits - 1 && this.count && this.target == null) this.count = null;
+      if (this.count && !busy) { const c = this.count, now = Date.now(); if (!this.video.paused && !c.held && c.tick) c.left -= Math.min(1, (now - c.tick) / 1000); c.tick = now; if (c.left <= 0) return this.#next(); }
+      if (!o && !busy && !this.count && up && at >= credits - Math.min(480, credits * 0.15)) o = { next: true, text: 'Next episode ›' };
+    }
+    this.offerNow = o; this.root.classList.toggle('offering', !!o); if (o && this.offer.textContent !== o.text) this.offer.textContent = this.offer.ariaLabel = o.text;
+    const c = this.count, show = !!c && !c.away && !busy; if (this.up.hidden === show) { this.up.hidden = !show; }
+    if (show) { const text = c.held ? 'Up next' : `Up next in ${Math.max(1, Math.ceil(c.left))}`; if (this.up.said !== this.r.id) { this.up.said = this.r.id; const b = (t, act, main) => { const x = button(main ? 'main' : '', t, act, t); x.title = ''; return x; };
+      this.up.replaceChildren(this.upWord = el('span'), el('strong', '', this.r.next.title), el('div', '', b('Play now', () => this.#next(), true), b('Watch the credits', () => { if (this.count) { this.count.held = this.count.away = true; this.root.focus(); } }))); }
+      if (this.upWord.textContent !== text) this.upWord.textContent = text; }
+  }
+
+  #ready() { const mine = this.ready = this.r.next.get(); mine.catch((e) => { log.add('next episode: ' + e.message); if (this.ready === mine) this.failedNext = true; }); this.failedNext = false; return mine; }
+  async #next() {
+    if (this.turned || !this.r.next || this.closed) return; this.turned = true; this.count = null; this.#save(true); const r = this.r;
+    this.video.pause(); this.root.classList.remove('shown', 'offering'); this.up.hidden = true; clearTimeout(this.waitSoon); this.wait.textContent = r.next.title + '…'; this.wait.hidden = false; this.root.classList.add('waiting'); log.add('next episode');
+    try { const n = await (this.ready && !this.failedNext ? this.ready : this.#ready()); if (this.closed || this.r !== r) return; await this.#change(n); }
+    catch (e) { if (this.closed || this.r !== r) return; this.shownOnce = false; this.r = { ...r, spares: null, save: null, next: null, nowhere: true }; this.#failed(new FilmError('gone', e.message)); }
+  }
+
   // ── What's on screen ──────────────────────────────────────────────────────
 
   #show() { this.upAt = Date.now(); this.#measure(); this.root.classList.add('on'); }
@@ -228,7 +294,7 @@ class Screen {
     gone.style.width = handle.style.left = pc(part); ready.style.width = pc(length ? (v.currentTime + (this.film?.pictureIn ? Math.max(0, this.film.ready) : 0)) / length : 0);
     start.hidden = this.from < 0 || !length; start.style.left = pc(this.from / length); const spot = this.target != null ? v.currentTime : this.root.classList.contains('canundo') ? this.was : null; was.hidden = spot == null; if (spot != null) was.style.left = pc(spot / length);
     this.bar.ariaValueMax = String(Math.round(length)); this.bar.ariaValueNow = String(Math.round(at)); this.bar.ariaValueText = clock(at);
-    this.#lines();
+    this.#lines(); this.#offers(v.currentTime, length); if (this.shownOnce && !v.paused && now - this.saved.when > SAVE_EVERY) this.#save();
     if (now - (this.noted || 0) > 60_000 && this.shownOnce) { this.noted = now; const q = v.getVideoPlaybackQuality?.(); log.add(`at ${clock(v.currentTime)}: ${Math.round(this.film?.ready || 0)} s ready, ${Math.round((this.film?.link?.bytes || 0) / 1048576)} MB read, ${q ? `${q.droppedVideoFrames} of ${q.totalVideoFrames} pictures skipped` : ''}${performance.memory ? `, ${Math.round(performance.memory.usedJSHeapSize / 1048576)} MB of memory` : ''}`); }
   }
 
@@ -276,7 +342,7 @@ class Screen {
     const WAYS = ['on', 'on, kept dimmed', 'off']; for (const [k, name] of TIMES) { const i = hidden.includes(k) ? 2 : kept.includes(k) ? 1 : 0, to = (n) => () => { n = (n + 3) % 3; prefs.set('hidden', n === 2 ? [...hidden.filter((x) => x !== k), k] : hidden.filter((x) => x !== k)); prefs.set('kept', n === 1 ? [...kept.filter((x) => x !== k), k] : kept.filter((x) => x !== k)); again(); }; step(name, WAYS[i], to(i - 1), to(i + 1)); }
 
     head('This sitting'); out.push(el('p', '', (this.from >= 0 ? `Resumed from ${clock(this.from)} · ` : '') + clock(this.watched) + ' watched'));
-    if (!this.touch) { head('Keys'); out.push(el('p', '', 'Space pauses · ← → jump 10 s, with Shift a minute · ↑ ↓ volume · M mute · C subtitles · F full screen · T times kept · S settings · Backspace goes back after a jump')); }
+    if (!this.touch) { head('Keys'); out.push(el('p', '', 'Space pauses · ← → jump 10 s, with Shift a minute · ↑ ↓ volume · M mute · C subtitles · F full screen · I skips an intro · N next episode · T times kept · S settings · Backspace goes back after a jump')); }
     head('If something\'s wrong'); pick('copy the debug log', null, () => navigator.clipboard?.writeText(navigator.userAgent + '\n' + log.text()).then(() => this.#say('Debug log copied'), () => this.#say('Couldn\'t copy it')));
 
     this.side.replaceChildren(...out); this.side.scrollTop = top; if (hadAt >= 0) this.side.querySelectorAll('button')[hadAt]?.focus({ preventScroll: true });

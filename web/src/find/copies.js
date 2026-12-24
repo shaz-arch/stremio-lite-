@@ -9,3 +9,13 @@ export function said(s) {
   const head = [height, picture, sound, bytes && (bytes / 1e9).toFixed(1) + ' GB'].filter(Boolean).join(' · ') || String(s.name || 'Copy').split('\n')[0];
   return { head, rank, file: s.behaviorHints?.filename || String(s.description || s.title || s.name || '').split('\n')[0] };
 }
+
+/** Torrentio's links turn web pages away (seen 23 Dec 2026), though the same files from AIOStreams don't. */
+export const shut = (c) => Number(/(^|\.)torrentio\.strem\.fun$/.test(new URL(c.s.url).hostname));
+
+/** Copies in the order to try them. After [last]: the same release first, then the same size and kind of picture. */
+export function inOrder(found, last = null) {
+  const group = last?.s.behaviorHints?.bingeGroup, team = (c) => /-([a-z0-9]{2,})(?:\.\w{2,4})?$/i.exec(c.file || '')?.[1]?.toLowerCase(), look = (c) => c.head.split(' · ').slice(0, 2).join();
+  const near = (c) => !last ? 0 : (group && c.s.behaviorHints?.bingeGroup === group ? 8 : 0) + (c.from === last.from ? 1 : 0) + (look(c) === look(last) ? 2 : 0) + (team(c) && team(c) === team(last) ? 2 : 0);
+  return [...found].sort((a, b) => shut(a) - shut(b) || near(b) - near(a) || b.rank - a.rank);
+}
