@@ -4,7 +4,7 @@ import { label, leftAt, nextAfter, played } from '../account/record.js';
 import { momentsOf } from '../account/moments.js';
 import { skips } from '../account/skips.js';
 import { change, record, streams, subtitles } from '../account/stremio.js';
-import { inOrder, said, shut } from '../find/copies.js';
+import { playable, said, shut } from '../find/copies.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const soon = (p, ms, or) => Promise.race([p, new Promise((r) => setTimeout(() => r(or()), ms))]);
@@ -27,5 +27,5 @@ export function sitting(t, video, copy, others = [], fromStart = false) {
 async function choose(t, video, last) {
   const found = [], group = last.s.behaviorHints?.bingeGroup;
   await new Promise((done, fail) => { streams(t.type, video, (name, list) => { found.push(...list.map((s) => ({ s, from: name, ...said(s) }))); if (group && list.some((s) => s.behaviorHints?.bingeGroup === group && !shut({ s }))) done(); }).then(done, fail); });
-  const good = inOrder(found, last).filter((c) => !shut(c)); if (!good.length) throw new Error('No copy of the next episode that this page can play. Pick it from the list to see what there is.'); return good;
+  const good = playable(found, last); if (!good.length) throw new Error('No copy of the next episode that this page can play. Pick it from the list to see what there is.'); return good;
 }

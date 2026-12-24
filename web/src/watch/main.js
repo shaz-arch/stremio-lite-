@@ -1,3 +1,6 @@
+// This was the player's page until the app was here; it's kept for testing at ?plain.
+if (!location.search.includes('plain')) location.replace('../');
+
 import { finder } from '../find/finder.js';
 import { play } from '../player/screen.js';
 import { sitting } from './sitting.js';
