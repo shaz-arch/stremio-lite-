@@ -73,6 +73,13 @@
 .player .p-undo { position: absolute; left: var(--side); bottom: calc(var(--edge) + 34px); display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 16px; border-radius: 99px; background: rgb(14 11 7 / .9); border: 1px solid rgb(242 181 63 / .6); font: 15px/1.4 "JetBrains Mono", monospace; opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s, bottom .3s var(--ease); }
 .player .p-undo svg { color: var(--amber); } .player.canundo .p-undo { opacity: 1; visibility: visible; } .player.on .p-undo { bottom: calc(var(--low) + 14px); }
 
+/* Skip intro, Next episode, and the card for what's next. */
+.player .p-offer { position: absolute; right: var(--side); bottom: calc(var(--edge) + 40px); min-height: 48px; padding: 10px 20px; border-radius: 99px; background: rgb(14 11 7 / .9); border: 1px solid rgb(242 181 63 / .6); font: 600 16px/1.4 Inter, sans-serif; opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s, bottom .3s var(--ease); }
+.player.offering .p-offer { opacity: 1; visibility: visible; } .player.on .p-offer, .player.on .p-next { bottom: calc(var(--low) + 10px); }
+.p-next { position: absolute; right: var(--side); bottom: calc(var(--edge) + 40px); max-width: min(420px, 90vw); padding: 16px 18px; border-radius: 14px; background: rgb(14 11 7 / .94); border: 1px solid rgb(244 235 221 / .18); display: grid; gap: 4px; cursor: default; transition: bottom .3s var(--ease); }
+.p-next span { font: 14px/1.4 "JetBrains Mono", monospace; color: var(--amber); } .p-next strong { font: 700 18px/1.3 "Space Grotesk", sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-next div { display: flex; gap: 8px; margin-top: 8px; } .player .p-next button { min-height: 48px; padding: 8px 16px; border: 1px solid rgb(244 235 221 / .3); white-space: nowrap; } .player .p-next button.main { background: var(--amber); color: var(--on-amber); border-color: var(--amber); font-weight: 600; }
+
 .p-panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(360px, 100%); background: #0E0B07F5; overflow-y: auto; overscroll-behavior: contain; padding: max(16px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) 14px; transform: translateX(100%); visibility: hidden; transition: transform .28s var(--ease), visibility .28s; touch-action: pan-y; }
 .player.panelled .p-panel { transform: none; visibility: visible; }
 .p-panel .round { position: sticky; top: 0; margin-left: auto; background: #0E0B07; z-index: 1; } .p-panel .round + h3 { margin-top: -38px; }
