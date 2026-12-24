@@ -75,9 +75,10 @@ export class Previews {
   // ── The order, and the run ──
 
   #next() {
+    if (this.film.link.lost) return null;
     const open = (i) => i >= 0 && i < this.n && !this.done[i], f = this.focus;
     if (f != null) { const s = Math.floor(f / this.step), near = [...(this.way ? [0, 1, 2].map((j) => s + j * this.way) : []), s, s - 1, s + 1, s - 2, s + 2, s - 3, s + 3].find(open); if (near != null) return near; }
-    if (this.onlyMoving || this.busy()) return null;
+    if (this.onlyMoving || this.busy() || Date.now() < (this.quiet || 0)) return null;
     const p = Math.floor(this.where() / this.step); return coarse(Math.max(0, p - 1), Math.min(this.n - 1, p + 12)).find(open) ?? this.spread.find(open) ?? this.all.find(open) ?? null;
   }
 
@@ -88,7 +89,7 @@ export class Previews {
       let blob = null, bad = null;
       try { const k = await this.get(i * this.step); if (Math.abs(k.at - i * this.step) <= Math.max(12, this.step * 0.6)) { if (!seen.has(k.id)) { const b = await k.bytes(); if (b) seen.set(k.id, await this.#turn(b)); } blob = seen.get(k.id) || null; } } catch (e) { bad = e; }
       if (this.over) return;
-      if (bad) { if (++misses >= 8) throw bad; if (!again.has(i)) { again.add(i); await sleep(500); continue; } } else misses = 0;
+      if (bad) { if (++misses >= 8) throw bad; log.add(`previews: missed one (${bad.message || bad})`); this.quiet = Date.now() + 1000 * 2 ** misses; if (!again.has(i)) { again.add(i); await sleep(500); continue; } } else misses = 0;
       this.done[i] = true; this.made++; if (blob) { this.pictures[i] = blob; fresh++; } this.changed(i);
       // On mobile data, a heavy film's are only made where you move.
       const line = navigator.connection; if (fresh === 6 && !this.onlyMoving && (line?.type === 'cellular' || line?.saveData)) { const mb = (this.bytes - began) / 6 * this.n / 1048576; if (mb > 40) { this.onlyMoving = true; this.note = 'previews where you move (mobile data)'; log.add(`previews: on mobile data, only where you move (all of them would be about ${Math.round(mb)} MB)`); this.changed(); } }

@@ -37,7 +37,7 @@ class Screen {
 
   /** What belongs to one film or episode, as it is before it starts. */
   #fresh(r) {
-    Object.assign(this, { r, watched: 0, from: r.from > 5 ? r.from : -1, target: null, was: null, upAt: 0, titleId: (r.id || '').split(':')[0], shownOnce: false, lastAt: undefined, lastSubs: null, allSubs: false, at: 0,
+    Object.assign(this, { r, watched: 0, from: r.from > 5 ? r.from : -1, target: null, was: null, upAt: 0, titleId: (r.id || '').split(':')[0], shownOnce: false, stoppedAt: null, mends: 0, lastAt: undefined, lastSubs: null, allSubs: false, at: 0,
       parts: [], moments: [], saved: { at: -1, when: Date.now(), done: false }, count: null, offerNow: null, ready: null, turned: false });
     this.small?.close(); this.small = null; Promise.resolve(r.moments?.list()).then((m) => this.#moments(r, m), (e) => log.add('moments: ' + e.message));
     const subs = this.subs = new Subtitles(() => { if (this.subs === subs) { this.#panel(); this.#lines(); } }, (m) => log.add(m));
@@ -48,15 +48,15 @@ class Screen {
 
   #build() {
     const v = this.video = el('video'); v.playsInline = true; v.volume = prefs.get('volume'); v.muted = prefs.get('muted');
-    const count = (k, sign) => { const hm = el('span'), s = el('span'), e = el('span', 't c ' + k, hm, el('span', 'secs', s), el('span', 'secs mins', el('span', '', 'm'))); if (sign) e.append(sign); this.t[k] = { e, hm, s }; return e; };
+    const count = (k, sign) => { const hm = el('span'), s = el('span'), e = el('span', 't c ' + k, hm, el('span', 'secs', s)); if (sign) e.append(sign); this.t[k] = { e, hm, s }; return e; };
     const end = (k, cls) => { const w = el('span'), e = el('span', 'c ' + k + (k === 'half' ? ' half-way' : ''), w, pie(cls)); this.t[k] = { e, hm: w }; return e; };
     this.t = {};
-    const length = el('span', 't c length'); this.t.length = { e: length, hm: length };
+    const length = el('span', 't c length'); this.t.length = { e: length, hm: length }; const from = el('span', 't c from'); this.t.from = { e: from, hm: from };
     this.bar = el('div', 'bar c', el('i'), el('i', 'ready'), el('i', 'gone'), el('u'), el('s'), el('b'), this.dots = el('div', 'marks'), this.peek = el('em', '', this.peekPic = el('img'), this.peekAt = el('span')));
     this.peekPic.alt = ''; this.peekPic.hidden = true; this.made = el('div', 'p-made c');
     Object.assign(this.bar, { tabIndex: 0, role: 'slider', ariaLabel: 'Where in the film', ariaValueMin: '0' });
     this.note = el('div', 'p-note c'); this.note.setAttribute('role', 'status');
-    this.times = el('div', 'p-times', el('div', '', count('from'), el('div', '', count('at'), length)), el('div', '', count('sitting', icon('history', 13)), count('left', pie('left'))));
+    this.times = el('div', 'p-times', el('div', '', this.t.from.e, el('div', '', count('at'), length)), el('div', '', count('sitting', icon('history', 13)), count('left', pie('left'))));
     this.low = el('div', 'p-low', this.note, this.bar, this.times);
     this.mid = button('p-mid c', 'Pause', () => this.#toggle());
     this.volume = button('round mouse', 'Mute', () => this.#mute()); this.full = button('round', 'Full screen', () => this.#fullscreen());
@@ -115,7 +115,7 @@ class Screen {
   }
 
   async #load(from, first) {
-    const mine = this.loading = {}; this.fail.hidden = true; this.root.classList.remove('shown'); this.wait.textContent = 'loading…'; this.film?.close(); this.stopped = false;
+    const mine = this.loading = {}; this.fail.hidden = true; this.root.classList.remove('shown', 'failed'); this.wait.textContent = 'loading…'; this.film?.close(); this.stopped = false;
     const film = this.film = new Film(this.video, (_, e) => { if (this.film === film) this.#failed(e); });
     try {
       await film.open(this.r.url, ((subs) => (at, bytes) => subs.film.feed(at, bytes))(this.subs)); if (this.loading !== mine) return film.close();
@@ -133,16 +133,22 @@ class Screen {
 
   #failed(e) {
     if (this.closed || this.stopped) return;
+    // Lost part way: the same copy again from where it was, then another copy, before asking you.
+    if (Date.now() - (this.mendedAt || 0) > 600_000) this.mends = 0;
+    if (this.shownOnce && ['lost', 'blocked', 'gone'].includes(e.code) && (!this.mends || (this.r.spares?.length && this.mends < 3))) {
+      const at = this.mends && this.stoppedAt != null && !this.video.currentTime ? this.stoppedAt : this.target ?? this.video.currentTime, spare = this.mends > 0; this.mends++; this.mendedAt = Date.now(); this.stoppedAt = at; log.add(`lost at ${clock(at)} (${e.message}): ${spare ? 'trying another copy' : 'opening it again'}`);
+      this.stopped = true; this.at = at; this.#save(); this.small?.close(); this.small = null; if (spare) { const [url, ...spares] = this.r.spares; this.r = { ...this.r, url, spares }; } this.#load(at); this.wait.textContent = spare ? 'trying another copy…' : 'reconnecting…'; this.wait.hidden = false; this.root.classList.add('waiting'); return;
+    }
     if (!this.shownOnce && this.r.spares?.length) { log.add(`that copy wouldn't start (${e.code || e.message || e}): trying another`); this.film?.close(); this.stopped = true; const [url, ...spares] = this.r.spares; this.#change({ ...this.r, url, spares }); return; }
-    this.stopped = true; this.at = this.target ?? (this.video.currentTime || (this.r.from > 0 ? this.r.from : 0)); this.#save();
+    this.stopped = true; this.at = this.target ?? (this.video.currentTime || this.stoppedAt || (this.r.from > 0 ? this.r.from : 0)); this.#save();
     this.#wait(false); log.add(`stopped at ${clock(this.at)}: ${e.code || ''} ${e.message || e}`); console.error(e);
     const act = (name, go, main) => { const b = button(main ? 'main' : '', name, go, name); b.title = ''; return b; }, was = this.shownOnce;
-    const kids = [el('p', '', e instanceof FilmError ? e.message : 'The film stopped: ' + (e.message || e))], row = el('div');
+    const kids = [el('p', '', this.mends && ['lost', 'blocked', 'gone'].includes(e.code) ? 'The connection to the film was lost.' : e instanceof FilmError ? e.message : 'The film stopped: ' + (e.message || e))], row = el('div');
     if (!this.r.nowhere && (was || !['picture', 'blocked', 'browser'].includes(e.code))) row.append(act(was ? 'Carry on from ' + clock(this.at) : 'Try again', () => { this.fail.hidden = true; this.#load(this.at); }, true));
     if (this.r.another) row.append(act('Another copy', () => this.close(), !row.children.length));
     if (this.r.nowhere) { /* there's no copy to open */ } else if (/Android/.test(navigator.userAgent)) { const a = el('a', '', 'Open in VLC'); const u = new URL(this.r.url); a.href = `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=video/*;package=org.videolan.vlc;end`; row.append(a); }
     else row.append(act('Copy link for VLC', () => navigator.clipboard?.writeText(this.r.url).then(() => this.#say('Copied: in VLC, Media › Open network stream'), () => {})));
-    row.append(act('Close', () => this.close())); this.fail.replaceChildren(...kids, row); this.fail.hidden = false; this.film?.close(); row.querySelector('button, a')?.focus();
+    row.append(act('Close', () => this.close())); this.fail.replaceChildren(...kids, row); this.fail.hidden = false; this.root.classList.add('failed'); this.film?.close(); row.querySelector('button, a')?.focus();
   }
 
   close() {
@@ -176,7 +182,7 @@ class Screen {
   #hands() {
     this.off = []; const v = this.video, on = (e, w, f, o) => this.#listen(e, w, f, o);
     on(v, 'play', () => { this.#icons(); this.#show(); }); on(v, 'pause', () => { this.#icons(); if (this.closed) return; this.#show(); clearTimeout(this.saveSoon); this.saveSoon = setTimeout(() => { if (v.paused && !this.closed) this.#save(); }, 1500); });
-    on(v, 'playing', () => { if (!this.shownOnce) setTimeout(() => this.#pictures(), 2000); this.shownOnce = true; this.root.classList.add('shown'); this.#wait(false); this.upAt = Date.now(); });
+    on(v, 'playing', () => { if (!this.small) setTimeout(() => this.#pictures(), 2000); this.shownOnce = true; this.root.classList.add('shown'); this.#wait(false); this.upAt = Date.now(); });
     on(v, 'waiting', () => this.#wait(true)); on(v, 'seeked', () => { this.target = null; this.small?.move(null); this.root.classList.remove('moving'); if (v.readyState >= 2) this.root.classList.add('shown'); this.#tick(); });
     on(v, 'volumechange', () => { prefs.set('volume', v.volume); prefs.set('muted', v.muted); this.#icons(); }); on(v, 'ended', () => { log.add('the end'); this.#show(); this.#save(); if (this.count) { if (this.count.held) this.count.away = false; else this.#next(); } });
     on(v, 'error', () => { if (v.error && v.src) this.#failed(new FilmError('picture', 'The browser gave up on this film' + (v.error.message ? ': ' + v.error.message : '.'))); });
@@ -319,13 +325,13 @@ class Screen {
   #say(m) { this.note.textContent = m; clearTimeout(this.noteGone); this.noteGone = setTimeout(() => { this.note.textContent = ''; }, 2500); this.#show(); }
 
   #tick() {
-    const v = this.video, length = this.film?.length || 0, now = Date.now(), at = this.target ?? v.currentTime, left = Math.max(0, Math.floor(length) - Math.floor(at)), part = length ? at / length : 0;
+    const v = this.video, length = this.film?.length || 0, now = Date.now(), at = this.stopped ? this.at : this.target ?? v.currentTime, left = Math.max(0, Math.floor(length) - Math.floor(at)), part = length ? at / length : 0;
     // Time really watched: only what played by itself, not what was jumped over.
     const moved = v.currentTime - (this.lastAt ?? v.currentTime); if (moved > 0 && moved < 2 && !v.seeking) this.watched += moved / this.speed; this.lastAt = v.currentTime;
     if (this.root.classList.contains('on') && now - this.upAt > STAY && !v.paused && !this.dragging && this.shownOnce && !this.root.contains(document.activeElement?.closest?.('.bar:focus-visible, .p-top button:focus-visible') || null)) this.#hide();
     this.root.classList.toggle('canundo', this.was != null && now - this.wasAt < BACK_FOR && !this.root.classList.contains('panelled'));
-    const put = (k, text) => { const t = this.t[k], i = t.s ? text.lastIndexOf(':') : text.length, a = text.slice(0, i), b = text.slice(i); if (t.hm.textContent !== a) t.hm.textContent = a; if (t.s && t.s.textContent !== b) t.s.textContent = b; if (t.s) t.e.classList.toggle('short', a.replace('-', '').indexOf(':') < 0); };
-    put('at', clock(at)); put('length', length ? (prefs.get('hidden').includes('at') ? '' : '\u00a0·\u00a0') + clock(length) : ''); put('left', length ? '-' + clock(left) : ''); if (this.from >= 0) { put('from', clock(this.from)); put('sitting', clock(this.watched)); }
+    const put = (k, text) => { const t = this.t[k], i = t.s ? text.lastIndexOf(':') : text.length, a = text.slice(0, i), b = text.slice(i); if (t.hm.textContent !== a) t.hm.textContent = a; if (t.s && t.s.textContent !== b) t.s.textContent = b; };
+    put('at', clock(at)); put('length', length ? (prefs.get('hidden').includes('at') ? '' : '\u00a0\u00a0·\u00a0\u00a0') + clock(length) : ''); put('left', length ? '-' + clock(left) : ''); if (this.from >= 0) { put('from', clock(this.from)); put('sitting', clock(this.watched)); }
     this.t.left.e.style.visibility = length ? '' : 'hidden';
     put('now', ofDay(now)); put('end', length ? ofDay(now + left * 1000 / this.speed) : ''); const half = length && at < length / 2; put('half', half ? ofDay(now + (length / 2 - at) * 1000 / this.speed) : '');
     this.t.half.e.style.display = half ? '' : 'none'; this.t.end.e.style.display = length ? '' : 'none'; this.root.style.setProperty('--part', part);

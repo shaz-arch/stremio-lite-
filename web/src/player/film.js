@@ -67,6 +67,7 @@ export class Film {
       if (this.link.status) return new FilmError('gone', `The site holding the film answered ${this.link.status}.`);
       return new FilmError('blocked', 'The site holding the film won\'t let a web page read it, or didn\'t answer.');
     }
+    if (this.link.lost) return new FilmError('lost', 'The connection to this copy was lost.');
     return new FilmError('file', 'Couldn\'t read this file: ' + (e && e.message || e));
   }
 

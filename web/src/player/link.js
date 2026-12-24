@@ -7,14 +7,14 @@ const SKIP = 1 << 20;
 
 export class Link {
   /** [passing]: shown every byte as it arrives, with where in the file it's from. */
-  constructor(url, passing = null) { this.passing = passing; this.url = url; this.at = url; this.bytes = 0; this.asks = 0; this.drops = 0; this.answered = false; this.status = 0; this.kept = null; this.total = 0; }
+  constructor(url, passing = null) { this.passing = passing; this.url = url; this.at = url; this.bytes = 0; this.asks = 0; this.drops = 0; this.answered = false; this.status = 0; this.kept = null; this.total = 0; /** Its connection has dropped and is being tried again. */ this.lost = false; }
 
   async #ask(headers) {
     const go = () => fetch(this.at, { headers, credentials: 'omit' });
-    this.asks++;
-    let r = await go();
-    // Where it led has run out: ask the link itself again.
-    if (!r.ok && r.status !== 416 && this.at !== this.url) { r.body?.cancel().catch(() => {}); this.at = this.url; r = await go(); }
+    this.asks++; const at = this.at;
+    let r = await go().catch((e) => { if (at === this.url) throw e; return null; });
+    // Where it led has run out (a refusal there often reaches a page only as "network error"): ask the link itself again.
+    if (at !== this.url && (!r || (!r.ok && r.status !== 416))) { r?.body?.cancel().catch(() => {}); this.at = this.url; r = await go(); }
     return r;
   }
 
@@ -46,7 +46,7 @@ export class Link {
             // One read at a time on a connection: if it was put down in the middle of one, that one is what comes next.
             c.next ??= c.reader.read(); const { done, value } = await c.next; if (over) return; c.next = null;
             if (done) { over = true; return to.close(); }
-            link.bytes += value.byteLength; const start = c.at; c.at += value.byteLength; link.passing?.(start, value);
+            link.lost = false; link.bytes += value.byteLength; const start = c.at; c.at += value.byteLength; link.passing?.(start, value);
             if (c.at <= from) continue;
             return to.enqueue(start < from ? value.subarray(from - start) : value);
           }
@@ -63,7 +63,8 @@ export class Link {
   /** Just these bytes, on a connection of their own: for the small pictures. */
   async bit(from, length, signal) {
     for (let go = 0; ; go++) {
-      const r = await fetch(go ? this.url : this.at, { headers: { range: `bytes=${from}-${from + length - 1}` }, credentials: 'omit', signal: AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : signal });
+      const at = go ? this.url : this.at, r = await fetch(at, { headers: { range: `bytes=${from}-${from + length - 1}` }, credentials: 'omit', signal: AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : signal }).catch((e) => { if (at === this.url || signal.aborted) throw e; return null; });
+      if (!r) continue;
       if (r.status === 206) { this.total ||= Number(/\/(\d+)$/.exec(r.headers.get('content-range') || '')?.[1]) || 0; return new Uint8Array(await r.arrayBuffer()); }
       r.body?.cancel().catch(() => {}); if (go || this.at === this.url) throw new Error(`the site answered ${r.status} for a part of the file`);
     }
@@ -75,5 +76,5 @@ export class Link {
   drop() { const k = this.kept; if (!k) return; this.#unkeep(); k.next?.catch(() => {}); k.reader.cancel().catch(() => {}); }
 
   /** A dropped connection is tried again, waiting longer each time; one that never answered isn't. */
-  retry = (before) => { if (!this.answered || before >= 6) return null; this.drops++; return Math.min(8, 0.5 * 2 ** before); };
+  retry = (before) => { if (!this.answered || before >= 6) return null; this.drops++; this.lost = true; return Math.min(8, 0.5 * 2 ** before); };
 }
