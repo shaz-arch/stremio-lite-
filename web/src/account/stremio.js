@@ -69,6 +69,19 @@ export async function streams(type, id, each) {
   return from.length;
 }
 
+/** Subtitle files the account's add-ons have for this title: [{ url, lang, from }], as they answer. */
+export async function subtitles(type, id, each) {
+  addons ??= (await ask('addonCollectionGet', { type: 'AddonCollectionGet', authKey: key, update: false })).addons;
+  let from = addons.filter((a) => /^https:/.test(a.transportUrl) && a.manifest && has(a.manifest, 'subtitles', type, id));
+  if (!from.length) from = [{ transportUrl: 'https://opensubtitles-v3.strem.io/manifest.json', manifest: { name: 'OpenSubtitles' } }];
+  await Promise.all(from.map(async (a) => {
+    try {
+      const d = await get(`${a.transportUrl.replace(/\/manifest\.json$/, '')}/subtitles/${type}/${encodeURIComponent(id)}.json`, {}, 25_000);
+      each(a.manifest.name, (d.subtitles || []).filter((s) => /^https:/.test(s.url || '')).map((s) => ({ url: s.url, lang: s.lang || '', from: a.manifest.name })), null);
+    } catch (e) { each(a.manifest.name, [], e.name === 'TimeoutError' ? 'didn\'t answer in time' : e.status ? e.message : 'won\'t answer a web page'); }
+  }));
+}
+
 const CINEMETA = 'https://v3-cinemeta.strem.io/';
 export async function search(words) {
   const one = (type) => get(`${CINEMETA}catalog/${type}/top/search=${encodeURIComponent(words)}.json`).then((d) => (d.metas || []).slice(0, 8), () => null);

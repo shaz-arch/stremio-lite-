@@ -1,7 +1,6 @@
 import { Film, FilmError } from '../player/film.js';
 import { abilities, channels, pictureName, soundName } from '../player/takes.js';
-import * as stremio from '../account/stremio.js';
-import { said } from './copies.js';
+import { finder } from '../find/finder.js';
 import { reach, reachSays, sample } from './reach.js';
 
 const $ = (id) => document.getElementById(id), video = $('video');
@@ -10,71 +9,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clock = (s) => { s = Math.max(0, Math.floor(s || 0)); const p = (n) => String(n).padStart(2, '0'); return `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; };
 const LONG = 30 * 60, NOTE = 'stremonino-web-player-test';
 
-// ── Signing in ──────────────────────────────────────────────────────────────
-
-function account(say = '', bad = false) {
-  const box = $('account'); box.replaceChildren();
-  const status = el('p', { className: bad ? 'bad' : 'dim', textContent: say, role: 'status' });
-  $('find').hidden = !stremio.signedIn();
-  if (stremio.signedIn()) { box.append(el('div', { className: 'row' }, el('span', { className: 'dim', textContent: 'Signed in to Stremio' }), el('button', { textContent: 'Sign out', onclick: () => { stremio.signOut(); location.reload(); } }))); return; }
-  const email = el('input', { type: 'email', autocomplete: 'username', required: true }), pass = el('input', { type: 'password', autocomplete: 'current-password', required: true });
-  const go = el('button', { className: 'main', textContent: 'Sign in' });
-  const form = el('form', { onsubmit: async (e) => { e.preventDefault(); go.disabled = true; try { await stremio.signIn(email.value.trim(), pass.value); account(); $('words').focus(); } catch (x) { account(x.message, true); } } },
-    el('label', { textContent: 'Stremio email' }, email), el('label', { textContent: 'Password' }, pass), el('div', { className: 'row' }, go));
-  const link = el('button', { type: 'button', textContent: 'Approve on Stremio\'s site instead', onclick: async () => {
-    link.disabled = true;
-    try {
-      const { link: at, done } = await stremio.signInByLink();
-      link.replaceWith(el('a', { href: at, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open Stremio and approve, then come back here' }));
-      await done; account();
-    } catch (x) { account(x.message, true); }
-  } });
-  box.append(el('h2', { textContent: 'Sign in to Stremio' }), form, link, status, el('p', { className: 'dim', textContent: 'Goes straight to Stremio. Your password isn\'t kept, and you\'re signed out when you close the tab.' }));
-}
-
-// ── Finding a copy ──────────────────────────────────────────────────────────
-
-let title = null, looking = 0;
-$('searchForm').onsubmit = async (e) => {
-  e.preventDefault(); const words = $('words').value.trim(), box = $('results'); if (!words) return;
-  $('words').blur(); box.replaceChildren(el('p', { className: 'dim', textContent: 'Searching…' }));
-  try {
-    const { films, shows } = await stremio.search(words); box.replaceChildren();
-    if (!films.length && !shows.length) box.append(el('p', { className: 'dim', textContent: 'Nothing found with that name.' }));
-    for (const [head, list, type] of [['Films', films, 'movie'], ['Shows', shows, 'series']]) if (list.length) {
-      box.append(el('h2', { textContent: head }), ...list.map((m) => el('button', { className: 'pick', onclick: () => chose(type, m) }, m.name, el('small', { textContent: m.releaseInfo || m.year || '' }))));
-    }
-  } catch (x) { box.replaceChildren(el('p', { className: 'bad', textContent: x.message })); }
-};
-function chose(type, m) {
-  title = { type, id: m.imdb_id || m.id, name: m.name }; $('results').replaceChildren(); $('copies').hidden = false; $('titleName').textContent = m.name;
-  $('episode').hidden = type !== 'series'; $('copyList').replaceChildren(); $('copiesSay').textContent = type === 'series' ? 'Choose an episode.' : '';
-  if (type === 'movie') copies(title.id);
-  $('titleName').scrollIntoView({ block: 'start' });
-}
-$('episode').onsubmit = (e) => { e.preventDefault(); copies(`${title.id}:${$('season').value}:${$('number').value}`); };
-
-/** Forty to choose from, a dozen of them kept for HEVC, which would otherwise all sit below the H.264 ones. */
-function shortlist(found) { const hevc = found.filter((c) => c.head.includes('HEVC') && !shut(c)).slice(0, 12); return [...found.filter((c) => !hevc.includes(c)).slice(0, 40 - hevc.length), ...hevc].sort((a, b) => found.indexOf(a) - found.indexOf(b)); }
-
-/** Torrentio's links turn web pages away (seen 23 Dec 2026), though the same files from AIOStreams don't. */
-const shut = (c) => Number(/(^|\.)torrentio\.strem\.fun$/.test(new URL(c.s.url).hostname));
-
-async function copies(id) {
-  const mine = ++looking, found = [], trouble = [], box = $('copyList'), say = $('copiesSay');
-  box.replaceChildren(); $('reach').hidden = true; say.textContent = 'Asking your add-ons…';
-  try {
-    const asked = await stremio.streams(title.type, id, (name, list, error) => {
-      if (mine !== looking) return;
-      if (error) trouble.push(`${name} ${error}`); found.push(...list.map((s) => ({ s, from: name, ...said(s) })));
-      found.sort((a, b) => shut(a) - shut(b) || b.rank - a.rank); say.textContent = `${found.length} copies so far…`;
-      box.replaceChildren(...shortlist(found).map((c) => el('button', { className: 'pick', onclick: () => test(c.s.url) }, c.head, el('small', { textContent: `${c.from}${shut(c) ? ' · a page can\'t read these' : ''}\n${c.file}` }))));
-    });
-    if (mine !== looking) return;
-    $('reach').hidden = !found.length; $('reach').onclick = () => readable(sample(found));
-    say.textContent = !asked ? 'None of your add-ons give streams for this.' : (found.length ? `${found.length} copies. Try one with H.264 and Dolby sound first, then one with HEVC.` : 'No copies that a web page can play.') + (trouble.length ? ' ' + trouble.join('. ') + '.' : '');
-  } catch (x) { if (mine === looking) say.textContent = x.message; }
-}
+const find = finder($('finder'), { picked: (url) => test(url), advice: 'Try one with H.264 and Dolby sound first, then one with HEVC.', check: (found) => readable(sample(found)) });
 $('linkForm').onsubmit = (e) => { e.preventDefault(); if (/^https?:/.test($('link').value.trim())) test($('link').value.trim()); };
 
 // ── The test ────────────────────────────────────────────────────────────────
@@ -91,7 +26,7 @@ const dropped = () => video.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0;
 /** Whether sound is really being decoded; null where the browser doesn't say. */
 const heard = () => 'webkitAudioDecodedByteCount' in video ? video.webkitAudioDecodedByteCount : null;
 
-function start() { film?.close(); film = null; video.removeAttribute('src'); video.load(); rows = new Map(); $('report').replaceChildren(); $('soundPick').hidden = true; $('controls').hidden = true; $('big').hidden = true; $('stage').hidden = false; $('screen').hidden = false; $('copies').hidden = true; $('find').hidden = true; $('stage').scrollIntoView({ block: 'start' }); return ++running; }
+function start() { film?.close(); film = null; video.removeAttribute('src'); video.load(); rows = new Map(); $('report').replaceChildren(); $('soundPick').hidden = true; $('controls').hidden = true; $('big').hidden = true; $('stage').hidden = false; $('screen').hidden = false; find.hide(); $('stage').scrollIntoView({ block: 'start' }); return ++running; }
 
 async function playing(mine) {
   try { await video.play(); } catch (e) {
@@ -176,7 +111,7 @@ $('bar').onchange = () => { dragging = false; if (isFinite(video.duration)) vide
 video.ontimeupdate = () => { if (dragging || !isFinite(video.duration)) return; $('bar').value = video.currentTime / video.duration * 1000; $('time').textContent = `${clock(video.currentTime)} / ${clock(video.duration)}`; };
 $('full').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (video.requestFullscreen) video.requestFullscreen().catch(() => {}); else video.webkitEnterFullscreen?.(); };
 $('sounds').onchange = () => film?.setSound(Number($('sounds').value));
-$('again').onclick = () => { running++; film?.close(); film = null; $('stage').hidden = true; $('find').hidden = !stremio.signedIn(); $('copies').hidden = !title; };
+$('again').onclick = () => { running++; film?.close(); film = null; $('stage').hidden = true; find.back(); };
 $('copy').onclick = async () => {
   const lines = [navigator.userAgent, ...[...$('abilities').children].map((d) => `${d.children[0].textContent}: ${d.children[1].textContent}`), '', $('verdict').textContent, ...[...rows].map(([k, v]) => `${k}: ${v.textContent}`)].join('\n');
   try { await navigator.clipboard.writeText(lines); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Couldn\'t copy: send a screenshot'; }
@@ -191,6 +126,5 @@ $('own').onclick = async () => {
   const pic = frames() > n, snd = h == null ? null : heard() > h; row('Browser\'s own way', `${pic ? 'Picture' : 'No picture'}, ${snd == null ? 'sound: listen' : snd ? 'sound' : 'no sound'}`, !pic || snd === false); verdict('That\'s the browser with no help from us.');
 };
 
-account();
 try { const n = JSON.parse(localStorage.getItem(NOTE)); if (n && !n.over) $('intro').textContent += ` Last time the browser closed the page after ${Math.floor(n.ran / 60)} min (${n.what}).`; if (n) localStorage.removeItem(NOTE); } catch { /* none */ }
 abilities().then((list) => $('abilities').replaceChildren(...list.map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v === 'converted' ? 'yes, converted in the page' : v })))));

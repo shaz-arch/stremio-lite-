@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pickSound } from '../src/player/takes.js';
-import { said } from '../src/player-test/copies.js';
+import { said } from '../src/find/copies.js';
 
 const s = (lang, name, how) => ({ lang, name, plan: how ? { how } : null });
 test('English sound first, not the commentary, and only one that plays', () => {

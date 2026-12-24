@@ -6,7 +6,8 @@ const KEEP = 10_000;
 const SKIP = 1 << 20;
 
 export class Link {
-  constructor(url) { this.url = url; this.at = url; this.bytes = 0; this.asks = 0; this.drops = 0; this.answered = false; this.status = 0; this.kept = null; }
+  /** [passing]: shown every byte as it arrives, with where in the file it's from. */
+  constructor(url, passing = null) { this.passing = passing; this.url = url; this.at = url; this.bytes = 0; this.asks = 0; this.drops = 0; this.answered = false; this.status = 0; this.kept = null; }
 
   async #ask(headers) {
     const go = () => fetch(this.at, { headers, credentials: 'omit' });
@@ -44,7 +45,7 @@ export class Link {
             // One read at a time on a connection: if it was put down in the middle of one, that one is what comes next.
             c.next ??= c.reader.read(); const { done, value } = await c.next; if (over) return; c.next = null;
             if (done) { over = true; return to.close(); }
-            link.bytes += value.byteLength; const start = c.at; c.at += value.byteLength;
+            link.bytes += value.byteLength; const start = c.at; c.at += value.byteLength; link.passing?.(start, value);
             if (c.at <= from) continue;
             return to.enqueue(start < from ? value.subarray(from - start) : value);
           }

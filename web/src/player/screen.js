@@ -1,0 +1,284 @@
+// The player's screen: Modern's look and habits, with touch on a phone and a mouse and keyboard on a PC.
+
+import { Film, FilmError } from './film.js';
+import { icon, pie } from './icons.js';
+import { log } from './log.js';
+import { DIMS, FITS, prefs, SETS, setOf, SIZES, SPEEDS, TIMES } from './prefs.js';
+import { english, remember, Subtitles, whole, words } from './subs.js';
+import { channels, pictureName, soundName } from './takes.js';
+import { clock, language, ofDay } from './words.js';
+
+const el = (tag, cls = '', ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
+const button = (cls, name, act, ...kids) => { const b = el('button', cls, ...kids); b.type = 'button'; b.ariaLabel = name; b.title = name; b.onclick = (e) => { e.stopPropagation(); act(); }; return b; };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/** How long the controls stay up by themselves, and how far a jump must be to be offered a way back (seconds). */
+const STAY = 3500, FAR = 60, BACK_FOR = 8000;
+
+/**
+ * Opens the player over the page and plays [r]: { url, title, line, id, type, from, subtitles(each), another() }.
+ * Must be called from a press, so the phone lets it fill the screen. Settles when it's closed, with where it got to.
+ */
+export function play(r) { return new Promise((done) => { new Screen(r, done).start(); }); }
+
+class Screen {
+  constructor(r, done) {
+    this.r = r; this.done = done; this.touch = matchMedia('(hover: none), (pointer: coarse)').matches;
+    this.watched = 0; this.from = r.from > 5 ? r.from : -1; this.target = null; this.was = null; this.upAt = 0; this.speed = 1; this.titleId = (r.id || '').split(':')[0];
+    this.subs = new Subtitles(() => { this.#panel(); this.#lines(); }, (m) => log.add(m));
+    this.#build();
+  }
+
+  // ── Laying it out ─────────────────────────────────────────────────────────
+
+  #build() {
+    const v = this.video = el('video'); v.playsInline = true; v.volume = prefs.get('volume'); v.muted = prefs.get('muted');
+    const count = (k, sign) => { const hm = el('span'), s = el('span'), e = el('span', 't c ' + k, hm, el('span', 'secs', s), el('span', 'secs mins', el('span', '', 'm'))); if (sign) e.append(sign); this.t[k] = { e, hm, s }; return e; };
+    const end = (k, cls) => { const w = el('span'), e = el('span', 'c ' + k + (k === 'half' ? ' half-way' : ''), w, pie(cls)); this.t[k] = { e, hm: w }; return e; };
+    this.t = {};
+    const length = el('span', 't c length'); this.t.length = { e: length, hm: length };
+    this.bar = el('div', 'bar c', el('i'), el('i', 'ready'), el('i', 'gone'), el('u'), el('s'), el('b'), el('em'));
+    Object.assign(this.bar, { tabIndex: 0, role: 'slider', ariaLabel: 'Where in the film', ariaValueMin: '0' });
+    this.note = el('div', 'p-note c'); this.note.setAttribute('role', 'status');
+    this.times = el('div', 'p-times', el('div', '', count('from'), el('div', '', count('at'), length)), el('div', '', count('sitting', icon('history', 13)), count('left', pie('left'))));
+    this.low = el('div', 'p-low', this.note, this.bar, this.times);
+    this.mid = button('p-mid c', 'Pause', () => this.#toggle());
+    this.volume = button('round mouse', 'Mute', () => this.#mute()); this.full = button('round', 'Full screen', () => this.#fullscreen());
+    const buttons = el('div', 'p-buttons c', this.volume, button('round', 'Subtitles, sound and settings', () => this.#open(true), icon('tune')), this.full);
+    this.top = el('div', 'p-top', button('round c', 'Close', () => this.close(), icon('back')), el('div', 'p-what c', el('h2', 'p-title', this.r.title || 'Film'), this.line = el('div', 'p-line', this.r.line || '')),
+      el('div', 'p-corner', el('div', 'p-ends', end('now', 'left'), end('half', 'half'), end('end', 'full')), buttons));
+    this.wait = el('div', 'p-wait', 'loading…'); this.subLow = el('div', 'subs low'); this.subTop = el('div', 'subs top');
+    this.undo = button('p-undo', 'Go back to where you were', () => this.#goBack(), icon('undo', 18), this.undoWord = el('span'));
+    this.side = el('aside', 'p-panel'); this.side.ariaLabel = 'Player settings'; this.fail = el('div', 'p-fail'); this.fail.hidden = true; this.fail.setAttribute('role', 'alert');
+    this.root = el('div', 'player', v, el('div', 'cover'), el('div', 'shade up c'), el('div', 'shade low c'), this.subTop, this.subLow, this.top, this.low, this.mid, this.undo, this.wait, this.side, this.fail);
+    this.root.tabIndex = -1; this.root.setAttribute('role', 'dialog'); this.root.ariaLabel = this.r.title || 'Player';
+    this.root.classList.toggle('mouse', !this.touch);
+    this.#look(); this.#icons(); this.#hands();
+  }
+
+  #look() {
+    const hidden = prefs.get('hidden'), kept = prefs.get('kept'), st = this.root.style;
+    for (const [k, { e }] of Object.entries(this.t)) { e.hidden = hidden.includes(k); e.classList.toggle('kept', kept.includes(k)); }
+    this.t.from.e.hidden ||= this.from < 0; this.t.sitting.e.hidden ||= this.from < 0;
+    this.bar.classList.toggle('kept', kept.includes('bar')); this.root.classList.toggle('barkept', kept.includes('bar'));
+    st.setProperty('--dim', prefs.get('dim') / 100); st.setProperty('--subs', SIZES[prefs.get('subSize')][0]); st.setProperty('--raise', prefs.get('subRaise'));
+    this.video.style.objectFit = FITS[prefs.get('fit')][0]; this.#tick();
+  }
+
+  #icons() {
+    const v = this.video, set = (b, name, i, size) => { if (b.is === i) return; b.is = i; b.replaceChildren(icon(i, size)); b.ariaLabel = b.title = name; };
+    set(this.mid, v.paused ? 'Play' : 'Pause', v.paused ? 'play' : 'pause', 36);
+    set(this.volume, v.muted || !v.volume ? 'Sound on' : 'Mute', v.muted || !v.volume ? 'mute' : 'sound');
+    set(this.full, document.fullscreenElement ? 'Leave full screen' : 'Full screen', document.fullscreenElement ? 'small' : 'full');
+  }
+
+  // ── Starting, stopping, going wrong ───────────────────────────────────────
+
+  async start() {
+    document.body.append(this.root); document.documentElement.style.overflow = 'hidden'; this.before = document.activeElement; this.root.focus();
+    // The phone's Back closes the player rather than leaving the page.
+    history.pushState({ player: true }, ''); this.onPop = () => { this.popped = true; this.close(); }; addEventListener('popstate', this.onPop);
+    if (this.touch) this.#fullscreen(true);
+    this.ticks = setInterval(() => this.#tick(), 200); this.size = new ResizeObserver(() => this.#measure()); this.size.observe(this.low); this.size.observe(this.root);
+    this.#show(); this.#awake(); this.#keysOnHeadphones();
+    this.subs.start(prefs.forTitle('text', this.titleId) ?? null);
+    this.r.subtitles?.((list) => this.subs.files(list), (why) => { log.add('subtitle add-ons: ' + why); });
+    await this.#load(this.r.from || 0);
+  }
+
+  async #load(from) {
+    const mine = this.loading = {}; this.fail.hidden = true; this.root.classList.remove('shown'); this.wait.textContent = 'loading…'; this.film?.close(); this.stopped = false;
+    const film = this.film = new Film(this.video, (_, e) => { if (this.film === film) this.#failed(e); });
+    try {
+      await film.open(this.r.url, (at, bytes) => this.subs.film.feed(at, bytes)); if (this.loading !== mine) return film.close();
+      const p = film.picture, s = film.sound, before = prefs.forTitle('sound', this.titleId);
+      const again = before && film.sounds.find((x) => x.plan && x.lang === before && !/comment/i.test(x.name || '')); if (again) film.sound = again;
+      log.add(`opened in ${film.openedIn.toFixed(1)} s: ${film.kind}, ${pictureName(p.codec)} ${p.width}×${p.height}, ${film.sounds.map((x) => `${x.lang} ${soundName(x.codec)} ${channels(x.channels)}${x.plan ? x.plan.how === 'as it is' ? '' : ' (converted)' : ' (can\'t)'}`).join(', ') || 'no sound'}`);
+      if (!this.r.line) this.line.textContent = [p.height > 1100 || p.width > 2000 ? '4K' : p.width > 1300 ? '1080p' : p.width > 1000 ? '720p' : `${p.height}p`, pictureName(p.codec), s && soundName(s.codec)].filter(Boolean).join(' · ');
+      if (film.sounds.length && !film.sound) this.#say('No sound here: this browser can\'t play this film\'s kind');
+      from = from < film.length - 30 ? from : 0; await film.load(from); if (this.loading !== mine) return;
+      this.video.playbackRate = this.speed; this.#panel();
+      await this.video.play().catch((e) => { if (e.name === 'NotAllowedError') { this.wait.textContent = 'press play'; this.#show(); } else if (e.name !== 'AbortError') throw e; });
+    } catch (e) { if (this.loading === mine) this.#failed(e); }
+  }
+
+  #failed(e) {
+    if (this.closed || this.stopped) return; this.stopped = true; this.at = this.target ?? (this.video.currentTime || this.r.from || 0);
+    this.#wait(false); log.add(`stopped at ${clock(this.at)}: ${e.code || ''} ${e.message || e}`); console.error(e);
+    const act = (name, go, main) => { const b = button(main ? 'main' : '', name, go, name); b.title = ''; return b; }, was = this.shownOnce;
+    const kids = [el('p', '', e instanceof FilmError ? e.message : 'The film stopped: ' + (e.message || e))], row = el('div');
+    if (was || !['picture', 'blocked', 'browser'].includes(e.code)) row.append(act(was ? 'Carry on from ' + clock(this.at) : 'Try again', () => { this.fail.hidden = true; this.#load(this.at); }, true));
+    if (this.r.another) row.append(act('Another copy', () => this.close(), !row.children.length));
+    if (/Android/.test(navigator.userAgent)) { const a = el('a', '', 'Open in VLC'); const u = new URL(this.r.url); a.href = `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=video/*;package=org.videolan.vlc;end`; row.append(a); }
+    else row.append(act('Copy link for VLC', () => navigator.clipboard?.writeText(this.r.url).then(() => this.#say('Copied: in VLC, Media › Open network stream'), () => {})));
+    row.append(act('Close', () => this.close())); this.fail.replaceChildren(...kids, row); this.fail.hidden = false; this.film?.close(); row.querySelector('button, a')?.focus();
+  }
+
+  close() {
+    if (this.closed) return; this.closed = true; this.loading = null; clearInterval(this.ticks); clearTimeout(this.commit); this.size?.disconnect(); for (const f of this.off) f();
+    const at = this.stopped ? this.at : this.video.currentTime, length = this.film?.length || 0; this.film?.close(); this.lock?.release?.().catch(() => {});
+    removeEventListener('popstate', this.onPop); if (!this.popped && history.state?.player) history.back();
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (navigator.mediaSession) for (const k of ['play', 'pause', 'seekbackward', 'seekforward']) try { navigator.mediaSession.setActionHandler(k, null); } catch { /* not known here */ }
+    this.root.remove(); document.documentElement.style.overflow = ''; this.before?.focus?.(); log.add(`closed at ${clock(at)}`);
+    this.done({ at, length, watched: this.watched });
+  }
+
+  async #awake() { try { this.lock = await navigator.wakeLock?.request('screen'); } catch { /* the film itself usually keeps it on */ } }
+
+  async #fullscreen(only) {
+    try {
+      if (document.fullscreenElement) { if (!only) await document.exitFullscreen(); return; }
+      if (this.root.requestFullscreen) { await this.root.requestFullscreen({ navigationUI: 'hide' }); if (this.touch) await screen.orientation?.lock?.('landscape').catch(() => {}); } else if (!only) this.video.webkitEnterFullscreen?.();
+    } catch { /* it plays in the page */ }
+  }
+
+  #keysOnHeadphones() {
+    const m = navigator.mediaSession; if (!m) return;
+    try { m.metadata = new MediaMetadata({ title: this.r.title || 'Stremonino', artist: 'Stremonino' }); m.setActionHandler('play', () => this.video.play()); m.setActionHandler('pause', () => this.video.pause()); m.setActionHandler('seekbackward', () => this.#scrub(-10)); m.setActionHandler('seekforward', () => this.#scrub(10)); } catch { /* some of them aren't known here */ }
+  }
+
+  // ── Hands ─────────────────────────────────────────────────────────────────
+
+  #listen(on, what, f, o) { on.addEventListener(what, f, o); this.off.push(() => on.removeEventListener(what, f, o)); }
+
+  #hands() {
+    this.off = []; const v = this.video, on = (e, w, f, o) => this.#listen(e, w, f, o);
+    on(v, 'play', () => { this.#icons(); this.#show(); }); on(v, 'pause', () => { this.#icons(); if (!this.closed) this.#show(); });
+    on(v, 'playing', () => { this.shownOnce = true; this.root.classList.add('shown'); this.#wait(false); this.upAt = Date.now(); });
+    on(v, 'waiting', () => this.#wait(true)); on(v, 'seeked', () => { this.target = null; this.root.classList.remove('moving'); if (v.readyState >= 2) this.root.classList.add('shown'); this.#tick(); });
+    on(v, 'volumechange', () => { prefs.set('volume', v.volume); prefs.set('muted', v.muted); this.#icons(); }); on(v, 'ended', () => { log.add('the end'); this.#show(); });
+    on(v, 'error', () => { if (v.error && v.src) this.#failed(new FilmError('picture', 'The browser gave up on this film' + (v.error.message ? ': ' + v.error.message : '.'))); });
+    on(document, 'fullscreenchange', () => { this.#icons(); this.#show(); }); on(document, 'visibilitychange', () => { if (!document.hidden) this.#awake(); });
+
+    // The picture. Touch: a tap shows or hides the controls, two at a side jump 10 seconds. Mouse: a click pauses, two fill the screen.
+    let tap = 0;
+    on(this.root, 'click', (e) => {
+      if (e.target.closest('.p-panel, .p-fail, .bar')) return;
+      if (this.root.classList.contains('panelled')) return this.#open(false);
+      const touch = e.pointerType ? e.pointerType !== 'mouse' : this.touch;
+      if (tap) { clearTimeout(tap); tap = 0; if (!touch) return this.#fullscreen(); return this.#scrub(e.clientX < innerWidth / 2 ? -10 : 10); }
+      tap = setTimeout(() => { tap = 0; if (!touch) this.#toggle(); else if (this.root.classList.contains('on')) this.#hide(); else this.#show(); }, touch ? 230 : 200);
+    });
+    on(this.root, 'pointermove', (e) => { if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) { this.touch = false; this.root.classList.add('mouse'); this.#show(); } });
+    on(this.root, 'pointerleave', (e) => { if (e.pointerType === 'mouse' && !v.paused) this.#hide(); });
+    on(this.root, 'focusin', (e) => { if (e.target !== this.root) this.#show(); });
+
+    // The bar.
+    const spot = (e) => { const b = this.bar.getBoundingClientRect(); return clamp((e.clientX - b.left) / b.width, 0, 1) * (this.film?.length || 0); };
+    on(this.bar, 'pointerdown', (e) => { if (!this.film?.length || e.button) return; this.bar.setPointerCapture(e.pointerId); this.dragging = true; this.#aim(spot(e)); });
+    on(this.bar, 'pointermove', (e) => { const em = this.bar.lastChild; em.textContent = clock(spot(e)); em.style.left = clamp(e.clientX - this.bar.getBoundingClientRect().left, 30, this.bar.clientWidth - 30) + 'px'; if (this.dragging) this.#aim(spot(e)); });
+    on(this.bar, 'pointerup', () => { if (this.dragging) { this.dragging = false; this.#go(this.target); } }); on(this.bar, 'pointercancel', () => { this.dragging = false; this.target = null; this.root.classList.remove('moving'); this.#tick(); });
+
+    on(document, 'keydown', (e) => this.#key(e), true);
+  }
+
+  #key(e) {
+    if (this.closed || e.ctrlKey || e.metaKey || e.altKey) return;
+    const panel = this.root.classList.contains('panelled'), k = e.key, act = {
+      ' ': () => this.#toggle(), k: () => this.#toggle(), ArrowLeft: () => this.#scrub(e.shiftKey ? -60 : -10), ArrowRight: () => this.#scrub(e.shiftKey ? 60 : 10), j: () => this.#scrub(-10), l: () => this.#scrub(10),
+      ArrowUp: () => this.#louder(0.05), ArrowDown: () => this.#louder(-0.05), m: () => this.#mute(), f: () => this.#fullscreen(), c: () => this.#flipSubs(), s: () => this.#open(true), t: () => this.#keep(), Backspace: () => this.#goBack(), Home: () => this.#go(0),
+      Escape: () => this.close(),
+    }[k.length === 1 ? k.toLowerCase() : k] || (/^\d$/.test(k) ? () => this.#go((this.film?.length || 0) * k / 10) : null);
+    if (panel) { if (k === 'Escape' || k === 's') { e.preventDefault(); this.#open(false); } else if (k === 'ArrowDown' || k === 'ArrowUp') { const all = [...this.side.querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement); e.preventDefault(); all[clamp(i + (k === 'ArrowDown' ? 1 : -1), 0, all.length - 1)]?.focus(); } return; }
+    if (!this.fail.hidden) { if (k === 'Escape') this.close(); return; }
+    // Enter and Space press a button that's been reached with Tab.
+    if (!act || (k === ' ' && document.activeElement?.closest('button'))) return;
+    e.preventDefault(); act(); if (!this.closed && !this.root.classList.contains('panelled')) this.#show();
+  }
+
+  #toggle() { if (this.video.paused) this.video.play().catch(() => {}); else this.video.pause(); }
+  #mute() { this.video.muted = !this.video.muted; this.#say(this.video.muted ? 'muted' : 'sound on'); }
+  #louder(by) { const v = this.video; v.muted = false; v.volume = clamp(Math.round((v.volume + by) * 20) / 20, 0, 1); this.#say(`volume ${Math.round(v.volume * 100)}`); }
+  #flipSubs() { const s = this.subs; if (s.on) { this.lastSubs = s.on; s.pick(null); this.#say('subtitles off'); } else { const t = this.lastSubs || s.tracks.find((x) => x.words && english(x.lang)) || s.tracks.find((x) => x.words); if (t) { s.pick(t); this.#say('subtitles on'); } else this.#say('no subtitles found'); } prefs.keepFor('text', this.titleId, remember(s.on)); }
+  #keep() { const i = setOf(prefs.get('kept')), next = SETS[(i + 1) % SETS.length], bar = prefs.get('kept').includes('bar') ? ['bar'] : []; prefs.set('kept', [...next[1], ...bar]); this.#say('kept on screen: ' + next[0]); this.#look(); this.#panel(); }
+
+  // ── Moving about ──────────────────────────────────────────────────────────
+
+  /** Where it's about to go; the film moves once you've settled. */
+  #aim(t) { if (!this.film?.length) return; this.target = clamp(t, 0, this.film.length - 1); this.root.classList.add('moving'); this.#show(); this.#tick(); }
+  #scrub(by) { if (!this.film?.length) return; this.#aim((this.target ?? this.video.currentTime) + by); clearTimeout(this.commit); this.commit = setTimeout(() => this.#go(this.target), 350); }
+  #go(t, back) {
+    clearTimeout(this.commit); if (t == null || !this.film?.length || this.stopped) return; const from = this.video.currentTime; this.target = clamp(t, 0, this.film.length - 1);
+    this.was = !back && Math.abs(this.target - from) > FAR ? from : null; this.wasAt = Date.now(); if (this.was != null) this.undoWord.textContent = 'back to ' + clock(from);
+    log.add(`moved ${clock(from)} to ${clock(this.target)}`); this.video.currentTime = this.target; this.#show(); this.#tick();
+  }
+  #goBack() { if (this.was != null) this.#go(this.was, true); }
+
+  // ── What's on screen ──────────────────────────────────────────────────────
+
+  #show() { this.upAt = Date.now(); this.#measure(); this.root.classList.add('on'); }
+  #hide() { if (!this.root.classList.contains('panelled') && !this.dragging) this.root.classList.remove('on'); if (this.root.contains(document.activeElement) && document.activeElement !== this.root && !this.root.classList.contains('panelled')) this.root.focus(); }
+  #measure() { this.root.style.setProperty('--times', this.times.offsetHeight + 'px'); this.root.style.setProperty('--low', this.root.clientHeight - this.low.offsetTop + 'px'); }
+  #wait(on) { clearTimeout(this.waitSoon); if (on) this.waitSoon = setTimeout(() => { this.wait.textContent = this.shownOnce ? 'buffering…' : 'loading…'; this.wait.hidden = false; this.root.classList.add('waiting'); }, 350); else { this.wait.hidden = true; this.root.classList.remove('waiting'); } }
+  #say(m) { this.note.textContent = m; clearTimeout(this.noteGone); this.noteGone = setTimeout(() => { this.note.textContent = ''; }, 2500); this.#show(); }
+
+  #tick() {
+    const v = this.video, length = this.film?.length || 0, now = Date.now(), at = this.target ?? v.currentTime, left = Math.max(0, Math.floor(length) - Math.floor(at)), part = length ? at / length : 0;
+    // Time really watched: only what played by itself, not what was jumped over.
+    const moved = v.currentTime - (this.lastAt ?? v.currentTime); if (moved > 0 && moved < 2 && !v.seeking) this.watched += moved / this.speed; this.lastAt = v.currentTime;
+    if (this.root.classList.contains('on') && now - this.upAt > STAY && !v.paused && !this.dragging && this.shownOnce && !this.root.contains(document.activeElement?.closest?.('.bar:focus-visible, .p-top button:focus-visible') || null)) this.#hide();
+    this.root.classList.toggle('canundo', this.was != null && now - this.wasAt < BACK_FOR && !this.root.classList.contains('panelled'));
+    const put = (k, text) => { const t = this.t[k], i = t.s ? text.lastIndexOf(':') : text.length, a = text.slice(0, i), b = text.slice(i); if (t.hm.textContent !== a) t.hm.textContent = a; if (t.s && t.s.textContent !== b) t.s.textContent = b; if (t.s) t.e.classList.toggle('short', a.replace('-', '').indexOf(':') < 0); };
+    put('at', clock(at)); put('length', length ? (prefs.get('hidden').includes('at') ? '' : '\u00a0·\u00a0') + clock(length) : ''); put('left', length ? '-' + clock(left) : ''); if (this.from >= 0) { put('from', clock(this.from)); put('sitting', clock(this.watched)); }
+    this.t.left.e.style.visibility = length ? '' : 'hidden';
+    put('now', ofDay(now)); put('end', length ? ofDay(now + left * 1000 / this.speed) : ''); const half = length && at < length / 2; put('half', half ? ofDay(now + (length / 2 - at) * 1000 / this.speed) : '');
+    this.t.half.e.style.display = half ? '' : 'none'; this.t.end.e.style.display = length ? '' : 'none'; this.root.style.setProperty('--part', part);
+    const [, ready, gone, start, was, handle] = this.bar.children, pc = (x) => clamp(x, 0, 1) * 100 + '%';
+    gone.style.width = handle.style.left = pc(part); ready.style.width = pc(length ? (v.currentTime + (this.film?.pictureIn ? Math.max(0, this.film.ready) : 0)) / length : 0);
+    start.hidden = this.from < 0 || !length; start.style.left = pc(this.from / length); const spot = this.target != null ? v.currentTime : this.root.classList.contains('canundo') ? this.was : null; was.hidden = spot == null; if (spot != null) was.style.left = pc(spot / length);
+    this.bar.ariaValueMax = String(Math.round(length)); this.bar.ariaValueNow = String(Math.round(at)); this.bar.ariaValueText = clock(at);
+    this.#lines();
+    if (now - (this.noted || 0) > 60_000 && this.shownOnce) { this.noted = now; const q = v.getVideoPlaybackQuality?.(); log.add(`at ${clock(v.currentTime)}: ${Math.round(this.film?.ready || 0)} s ready, ${Math.round((this.film?.link?.bytes || 0) / 1048576)} MB read, ${q ? `${q.droppedVideoFrames} of ${q.totalVideoFrames} pictures skipped` : ''}${performance.memory ? `, ${Math.round(performance.memory.usedJSHeapSize / 1048576)} MB of memory` : ''}`); }
+  }
+
+  #lines() {
+    if (!this.subLow) return; const now = this.target != null ? [] : this.subs.now(this.video.currentTime), key = now.map((c) => c.from + c.text).join('|'); if (key === this.shownLines) return; this.shownLines = key;
+    for (const [box, list] of [[this.subLow, now.filter((c) => !c.top)], [this.subTop, now.filter((c) => c.top)]]) box.replaceChildren(...list.map((c) => el('div', '', words(c.text))));
+  }
+
+  // ── The side panel ────────────────────────────────────────────────────────
+
+  #open(on) { if (on) { this.#panel(true); this.side.scrollTop = 0; } this.root.classList.toggle('panelled', on); if (on) { this.root.classList.remove('on'); this.side.querySelector('button').focus({ preventScroll: true }); } else { this.root.focus(); this.#show(); } }
+
+  #panel(force) {
+    if (!this.side || !(force || this.root.classList.contains('panelled'))) return;
+    const out = [], hadAt = [...this.side.querySelectorAll('button')].indexOf(document.activeElement), top = this.side.scrollTop;
+    const head = (t) => out.push(el('h3', '', t)), again = () => { this.#look(); this.#panel(); };
+    const pick = (t, on, act, off) => { const b = button('pick', t, act, t); b.title = ''; if (on == null) b.classList.add('act'); else b.ariaPressed = String(on); b.disabled = !!off; out.push(b); };
+    const step = (t, value, dec, inc) => { const o = el('output', '', value); out.push(el('div', 'step', el('span', '', t), button('', t + ': back', dec, '‹'), o, button('', t + ': on', inc, '›'))); };
+    const through = (k, list) => [-1, 1].map((by) => () => { prefs.set(k, clamp(prefs.get(k) + by, 0, list.length - 1)); again(); });
+    out.push(button('round', 'Close settings', () => this.#open(false), icon('close')));
+
+    const s = this.subs; head('Subtitles');
+    const say = (t) => [language(t.lang) || 'Unknown language', t.name, t.forced ? 'only some lines' : '', t.file ? t.from : 'in the film', !t.words ? (t.why || 'pictures, not text') : t.loading ? 'loading…' : ''].filter(Boolean).join(' · ');
+    const choosing = (t) => { s.pick(t); prefs.keepFor('text', this.titleId, remember(t)); };
+    pick('off', !s.on, () => choosing(null));
+    // English ones first and in full; the rest behind one press, since add-ons can have a hundred.
+    const mine = s.tracks.filter((t) => english(t.lang)), rest = s.tracks.filter((t) => !english(t.lang)), from = {};
+    for (const t of mine.sort((a, b) => a.file - b.file || whole(b) - whole(a))) if (!t.file || (from[t.from] = (from[t.from] || 0) + 1) <= 6 || t === s.on) pick(say(t) + (t.file && from[t.from] > 1 ? ' ' + from[t.from] : ''), t === s.on, () => choosing(t), !t.words);
+    if (rest.length && !this.allSubs) pick(`${rest.length} in other languages ›`, null, () => { this.allSubs = true; this.#panel(); }); else for (const t of rest.sort((a, b) => a.file - b.file || language(a.lang).localeCompare(language(b.lang)))) pick(say(t), t === s.on, () => choosing(t), !t.words);
+    if (s.trouble) out.push(el('p', '', s.trouble)); else if (!mine.length && s.asked) out.push(el('p', '', 'No English ones found.'));
+    head('Subtitle look');
+    step('size', SIZES[prefs.get('subSize')][1], ...through('subSize', SIZES)); step('height', prefs.get('subRaise') ? '+' + prefs.get('subRaise') : 'lowest', ...through('subRaise', Array(7)));
+    const late = (by) => () => { s.delay = Math.round((s.delay + by) * 4) / 4; this.#panel(); this.#lines(); }, d = Math.abs(s.delay).toFixed(2);
+    step('out of time?', !s.delay ? '‹ early · late ›' : s.delay < 0 ? `were late: ${d} s sooner` : `were early: ${d} s later`, late(0.25), late(-0.25));
+
+    const f = this.film; if (f?.sounds?.length) { head('Sound'); f.sounds.forEach((x, i) => pick([language(x.lang), x.name, soundName(x.codec), channels(x.channels), x.plan ? '' : 'can\'t play here'].filter(Boolean).join(' · '), x === f.sound, () => { prefs.keepFor('sound', this.titleId, x.lang); f.setSound(i).then(() => this.#panel()); log.add('sound: ' + x.lang + ' ' + soundName(x.codec)); }, !x.plan)); }
+
+    head('Picture'); const fit = prefs.get('fit'), turn = (by) => () => { prefs.set('fit', (fit + by + FITS.length) % FITS.length); again(); }; step('size', FITS[fit][1], turn(-1), turn(1));
+    const quick = (by) => () => { this.speed = SPEEDS[clamp(SPEEDS.indexOf(this.speed) + by, 0, SPEEDS.length - 1)]; this.video.playbackRate = this.speed; again(); }; step('speed', this.speed === 1 ? 'normal' : this.speed + '×', quick(-1), quick(1));
+
+    head('On screen'); const kept = prefs.get('kept'), hidden = prefs.get('hidden'), set = setOf(kept), sets = (by) => () => { const n = SETS[(Math.max(set, 0) + by + SETS.length) % SETS.length][1]; prefs.set('kept', [...n, ...kept.filter((k) => k === 'bar')]); again(); };
+    step('times kept on screen', set < 0 ? 'your own' : SETS[set][0], sets(-1), sets(1));
+    const bar = () => { prefs.set('kept', kept.includes('bar') ? kept.filter((k) => k !== 'bar') : [...kept, 'bar']); again(); }; step('play bar', kept.includes('bar') ? 'on, kept dimmed' : 'on', bar, bar);
+    const dim = (by) => () => { prefs.set('dim', DIMS[clamp(DIMS.indexOf(prefs.get('dim')) + by, 0, DIMS.length - 1)]); again(); }; step('kept brightness', prefs.get('dim') + '%', dim(-1), dim(1));
+    const WAYS = ['on', 'on, kept dimmed', 'off']; for (const [k, name] of TIMES) { const i = hidden.includes(k) ? 2 : kept.includes(k) ? 1 : 0, to = (n) => () => { n = (n + 3) % 3; prefs.set('hidden', n === 2 ? [...hidden.filter((x) => x !== k), k] : hidden.filter((x) => x !== k)); prefs.set('kept', n === 1 ? [...kept.filter((x) => x !== k), k] : kept.filter((x) => x !== k)); again(); }; step(name, WAYS[i], to(i - 1), to(i + 1)); }
+
+    head('This sitting'); out.push(el('p', '', (this.from >= 0 ? `Resumed from ${clock(this.from)} · ` : '') + clock(this.watched) + ' watched'));
+    if (!this.touch) { head('Keys'); out.push(el('p', '', 'Space pauses · ← → jump 10 s, with Shift a minute · ↑ ↓ volume · M mute · C subtitles · F full screen · T times kept · S settings · Backspace goes back after a jump')); }
+    head('If something\'s wrong'); pick('copy the debug log', null, () => navigator.clipboard?.writeText(navigator.userAgent + '\n' + log.text()).then(() => this.#say('Debug log copied'), () => this.#say('Couldn\'t copy it')));
+
+    this.side.replaceChildren(...out); this.side.scrollTop = top; if (hadAt >= 0) this.side.querySelectorAll('button')[hadAt]?.focus({ preventScroll: true });
+  }
+}

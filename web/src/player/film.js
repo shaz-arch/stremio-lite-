@@ -11,7 +11,7 @@ import {
 import { toStereo } from './fold.js';
 import { Link } from './link.js';
 import { Cutter, opening } from './pieces.js';
-import { mediaSourceKind, pickSound, soundPlan, takes } from './takes.js';
+import { mediaSourceKind, pickSound, pictureName, soundPlan, takes } from './takes.js';
 
 /** Seconds of film kept ready ahead, and behind, of where it plays. Fewer ahead at first: a jump is often one of several. */
 const AHEAD = 30, AT_FIRST = 8, BEHIND = 15;
@@ -33,8 +33,8 @@ export class Film {
   }
 
   /** Opens the link and says what's in it, without playing it. */
-  async open(url) {
-    this.link = new Link(url);
+  async open(url, passing = null) {
+    this.link = new Link(url, passing);
     this.input = new Input({
       formats: ALL_FORMATS,
       source: new UrlSource(url, { fetchFn: this.link.fetch, getRetryDelay: this.link.retry, maxCacheSize: HELD, handleUnhandledError: () => {} }),
@@ -74,7 +74,7 @@ export class Film {
   async load(from = 0) {
     const kind = mediaSourceKind();
     if (!kind) throw new FilmError('browser', 'This browser has no way to be handed a film in pieces.');
-    if (!this.picture.plays) throw new FilmError('picture', `This browser can't show this kind of picture (${this.picture.param || this.picture.codec || 'unknown'}).`);
+    if (!this.picture.plays) throw new FilmError('picture', `This browser can't show ${this.picture.codec ? pictureName(this.picture.codec) : 'this kind of'} pictures. Another copy may play.`);
     this.media = new kind.Source();
     if (kind.managed) this.video.disableRemotePlayback = true; // Safari's kind asks for this
     this.address = URL.createObjectURL(this.media);
