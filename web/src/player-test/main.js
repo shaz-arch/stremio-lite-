@@ -54,6 +54,9 @@ function chose(type, m) {
 }
 $('episode').onsubmit = (e) => { e.preventDefault(); copies(`${title.id}:${$('season').value}:${$('number').value}`); };
 
+/** Forty to choose from, a dozen of them kept for HEVC, which would otherwise all sit below the H.264 ones. */
+function shortlist(found) { const hevc = found.filter((c) => c.head.includes('HEVC') && !shut(c)).slice(0, 12); return [...found.filter((c) => !hevc.includes(c)).slice(0, 40 - hevc.length), ...hevc].sort((a, b) => found.indexOf(a) - found.indexOf(b)); }
+
 /** Torrentio's links turn web pages away (seen 23 Dec 2026), though the same files from AIOStreams don't. */
 const shut = (c) => Number(/(^|\.)torrentio\.strem\.fun$/.test(new URL(c.s.url).hostname));
 
@@ -65,7 +68,7 @@ async function copies(id) {
       if (mine !== looking) return;
       if (error) trouble.push(`${name} ${error}`); found.push(...list.map((s) => ({ s, from: name, ...said(s) })));
       found.sort((a, b) => shut(a) - shut(b) || b.rank - a.rank); say.textContent = `${found.length} copies so far…`;
-      box.replaceChildren(...found.slice(0, 40).map((c) => el('button', { className: 'pick', onclick: () => test(c.s.url) }, c.head, el('small', { textContent: `${c.from}${shut(c) ? ' · a page can\'t read these' : ''}\n${c.file}` }))));
+      box.replaceChildren(...shortlist(found).map((c) => el('button', { className: 'pick', onclick: () => test(c.s.url) }, c.head, el('small', { textContent: `${c.from}${shut(c) ? ' · a page can\'t read these' : ''}\n${c.file}` }))));
     });
     if (mine !== looking) return;
     $('reach').hidden = !found.length; $('reach').onclick = () => readable(sample(found));

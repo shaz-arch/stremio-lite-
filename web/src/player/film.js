@@ -9,10 +9,12 @@ import {
   EncodedPacketSink, EncodedVideoPacketSource, Input, Mp4OutputFormat, Output, UrlSource,
 } from 'mediabunny';
 import { toStereo } from './fold.js';
+import { Link } from './link.js';
+import { Cutter, opening } from './pieces.js';
 import { mediaSourceKind, pickSound, soundPlan, takes } from './takes.js';
 
-/** Seconds of film kept ready ahead, and behind, of where it plays. */
-const AHEAD = 30, BEHIND = 15;
+/** Seconds of film kept ready ahead, and behind, of where it plays. Fewer ahead at first: a jump is often one of several. */
+const AHEAD = 30, AT_FIRST = 8, BEHIND = 15;
 /** How much of the file may be held while it's read (bytes). */
 const HELD = 32 << 20;
 
@@ -22,29 +24,6 @@ export class FilmError extends Error {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-/** Reads the link, following it to where the file really is once rather than for every piece. */
-class Link {
-  constructor(url) { this.url = url; this.at = url; this.bytes = 0; this.asks = 0; this.drops = 0; this.answered = false; this.status = 0; }
-
-  fetch = async (_ignored, init) => {
-    this.asks++;
-    let r = await fetch(this.at, { ...init, credentials: 'omit' });
-    // Where it led has run out: ask the link itself again.
-    if (!r.ok && r.status !== 416 && this.at !== this.url) { this.at = this.url; r = await fetch(this.at, { ...init, credentials: 'omit' }); }
-    this.status = r.status;
-    if (!r.ok) return r;
-    this.answered = true;
-    if (r.redirected && r.url) this.at = r.url;
-    if (!r.body) return r;
-    const link = this;
-    const counted = r.body.pipeThrough(new TransformStream({ transform(part, to) { link.bytes += part.byteLength; to.enqueue(part); } }));
-    return new Response(counted, { status: r.status, statusText: r.statusText, headers: r.headers });
-  };
-
-  /** A dropped connection is tried again, waiting longer each time; one that never answered isn't. */
-  retry = (before) => { if (!this.answered || before >= 6) return null; this.drops++; return Math.min(8, 0.5 * 2 ** before); };
-}
 
 export class Film {
   /** [video]: the page's <video>. [on]: told ('stopped', FilmError) if it can't go on. */
@@ -135,7 +114,7 @@ export class Film {
 
   /** Reads from [from] on, in place of whatever was being read. */
   async #read(from, clear = false) {
-    const mine = ++this.run; this.reading = from;
+    const mine = ++this.run; this.reading = from; this.began = performance.now();
     const live = () => mine === this.run && !this.closed;
     try {
       await this.#still();
@@ -147,7 +126,7 @@ export class Film {
       if (!first) throw new FilmError('file', 'Couldn\'t find a place to start from in this film.');
       if (!live()) return;
       const parts = [this.#picture(sink, first, live)];
-      if (this.sound) parts.push(this.#sound(Math.max(0, first.timestamp), live));
+      if (this.sound) parts.push(this.#sound(Math.max(0, from), live));
       await Promise.all(parts);
       if (live() && this.media.readyState === 'open') {
         await Promise.all([this.pictureIn.last, this.soundIn?.last]);
@@ -162,7 +141,7 @@ export class Film {
 
   #out(feed, live) {
     const out = new Output({
-      format: new Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }),
+      format: new Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 0.5 }),
       target: new AppendOnlyStreamTarget(new WritableStream({ write: (bytes) => feed.add(bytes, live) })),
     });
     this.outs.push(out);
@@ -170,6 +149,24 @@ export class Film {
   }
 
   async #picture(sink, first, live) {
+    const decoderConfig = await this.picture.track.getDecoderConfig();
+    if (!/^(avc|hevc)$/.test(this.picture.codec) || !decoderConfig?.description) return this.#pictureByLibrary(sink, first, live);
+    this.opening ??= await opening(this.picture.codec, decoderConfig, first);
+    if (!live()) return;
+    this.pictureIn.add(this.opening.bytes, live);
+    const cut = new Cutter(this.opening.scale, this.opening.track);
+    for (let p = first; p && live(); p = await sink.getNextPacket(p)) {
+      // Pictures shown before the one it starts from need ones that were never read.
+      if (p.timestamp < first.timestamp || p.timestamp < 0) continue;
+      await this.#room(p.timestamp, live);
+      if (!live()) return;
+      const piece = cut.add(p); if (piece) await this.pictureIn.add(piece, live);
+    }
+    if (live()) for (const piece of cut.rest()) await this.pictureIn.add(piece, live);
+  }
+
+  /** The other kinds of picture (AV1, VP9), which need more doing to them than cutting. */
+  async #pictureByLibrary(sink, first, live) {
     const out = this.#out(this.pictureIn, live), to = new EncodedVideoPacketSource(this.picture.codec);
     out.addVideoTrack(to);
     await out.start();
@@ -187,6 +184,8 @@ export class Film {
 
   async #sound(from, live) {
     const s = this.sound, out = this.#out(this.soundIn, live);
+    // Changing the rate gathers seconds of sound at a time, so only where it's needed (nearly every film is 48,000).
+    const rate = await s.track.getSampleRate();
     if (s.plan.how === 'as it is') {
       const to = new EncodedAudioPacketSource(s.codec), sink = new EncodedPacketSink(s.track);
       out.addAudioTrack(to);
@@ -199,7 +198,7 @@ export class Film {
         await to.add(p, meta); meta = undefined;
       }
     } else {
-      const to = new AudioSampleSource({ codec: s.plan.to, bitrate: 192_000, transform: { numberOfChannels: 2, sampleRate: 48_000 } });
+      const to = new AudioSampleSource({ codec: s.plan.to, bitrate: 192_000, ...(rate === 48_000 ? {} : { transform: { sampleRate: 48_000 } }) });
       out.addAudioTrack(to);
       await out.start();
       for await (const sample of new AudioSampleSink(s.track).samples(from)) {
@@ -217,7 +216,8 @@ export class Film {
   }
 
   /** Waits until [at] is no more than [AHEAD] seconds past where it plays. */
-  async #room(at, live) { while (live() && at > Math.max(this.video.currentTime, this.reading) + AHEAD) await sleep(200); }
+  async #room(at, live) { const ahead = () => Math.min(AHEAD, AT_FIRST + (performance.now() - this.began) / 1000);
+    while (live() && at > Math.max(this.video.currentTime, this.reading) + ahead()) await sleep(200); }
 
   /** Seconds ready from where it plays, for both picture and sound. */
   get ready() {
@@ -229,7 +229,7 @@ export class Film {
     this.closed = true; this.run++;
     for (const o of this.outs || []) if (o.state !== 'finalized' && o.state !== 'finalizing') o.cancel().catch(() => {});
     this.video.removeEventListener('seeking', this.onSeek);
-    this.input?.dispose();
+    this.input?.dispose(); this.link?.drop();
     if (this.address) { this.video.removeAttribute('src'); this.video.load(); URL.revokeObjectURL(this.address); }
   }
 }
