@@ -9,27 +9,15 @@
 <meta name="theme-color" content="#0E0B07">
 <title>Player test · Stremonino Web</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="../style.css?d68f77dbd4">
+<link rel="stylesheet" href="../style.css?b131dc83aa">
 </head>
 <body>
 <main>
   <h1>Player test</h1>
+  <p><a href="../watch/">‹ Watch</a></p>
   <p class="dim" id="intro">Plays a real film from your account in this browser, and says how it went.</p>
 
-  <section id="account"></section>
-
-  <section id="find" hidden>
-    <form id="searchForm"><label for="words">Film or show</label><div class="row"><input id="words" type="search" autocomplete="off" enterkeyhint="search"><button>Search</button></div></form>
-    <div id="results"></div>
-  </section>
-
-  <section id="copies" hidden>
-    <h2 id="titleName"></h2>
-    <form id="episode" class="row" hidden><label>Season <input id="season" type="number" min="0" value="1"></label><label>Episode <input id="number" type="number" min="1" value="1"></label><button>Find copies</button></form>
-    <p class="dim" id="copiesSay" role="status"></p>
-    <button id="reach" class="main" hidden>Check which copies a page can read</button>
-    <div id="copyList"></div>
-  </section>
+  <div id="finder"></div>
 
   <section id="stage" hidden>
     <div id="screen"><video id="video" playsinline></video><button id="big" hidden>Play</button></div>
@@ -50,6 +38,6 @@
 
   <details><summary>Test a link instead</summary><form id="linkForm"><label for="link">Direct link to a video file</label><div class="row"><input id="link" type="url" inputmode="url" autocomplete="off"><button>Test</button></div></form></details>
 </main>
-<script type="module" src="main.js?7f2a4e311d"></script>
+<script type="module" src="main.js?82aca633c5"></script>
 </body>
 </html>

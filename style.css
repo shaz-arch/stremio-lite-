@@ -26,3 +26,4 @@ input:not([type=range]) { width: 100%; } input[type=number] { width: 88px; }
 #controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; } #bar { flex: 1 1 160px; padding: 0; accent-color: var(--amber); min-width: 0; }
 dl { margin: 0; } dl > div { display: grid; grid-template-columns: minmax(110px, 32%) 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); } dt { color: var(--dim); } dd { margin: 0; overflow-wrap: anywhere; }
 details { margin-top: 28px; } summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; color: var(--dim); }
+a { color: var(--amber); }
