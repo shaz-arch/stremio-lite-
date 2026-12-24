@@ -30,7 +30,7 @@ export async function writeMarks(marks, ids) {
   return `${ids[last]}:${last + 1}:${btoa(String.fromCharCode(...await pass(bits, new CompressionStream('deflate'))))}`;
 }
 
-function fresh(id, type, name, now) {
+export function fresh(id, type, name, now) {
   return { _id: id, name, type, poster: '', posterShape: 'poster', removed: true, temp: true, _ctime: now, _mtime: now,
     state: { lastWatched: now, timeWatched: 0, timeOffset: 0, overallTimeWatched: 0, timesWatched: 0, flaggedWatched: 0, duration: 0, video_id: null, watched: null, noNotif: false },
     behaviorHints: { defaultVideoId: null, featuredVideoId: null, hasScheduledVideos: false } };

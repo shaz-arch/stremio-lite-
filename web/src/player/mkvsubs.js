@@ -6,7 +6,7 @@ const TEXT = { 'S_TEXT/UTF8': 'srt', 'S_TEXT/ASCII': 'srt', 'S_TEXT/ASS': 'ass',
 const utf8 = new TextDecoder();
 
 /** A Matroska number: its value and how many bytes it took; null if there aren't enough yet. [whole]: with its marker, as ids are. */
-function num(b, at, whole) {
+export function num(b, at, whole) {
   if (at >= b.length) return null;
   let n = 1, mark = 0x80; while (n <= 8 && !(b[at] & mark)) { n++; mark >>= 1; }
   if (n > 8) return { bad: true }; if (at + n > b.length) return null;
@@ -14,10 +14,10 @@ function num(b, at, whole) {
   for (let i = 1; i < n; i++) { v = v * 256 + b[at + i]; ones = ones && b[at + i] === 255; }
   return { v: ones ? Infinity : v, n };
 }
-const uint = (b) => b.reduce((v, x) => v * 256 + x, 0);
+export const uint = (b) => b.reduce((v, x) => v * 256 + x, 0);
 const trimmed = (b) => utf8.decode(b).replace(/\0+$/, '');
 /** The boxes directly inside [b]: [id, bytes] each. */
-function* inside(b) { for (let at = 0; at < b.length;) { const i = num(b, at, true); if (!i || i.bad) return; const s = num(b, at + i.n); if (!s || s.bad) return; at += i.n + s.n; const end = Math.min(b.length, at + s.v); yield [i.v, b.subarray(at, end)]; at = end; } }
+export function* inside(b) { for (let at = 0; at < b.length;) { const i = num(b, at, true); if (!i || i.bad) return; const s = num(b, at + i.n); if (!s || s.bad) return; at += i.n + s.n; const end = Math.min(b.length, at + s.v); yield [i.v, b.subarray(at, end)]; at = end; } }
 
 export class MkvSubs {
   /** [onTracks]: told once they're known. [onCue]: (track, cue) for each line found. */

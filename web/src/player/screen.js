@@ -5,6 +5,7 @@ import { icon, pie } from './icons.js';
 import { log } from './log.js';
 import { finished } from '../account/record.js';
 import { creditsAt, skipAt } from '../account/skips.js';
+import { Previews } from './previews.js';
 import { DIMS, FITS, prefs, SETS, setOf, SIZES, SPEEDS, TIMES } from './prefs.js';
 import { english, remember, Subtitles, whole, words } from './subs.js';
 import { channels, pictureName, soundName } from './takes.js';
@@ -15,14 +16,15 @@ const button = (cls, name, act, ...kids) => { const b = el('button', cls, ...kid
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /** How long the controls stay up by themselves, and how far a jump must be to be offered a way back (seconds). */
-const STAY = 3500, FAR = 60, BACK_FOR = 8000;
+const STAY = 3500, FAR = 60, BACK_FOR = 8000, HOLD = 550;
 /** Your place is saved this often while it plays (ms); the next episode counts down this long (seconds). */
 const SAVE_EVERY = 180_000, COUNT = 10;
 
 /**
- * Opens the player over the page and plays [r]: { url, title, line, id, type, from, subtitles(each), another, spares, parts, next, save }.
+ * Opens the player over the page and plays [r]: { url, title, line, id, type, from, subtitles(each), another, spares, parts, next, save, moments }.
  * [from]: seconds, or a promise of them. [spares]: other copies' links, tried in turn if one won't start. [parts]: a promise of the
  * episode's recap, intro and credits. [next]: { title, get() }, get giving the next episode's own [r]. [save]({ at, length, done }): keeps your place.
+ * [moments]: { list(), add(seconds), clear() }, each giving [{ at, day }].
  * Must be called from a press, so the phone lets it fill the screen. Settles when it's closed, with where it got to and in what.
  */
 export function play(r) { return new Promise((done) => { new Screen(r, done).start(); }); }
@@ -36,9 +38,10 @@ class Screen {
   /** What belongs to one film or episode, as it is before it starts. */
   #fresh(r) {
     Object.assign(this, { r, watched: 0, from: r.from > 5 ? r.from : -1, target: null, was: null, upAt: 0, titleId: (r.id || '').split(':')[0], shownOnce: false, lastAt: undefined, lastSubs: null, allSubs: false, at: 0,
-      parts: [], saved: { at: -1, when: Date.now(), done: false }, count: null, offerNow: null, ready: null, turned: false });
+      parts: [], moments: [], saved: { at: -1, when: Date.now(), done: false }, count: null, offerNow: null, ready: null, turned: false });
+    this.small?.close(); this.small = null; Promise.resolve(r.moments?.list()).then((m) => this.#moments(r, m), (e) => log.add('moments: ' + e.message));
     const subs = this.subs = new Subtitles(() => { if (this.subs === subs) { this.#panel(); this.#lines(); } }, (m) => log.add(m));
-    Promise.resolve(r.parts).then((p) => { if (this.r === r && p?.length) { this.parts = p; log.add('parts: ' + p.map((x) => `${x.kind} ${clock(x.start)}`).join(', ')); } }, () => {});
+    Promise.resolve(r.parts).then((p) => { if (this.r === r && p?.length) { this.parts = p; this.#marks(); log.add('parts: ' + p.map((x) => `${x.kind} ${clock(x.start)}`).join(', ')); } }, () => {});
   }
 
   // ── Laying it out ─────────────────────────────────────────────────────────
@@ -49,7 +52,8 @@ class Screen {
     const end = (k, cls) => { const w = el('span'), e = el('span', 'c ' + k + (k === 'half' ? ' half-way' : ''), w, pie(cls)); this.t[k] = { e, hm: w }; return e; };
     this.t = {};
     const length = el('span', 't c length'); this.t.length = { e: length, hm: length };
-    this.bar = el('div', 'bar c', el('i'), el('i', 'ready'), el('i', 'gone'), el('u'), el('s'), el('b'), el('em'));
+    this.bar = el('div', 'bar c', el('i'), el('i', 'ready'), el('i', 'gone'), el('u'), el('s'), el('b'), this.dots = el('div', 'marks'), this.peek = el('em', '', this.peekPic = el('img'), this.peekAt = el('span')));
+    this.peekPic.alt = ''; this.peekPic.hidden = true; this.made = el('div', 'p-made c');
     Object.assign(this.bar, { tabIndex: 0, role: 'slider', ariaLabel: 'Where in the film', ariaValueMin: '0' });
     this.note = el('div', 'p-note c'); this.note.setAttribute('role', 'status');
     this.times = el('div', 'p-times', el('div', '', count('from'), el('div', '', count('at'), length)), el('div', '', count('sitting', icon('history', 13)), count('left', pie('left'))));
@@ -58,7 +62,7 @@ class Screen {
     this.volume = button('round mouse', 'Mute', () => this.#mute()); this.full = button('round', 'Full screen', () => this.#fullscreen());
     const buttons = el('div', 'p-buttons c', this.volume, button('round', 'Subtitles, sound and settings', () => this.#open(true), icon('tune')), this.full);
     this.top = el('div', 'p-top', button('round c', 'Close', () => this.close(), icon('back')), el('div', 'p-what c', this.name = el('h2', 'p-title', this.r.title || 'Film'), this.line = el('div', 'p-line', this.r.line || '')),
-      el('div', 'p-corner', el('div', 'p-ends', end('now', 'left'), end('half', 'half'), end('end', 'full')), buttons));
+      el('div', 'p-corner', el('div', 'p-ends', end('now', 'left'), end('half', 'half'), end('end', 'full')), this.made, buttons));
     this.wait = el('div', 'p-wait', 'loading…'); this.subLow = el('div', 'subs low'); this.subTop = el('div', 'subs top');
     this.undo = button('p-undo', 'Go back to where you were', () => this.#goBack(), icon('undo', 18), this.undoWord = el('span'));
     this.offer = button('p-offer', '', () => this.#takeOffer()); this.offer.title = ''; this.up = el('div', 'p-next'); this.up.hidden = true; this.up.setAttribute('role', 'group'); this.up.ariaLabel = 'Up next';
@@ -73,7 +77,7 @@ class Screen {
     const hidden = prefs.get('hidden'), kept = prefs.get('kept'), st = this.root.style;
     for (const [k, { e }] of Object.entries(this.t)) { e.hidden = hidden.includes(k); e.classList.toggle('kept', kept.includes(k)); }
     this.t.from.e.hidden ||= this.from < 0; this.t.sitting.e.hidden ||= this.from < 0;
-    this.bar.classList.toggle('kept', kept.includes('bar')); this.root.classList.toggle('barkept', kept.includes('bar'));
+    this.made.hidden = hidden.includes('previews'); this.bar.classList.toggle('kept', kept.includes('bar')); this.root.classList.toggle('barkept', kept.includes('bar'));
     st.setProperty('--dim', prefs.get('dim') / 100); st.setProperty('--subs', SIZES[prefs.get('subSize')][0]); st.setProperty('--raise', prefs.get('subRaise'));
     this.video.style.objectFit = FITS[prefs.get('fit')][0]; this.#tick();
   }
@@ -142,7 +146,7 @@ class Screen {
   }
 
   close() {
-    if (this.closed) return; this.#save(); this.closed = true; this.loading = null; clearInterval(this.ticks); clearTimeout(this.commit); this.size?.disconnect(); for (const f of this.off) f();
+    if (this.closed) return; this.#save(); this.closed = true; this.small?.close(); this.loading = null; clearInterval(this.ticks); clearTimeout(this.commit); this.size?.disconnect(); for (const f of this.off) f();
     const at = this.stopped ? this.at : this.video.currentTime, length = this.film?.length || 0; this.film?.close(); this.lock?.release?.().catch(() => {});
     removeEventListener('popstate', this.onPop); if (!this.popped && history.state?.player) history.back();
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -172,15 +176,20 @@ class Screen {
   #hands() {
     this.off = []; const v = this.video, on = (e, w, f, o) => this.#listen(e, w, f, o);
     on(v, 'play', () => { this.#icons(); this.#show(); }); on(v, 'pause', () => { this.#icons(); if (this.closed) return; this.#show(); clearTimeout(this.saveSoon); this.saveSoon = setTimeout(() => { if (v.paused && !this.closed) this.#save(); }, 1500); });
-    on(v, 'playing', () => { this.shownOnce = true; this.root.classList.add('shown'); this.#wait(false); this.upAt = Date.now(); });
-    on(v, 'waiting', () => this.#wait(true)); on(v, 'seeked', () => { this.target = null; this.root.classList.remove('moving'); if (v.readyState >= 2) this.root.classList.add('shown'); this.#tick(); });
+    on(v, 'playing', () => { if (!this.shownOnce) setTimeout(() => this.#pictures(), 2000); this.shownOnce = true; this.root.classList.add('shown'); this.#wait(false); this.upAt = Date.now(); });
+    on(v, 'waiting', () => this.#wait(true)); on(v, 'seeked', () => { this.target = null; this.small?.move(null); this.root.classList.remove('moving'); if (v.readyState >= 2) this.root.classList.add('shown'); this.#tick(); });
     on(v, 'volumechange', () => { prefs.set('volume', v.volume); prefs.set('muted', v.muted); this.#icons(); }); on(v, 'ended', () => { log.add('the end'); this.#show(); this.#save(); if (this.count) { if (this.count.held) this.count.away = false; else this.#next(); } });
     on(v, 'error', () => { if (v.error && v.src) this.#failed(new FilmError('picture', 'The browser gave up on this film' + (v.error.message ? ': ' + v.error.message : '.'))); });
     on(document, 'fullscreenchange', () => { this.#icons(); this.#show(); }); on(document, 'visibilitychange', () => { if (!document.hidden) this.#awake(); else this.#save(); }); on(window, 'pagehide', () => this.#save());
 
     // The picture. Touch: a tap shows or hides the controls, two at a side jump 10 seconds. Mouse: a click pauses, two fill the screen.
-    let tap = 0;
+    let tap = 0, held = 0;
+    // A long press saves a moment; the tap at its end isn't one.
+    on(this.root, 'pointerdown', (e) => { clearTimeout(held); this.longed = false; if (e.pointerType === 'mouse' || e.target.closest('button, .p-panel, .p-fail, .p-next, .bar') || this.root.classList.contains('panelled')) return; const { clientX: x, clientY: y } = e; this.pressed = [x, y]; held = setTimeout(() => { this.longed = true; this.#moment(); }, HOLD); });
+    on(this.root, 'pointermove', (e) => { if (this.pressed && Math.hypot(e.clientX - this.pressed[0], e.clientY - this.pressed[1]) > 12) clearTimeout(held); }); for (const w of ['pointerup', 'pointercancel']) on(this.root, w, () => clearTimeout(held));
+    on(this.root, 'contextmenu', (e) => { if (this.touch) e.preventDefault(); }); this.off.push(() => clearTimeout(held));
     on(this.root, 'click', (e) => {
+      if (this.longed) { this.longed = false; return; }
       if (e.target.closest('.p-panel, .p-fail, .p-next, .bar')) return;
       if (this.root.classList.contains('panelled')) return this.#open(false);
       const touch = e.pointerType ? e.pointerType !== 'mouse' : this.touch;
@@ -194,8 +203,9 @@ class Screen {
     // The bar.
     const spot = (e) => { const b = this.bar.getBoundingClientRect(); return clamp((e.clientX - b.left) / b.width, 0, 1) * (this.film?.length || 0); };
     on(this.bar, 'pointerdown', (e) => { if (!this.film?.length || e.button) return; this.bar.setPointerCapture(e.pointerId); this.dragging = true; this.#aim(spot(e)); });
-    on(this.bar, 'pointermove', (e) => { const em = this.bar.lastChild; em.textContent = clock(spot(e)); em.style.left = clamp(e.clientX - this.bar.getBoundingClientRect().left, 30, this.bar.clientWidth - 30) + 'px'; if (this.dragging) this.#aim(spot(e)); });
-    on(this.bar, 'pointerup', () => { if (this.dragging) { this.dragging = false; this.#go(this.target); } }); on(this.bar, 'pointercancel', () => { this.dragging = false; this.target = null; this.root.classList.remove('moving'); this.#tick(); });
+    on(this.bar, 'pointermove', (e) => { if (this.dragging) return this.#aim(spot(e)); this.hover = spot(e); this.small?.move(this.hover); this.#peekAt(this.hover); });
+    on(this.bar, 'pointerleave', () => { this.hover = null; if (this.target == null) this.small?.move(null); });
+    on(this.bar, 'pointerup', () => { if (this.dragging) { this.dragging = false; this.#go(this.target); } }); on(this.bar, 'pointercancel', () => { this.dragging = false; this.target = null; this.small?.move(null); this.root.classList.remove('moving'); this.#tick(); });
 
     on(document, 'keydown', (e) => this.#key(e), true);
   }
@@ -204,7 +214,7 @@ class Screen {
     if (this.closed || e.ctrlKey || e.metaKey || e.altKey) return;
     const panel = this.root.classList.contains('panelled'), k = e.key, act = {
       ' ': () => this.#toggle(), k: () => this.#toggle(), ArrowLeft: () => this.#scrub(e.shiftKey ? -60 : -10), ArrowRight: () => this.#scrub(e.shiftKey ? 60 : 10), j: () => this.#scrub(-10), l: () => this.#scrub(10),
-      ArrowUp: () => this.#louder(0.05), ArrowDown: () => this.#louder(-0.05), m: () => this.#mute(), f: () => this.#fullscreen(), c: () => this.#flipSubs(), s: () => this.#open(true), t: () => this.#keep(), i: () => this.#takeOffer(), n: () => { if (this.offerNow?.next || this.count) this.#next(); }, Backspace: () => this.#goBack(), Home: () => this.#go(0),
+      ArrowUp: () => this.#louder(0.05), ArrowDown: () => this.#louder(-0.05), m: () => this.#mute(), f: () => this.#fullscreen(), c: () => this.#flipSubs(), s: () => this.#open(true), t: () => this.#keep(), i: () => this.#takeOffer(), b: () => this.#moment(), n: () => { if (this.offerNow?.next || this.count) this.#next(); }, Backspace: () => this.#goBack(), Home: () => this.#go(0),
       Escape: () => this.close(),
     }[k.length === 1 ? k.toLowerCase() : k] || (/^\d$/.test(k) ? () => this.#go((this.film?.length || 0) * k / 10) : null);
     if (panel) { if (k === 'Escape' || k === 's') { e.preventDefault(); this.#open(false); } else if (k === 'ArrowDown' || k === 'ArrowUp') { const all = [...this.side.querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement); e.preventDefault(); all[clamp(i + (k === 'ArrowDown' ? 1 : -1), 0, all.length - 1)]?.focus(); } return; }
@@ -223,7 +233,7 @@ class Screen {
   // ── Moving about ──────────────────────────────────────────────────────────
 
   /** Where it's about to go; the film moves once you've settled. */
-  #aim(t) { if (!this.film?.length) return; this.target = clamp(t, 0, this.film.length - 1); this.root.classList.add('moving'); this.#show(); this.#tick(); }
+  #aim(t) { if (!this.film?.length) return; this.target = clamp(t, 0, this.film.length - 1); this.root.classList.add('moving'); this.small?.move(this.target); this.#show(); this.#tick(); }
   #scrub(by) { if (!this.film?.length) return; this.#aim((this.target ?? this.video.currentTime) + by); clearTimeout(this.commit); this.commit = setTimeout(() => this.#go(this.target), 350); }
   #go(t, back) {
     clearTimeout(this.commit); if (t == null || !this.film?.length || this.stopped) return; const from = this.video.currentTime; this.target = clamp(t, 0, this.film.length - 1);
@@ -231,6 +241,35 @@ class Screen {
     log.add(`moved ${clock(from)} to ${clock(this.target)}`); this.video.currentTime = this.target; this.#show(); this.#tick();
   }
   #goBack() { if (this.was != null) this.#go(this.was, true); }
+
+  // ── Marks, moments and the small pictures ─────────────────────────────────
+
+  /** On the bar: the intro and credits lighter, a break at each chapter, a dot at each moment. */
+  #marks() {
+    const length = this.film?.length || 0; if (!length) return; const pc = (t) => clamp(t / length, 0, 1) * 100, mark = (cls, at, to) => { const m = el('span', cls); m.style.left = pc(at) + '%'; if (to != null) m.style.width = pc(to) - pc(at) + '%'; return m; };
+    this.dots.replaceChildren(...this.parts.map((p) => mark('part', p.start, p.end < 0 ? length : p.end)), ...(this.small?.chapters || []).filter((c) => c.at > 0).map((c) => mark('chapter', c.at)), ...this.moments.map((m) => mark('moment', m.at)));
+  }
+  #moments(r, list) { if (this.r !== r || !list) return; this.moments = list; this.#marks(); this.#panel(); }
+  #moment() {
+    const r = this.r, at = this.video.currentTime; if (!this.shownOnce || this.stopped) return; if (!r.moments) return this.#say('Moments are for films and shows from your account');
+    this.#say('moment saved · ' + clock(at)); const was = this.moments; this.moments = [...was, { at, day: new Date().toISOString().slice(0, 10) }]; this.#marks();
+    r.moments.add(at).then((l) => { this.#moments(r, l); log.add('moment saved at ' + clock(at)); }, (e) => { this.#moments(r, was); log.add('moment not saved: ' + e.message); if (this.r === r) this.#say('Couldn\'t save that moment: ' + e.message); });
+  }
+
+  #pictures() {
+    if (this.closed || this.small || !this.film?.length || this.stopped) return; const film = this.film;
+    const mine = this.small = new Previews(film, this.r.id || '', { pictures: prefs.get('previews'), where: () => this.video.currentTime, busy: () => this.root.classList.contains('waiting') || this.video.seeking || (film.ready < 6 && this.video.currentTime + film.ready < film.length - 2),
+      changed: (i) => { if (this.small !== mine || this.closed) return; if (this.made.textContent !== mine.line) this.made.textContent = mine.line; if (i == null) { this.#marks(); this.#panel(); } const t = this.target ?? this.hover; if (t != null) this.#peekAt(t); } });
+    this.made.textContent = ''; mine.start();
+  }
+
+  /** The picture and time of [t], above the bar. */
+  #peekAt(t) {
+    const length = this.film?.length || 0; if (!length) return; const blob = prefs.get('previews') && this.small?.at(t) || null, wide = this.bar.clientWidth, half = blob ? Math.min(100, wide / 2) : 30;
+    if (this.peekAt.textContent !== clock(t)) this.peekAt.textContent = clock(t); this.peek.style.left = clamp(t / length * wide, half, wide - half) + 'px';
+    if (blob === this.peekBlob) return; this.peekBlob = blob; if (!blob) { this.peekPic.hidden = true; return; }
+    const url = URL.createObjectURL(blob), next = new Image(); next.src = url; next.decode().then(() => { if (this.peekBlob !== blob) return URL.revokeObjectURL(url); next.alt = ''; const old = this.peekPic; old.replaceWith(next); if (old.src) URL.revokeObjectURL(old.src); this.peekPic = next; }, () => URL.revokeObjectURL(url));
+  }
 
   // ── Your place, and what comes next ───────────────────────────────────────
 
@@ -294,6 +333,7 @@ class Screen {
     gone.style.width = handle.style.left = pc(part); ready.style.width = pc(length ? (v.currentTime + (this.film?.pictureIn ? Math.max(0, this.film.ready) : 0)) / length : 0);
     start.hidden = this.from < 0 || !length; start.style.left = pc(this.from / length); const spot = this.target != null ? v.currentTime : this.root.classList.contains('canundo') ? this.was : null; was.hidden = spot == null; if (spot != null) was.style.left = pc(spot / length);
     this.bar.ariaValueMax = String(Math.round(length)); this.bar.ariaValueNow = String(Math.round(at)); this.bar.ariaValueText = clock(at);
+    if (this.target != null) this.#peekAt(this.target);
     this.#lines(); this.#offers(v.currentTime, length); if (this.shownOnce && !v.paused && now - this.saved.when > SAVE_EVERY) this.#save();
     if (now - (this.noted || 0) > 60_000 && this.shownOnce) { this.noted = now; const q = v.getVideoPlaybackQuality?.(); log.add(`at ${clock(v.currentTime)}: ${Math.round(this.film?.ready || 0)} s ready, ${Math.round((this.film?.link?.bytes || 0) / 1048576)} MB read, ${q ? `${q.droppedVideoFrames} of ${q.totalVideoFrames} pictures skipped` : ''}${performance.memory ? `, ${Math.round(performance.memory.usedJSHeapSize / 1048576)} MB of memory` : ''}`); }
   }
@@ -334,6 +374,12 @@ class Screen {
 
     head('Picture'); const fit = prefs.get('fit'), turn = (by) => () => { prefs.set('fit', (fit + by + FITS.length) % FITS.length); again(); }; step('size', FITS[fit][1], turn(-1), turn(1));
     const quick = (by) => () => { this.speed = SPEEDS[clamp(SPEEDS.indexOf(this.speed) + by, 0, SPEEDS.length - 1)]; this.video.playbackRate = this.speed; again(); }; step('speed', this.speed === 1 ? 'normal' : this.speed + '×', quick(-1), quick(1));
+    const flip = () => { prefs.set('previews', !prefs.get('previews')); this.small?.close(); this.small = null; this.made.textContent = ''; this.#pictures(); again(); }; step('previews while moving', prefs.get('previews') ? 'on' : 'off', flip, flip);
+
+    const jump = (t) => () => { this.#open(false); this.#go(t); }, here = this.video.currentTime;
+    if (this.r.moments) { head('Moments'); pick(`save this moment (${clock(here)})`, null, () => this.#moment()); for (const m of this.moments) pick(`${clock(m.at)} · saved ${new Date(m.day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`, null, jump(m.at));
+      if (this.moments.length) pick('clear these moments', null, () => { const r = this.r, was = this.moments; this.#moments(r, []); r.moments.clear().then((l) => this.#moments(r, l), (e) => { this.#moments(r, was); this.#say('Couldn\'t clear them: ' + e.message); }); }); }
+    const chapters = this.small?.chapters || []; if (chapters.length) { head('Chapters'); const on = chapters.findLastIndex((c) => c.at <= here); chapters.forEach((c, i) => pick(`${c.name || 'Chapter ' + (i + 1)} · ${clock(c.at)}`, i === on, jump(c.at))); }
 
     head('On screen'); const kept = prefs.get('kept'), hidden = prefs.get('hidden'), set = setOf(kept), sets = (by) => () => { const n = SETS[(Math.max(set, 0) + by + SETS.length) % SETS.length][1]; prefs.set('kept', [...n, ...kept.filter((k) => k === 'bar')]); again(); };
     step('times kept on screen', set < 0 ? 'your own' : SETS[set][0], sets(-1), sets(1));
@@ -341,8 +387,10 @@ class Screen {
     const dim = (by) => () => { prefs.set('dim', DIMS[clamp(DIMS.indexOf(prefs.get('dim')) + by, 0, DIMS.length - 1)]); again(); }; step('kept brightness', prefs.get('dim') + '%', dim(-1), dim(1));
     const WAYS = ['on', 'on, kept dimmed', 'off']; for (const [k, name] of TIMES) { const i = hidden.includes(k) ? 2 : kept.includes(k) ? 1 : 0, to = (n) => () => { n = (n + 3) % 3; prefs.set('hidden', n === 2 ? [...hidden.filter((x) => x !== k), k] : hidden.filter((x) => x !== k)); prefs.set('kept', n === 1 ? [...kept.filter((x) => x !== k), k] : kept.filter((x) => x !== k)); again(); }; step(name, WAYS[i], to(i - 1), to(i + 1)); }
 
+    const count = () => { prefs.set('hidden', hidden.includes('previews') ? hidden.filter((x) => x !== 'previews') : [...hidden, 'previews']); again(); }; step('previews count', hidden.includes('previews') ? 'off' : 'on', count, count);
+
     head('This sitting'); out.push(el('p', '', (this.from >= 0 ? `Resumed from ${clock(this.from)} · ` : '') + clock(this.watched) + ' watched'));
-    if (!this.touch) { head('Keys'); out.push(el('p', '', 'Space pauses · ← → jump 10 s, with Shift a minute · ↑ ↓ volume · M mute · C subtitles · F full screen · I skips an intro · N next episode · T times kept · S settings · Backspace goes back after a jump')); }
+    if (!this.touch) { head('Keys'); out.push(el('p', '', 'Space pauses · ← → jump 10 s, with Shift a minute · ↑ ↓ volume · M mute · C subtitles · F full screen · I skips an intro · N next episode · B saves a moment · T times kept · S settings · Backspace goes back after a jump')); }
     head('If something\'s wrong'); pick('copy the debug log', null, () => navigator.clipboard?.writeText(navigator.userAgent + '\n' + log.text()).then(() => this.#say('Debug log copied'), () => this.#say('Couldn\'t copy it')));
 
     this.side.replaceChildren(...out); this.side.scrollTop = top; if (hadAt >= 0) this.side.querySelectorAll('button')[hadAt]?.focus({ preventScroll: true });

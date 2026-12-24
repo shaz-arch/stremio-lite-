@@ -1,6 +1,7 @@
 // What the player needs to know about one film or episode: its copy, subtitles, where you left it, what's in it and what's next.
 
 import { label, leftAt, nextAfter, played } from '../account/record.js';
+import { momentsOf } from '../account/moments.js';
 import { skips } from '../account/skips.js';
 import { change, record, streams, subtitles } from '../account/stremio.js';
 import { inOrder, said, shut } from '../find/copies.js';
@@ -16,6 +17,7 @@ export function sitting(t, video, copy, others = [], fromStart = false) {
   return {
     url: copy.s.url, spares: others.map((c) => c.s.url), title: ep ? `${t.name} · ${label(ep)}` : t.name, id: video, type: t.type, from, another: true, parts: skips(video),
     subtitles: (found, trouble) => subtitles(t.type, video, (name, list, error) => { if (list.length) found(list); if (error) trouble(`${name} ${error}`); }).then(() => found([])).catch((e) => trouble(e.message)),
+    moments: momentsOf(video, ep ? `${t.name} · ${label(ep)}` : t.name),
     save: async ({ at, length, done }) => { t.record = await change(t.id, (r) => played(r, { id: t.id, type: t.type, name: t.name, video, at: at * 1000, length: length * 1000, done, videos: t.videos, next: next?.id })); },
     next: next && { title: `${label(next)}${next.name ? ' · ' + next.name : ''}`, get: async () => { const [first, ...rest] = await choose(t, next.id, copy); return sitting(t, next.id, first, rest.slice(0, 2), true); } },
   };

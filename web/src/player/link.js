@@ -7,7 +7,7 @@ const SKIP = 1 << 20;
 
 export class Link {
   /** [passing]: shown every byte as it arrives, with where in the file it's from. */
-  constructor(url, passing = null) { this.passing = passing; this.url = url; this.at = url; this.bytes = 0; this.asks = 0; this.drops = 0; this.answered = false; this.status = 0; this.kept = null; }
+  constructor(url, passing = null) { this.passing = passing; this.url = url; this.at = url; this.bytes = 0; this.asks = 0; this.drops = 0; this.answered = false; this.status = 0; this.kept = null; this.total = 0; }
 
   async #ask(headers) {
     const go = () => fetch(this.at, { headers, credentials: 'omit' });
@@ -31,7 +31,8 @@ export class Link {
     if (!r.ok || !r.body) return r;
     this.answered = true;
     if (r.redirected && r.url) this.at = r.url;
-    return this.#hand({ reader: r.body.getReader(), at: r.status === 206 ? from : 0, status: r.status, headers: r.headers, total: Number(/\/(\d+)$/.exec(r.headers.get('content-range') || '')?.[1]) || (Number(r.headers.get('content-length')) || 0) + (r.status === 206 ? from : 0), parted: r.status === 206 }, from, init.signal);
+    const c = { reader: r.body.getReader(), at: r.status === 206 ? from : 0, status: r.status, headers: r.headers, total: Number(/\/(\d+)$/.exec(r.headers.get('content-range') || '')?.[1]) || (Number(r.headers.get('content-length')) || 0) + (r.status === 206 ? from : 0), parted: r.status === 206 };
+    this.total ||= c.total; return this.#hand(c, from, init.signal);
   };
 
   #hand(c, from, signal) {
@@ -58,6 +59,17 @@ export class Link {
     if (c.parted && c.total) { headers.set('content-range', `bytes ${from}-${c.total - 1}/${c.total}`); headers.set('content-length', String(c.total - from)); }
     return new Response(body, { status: c.status, headers });
   }
+
+  /** Just these bytes, on a connection of their own: for the small pictures. */
+  async bit(from, length, signal) {
+    for (let go = 0; ; go++) {
+      const r = await fetch(go ? this.url : this.at, { headers: { range: `bytes=${from}-${from + length - 1}` }, credentials: 'omit', signal: AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : signal });
+      if (r.status === 206) { this.total ||= Number(/\/(\d+)$/.exec(r.headers.get('content-range') || '')?.[1]) || 0; return new Uint8Array(await r.arrayBuffer()); }
+      r.body?.cancel().catch(() => {}); if (go || this.at === this.url) throw new Error(`the site answered ${r.status} for a part of the file`);
+    }
+  }
+  /** How long the file is (bytes), 0 if it isn't said. */
+  async size() { return this.total; }
 
   #unkeep() { clearTimeout(this.kept?.timer); this.kept = null; }
   drop() { const k = this.kept; if (!k) return; this.#unkeep(); k.next?.catch(() => {}); k.reader.cancel().catch(() => {}); }

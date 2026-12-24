@@ -48,8 +48,15 @@
 .player:not(.on) .bar b, .player:not(.on) .bar u, .player:not(.on) .bar s { opacity: 0; }
 .bar u { position: absolute; top: calc(50% + 6px); width: 2px; height: 7px; border-radius: 1px; background: rgb(255 255 255 / .7); transition: opacity .26s; }
 .bar s { position: absolute; top: 50%; width: 3px; height: 16px; margin: -8px 0 0 -1.5px; border-radius: 2px; background: var(--white); transition: opacity .26s; }
-.bar em { position: absolute; bottom: 40px; transform: translateX(-50%); font: 14px/1 "JetBrains Mono", monospace; background: rgb(14 11 7 / .9); border-radius: 6px; padding: 7px 9px; display: none; pointer-events: none; }
-.player.mouse .bar:hover em { display: block; }
+.bar em { position: absolute; bottom: 44px; transform: translateX(-50%); font: 14px/1 "JetBrains Mono", monospace; display: none; pointer-events: none; }
+.bar em span { background: rgb(14 11 7 / .9); border-radius: 6px; padding: 7px 9px; } .bar em img { display: block; width: 200px; max-width: 60vw; height: auto; border: 2px solid var(--amber); border-radius: 8px; background: #000; }
+.player.mouse.on .bar:hover em, .player.moving .bar em { display: grid; justify-items: center; gap: 6px; } .player.moving .p-mid { visibility: hidden; }
+/* What's on the bar: parts, chapters, moments. */
+.marks, .marks span { position: absolute; } .marks { inset: 0; pointer-events: none; } .bar b, .bar em { z-index: 1; }
+.marks .part { top: 50%; height: 5px; margin-top: -2.5px; background: rgb(255 255 255 / .4); } .marks .chapter { top: 50%; height: 5px; margin: -2.5px 0 0 -1px; width: 2px; background: rgb(0 0 0 / .7); }
+.player.moving .marks .part, .player.moving .marks .chapter { height: 14px; margin-top: -7px; } .player.mouse.moving .marks .part, .player.mouse.moving .marks .chapter { height: 8px; margin-top: -4px; }
+.marks .moment { top: 5px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--amber); } .player:not(.on) .marks { opacity: 0; }
+.p-made { font: 13px/1.4 "JetBrains Mono", monospace; color: rgb(244 235 221 / .6); }
 .p-times > div { display: flex; flex-direction: column; gap: 4px; } .p-times > div:last-child { align-items: flex-end; }
 .p-times span { white-space: nowrap; } .p-times .t { display: inline-flex; align-items: center; color: rgb(244 235 221 / .8); } .p-times .at { color: var(--amber); }
 .p-times .t > .pie, .p-times .t > svg { margin-left: 6px; }

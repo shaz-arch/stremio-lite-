@@ -1,7 +1,7 @@
 // How you like the player, kept in this browser.
 
 const KEPT = 'stremonino-player';
-const USUAL = { subSize: 1, subRaise: 0, fit: 0, dim: 70, hidden: [], kept: ['left'], volume: 1, muted: false, sound: {}, text: {} };
+const USUAL = { subSize: 1, subRaise: 0, fit: 0, dim: 70, previews: true, hidden: [], kept: ['left'], volume: 1, muted: false, sound: {}, text: {} };
 let all = { ...USUAL };
 try { all = { ...USUAL, ...JSON.parse(localStorage.getItem(KEPT) || '{}') }; } catch { /* the usual */ }
 const save = () => { try { localStorage.setItem(KEPT, JSON.stringify(all)); } catch { /* until the page is left */ } };
