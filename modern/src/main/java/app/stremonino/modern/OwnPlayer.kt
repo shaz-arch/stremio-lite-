@@ -176,15 +176,17 @@ object OwnPlayer {
 private object OnScreen {
     const val AT = "at"; const val LENGTH = "length"; const val FROM = "from"; const val SITTING = "sitting"; const val LEFT = "left"
     const val REMIND = "remind"; const val REMIND_AT = "remindAt"; const val NOW = "now"; const val HALF = "half"; const val END = "end"; const val PREVIEWS = "previews"
+    /** The play bar: kept on, it slides beneath the times, clear of the subtitles. */
+    const val BAR = "bar"
     /** The ones at the bottom, and at the top right (each can stay on, dimmed). */
-    val BOTTOM = setOf(AT, LENGTH, FROM, SITTING, LEFT, REMIND)
+    val BOTTOM = setOf(AT, LENGTH, FROM, SITTING, LEFT, REMIND, BAR)
     val TOP = setOf(NOW, HALF, END, REMIND_AT)
     /** "Times kept on screen" (Down on the stick, a tap on a phone): off, time left, with the end time, everything. */
     fun keptFor(corner: Int): Set<String> = when (corner) {
         0 -> emptySet(); 1 -> setOf(LEFT); 2 -> setOf(LEFT, END, REMIND_AT)
         else -> setOf(LEFT, SITTING, REMIND, END, NOW, HALF, REMIND_AT)
     }
-    val ALL = listOf(AT to "playing time", LENGTH to "length", FROM to "resumed from", SITTING to "watched this sitting", LEFT to "time left",
+    val ALL = listOf(BAR to "play bar", AT to "playing time", LENGTH to "length", FROM to "resumed from", SITTING to "watched this sitting", LEFT to "time left",
         REMIND to "reminder count", REMIND_AT to "reminder clock time", NOW to "time now", HALF to "half way time", END to "end time", PREVIEWS to "previews count")
 }
 
@@ -650,7 +652,7 @@ class PlayerActivity : ComponentActivity() {
      */
     fun flipRing() = setCorner(when (ui.corner) { 0 -> 3; 3 -> 2; 2 -> 1; else -> 0 })
 
-    private fun setCorner(c: Int) { ui.corner = c; PlayerPrefs.corner = c; ui.kept = OnScreen.keptFor(c); PlayerPrefs.kept = ui.kept; ui.ver++ }
+    private fun setCorner(c: Int) { ui.corner = c; PlayerPrefs.corner = c; ui.kept = OnScreen.keptFor(c) + ui.kept.filter { it == OnScreen.BAR }; PlayerPrefs.kept = ui.kept; ui.ver++ }
 
     private val CORNER_WORDS = listOf("off", "time left", "end and time left", "all")
     private fun hideSoon() { ui.shownAt = System.currentTimeMillis() }
@@ -1055,7 +1057,7 @@ class PlayerActivity : ComponentActivity() {
                 ui.kept = if (to == "kept") ui.kept + k else ui.kept - k
                 PlayerPrefs.hidden = ui.hidden; PlayerPrefs.kept = ui.kept; ui.ver++
             }
-            val order = if (fades) listOf("on", "kept", "off") else listOf("on", "off")
+            val order = if (k == OnScreen.BAR) listOf("on", "kept") else if (fades) listOf("on", "kept", "off") else listOf("on", "off")
             val i = order.indexOf(when (now) { "off" -> "off"; "on" -> "on"; else -> "kept" })
             out += PRow.Step(name, now, { set(order[(i - 1 + order.size) % order.size]) }, { set(order[(i + 1) % order.size]) })
         }
@@ -1530,10 +1532,17 @@ class PlayerActivity : ComponentActivity() {
                     if (shownA > 0f) Column(Modifier.alpha(shownA), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (ui.note.isNotEmpty()) Text(ui.note, fontFamily = Mono, fontSize = T.meta, color = amber)
                         if (tv && !ui.choosing && !ui.playing && ui.target == null) Text("paused", fontFamily = Mono, fontSize = T.meta, color = amber)
-                        SeekBar(at, ui.dur, ui.buffered, moving = ui.target != null, amber = amber)
                     }
+                    // The bar, kept on: as the controls fade it slides down past the times, to lie beneath them.
+                    val barKept = keepOk && OnScreen.BAR in ui.kept
+                    val down by androidx.compose.animation.core.animateFloatAsState(if (barKept && !ui.visible) 1f else 0f, Motion.glide(420), label = "barDown")
+                    var rowH by remember { mutableStateOf(0) }
+                    if (shownA > 0f || barKept) Box(Modifier.graphicsLayer {
+                        alpha = a(OnScreen.BAR)
+                        translationY = down * (rowH + ((if (tv) 9 else 18) + 16).dp.toPx())
+                    }) { SeekBar(at, ui.dur, ui.buffered, moving = ui.target != null, amber = amber, shown = shownA) }
                     val hid = ui.hidden
-                    Row(verticalAlignment = Alignment.Bottom) {
+                    Row(Modifier.onSizeChanged { rowH = it.height }.graphicsLayer { translationY = -down * 4.dp.toPx() }, verticalAlignment = Alignment.Bottom) {
                         // Left: where it resumed from (above), then where it is and the length beside it.
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (ui.from >= 0 && OnScreen.FROM !in hid) Text(PlayClock.of(ui.from), Modifier.alpha(a(OnScreen.FROM)), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
@@ -1568,7 +1577,7 @@ class PlayerActivity : ComponentActivity() {
                                 }
                             }
                             // Time left with its filling circle (a tap on a phone keeps it on).
-                            if (ui.dur > 0 && OnScreen.LEFT !in hid) Row(Modifier.then(if (tv) Modifier else Modifier.clickable { flipRing() }), verticalAlignment = Alignment.CenterVertically) {
+                            if (ui.dur > 0 && OnScreen.LEFT !in hid) Row(Modifier.then(if (tv || !ui.visible && OnScreen.LEFT !in ui.kept) Modifier else Modifier.clickable { flipRing() }), verticalAlignment = Alignment.CenterVertically) {
                                 FadingClock("-" + PlayClock.of(((ui.dur / 1000 - at / 1000) * 1000).coerceAtLeast(0)), a(OnScreen.LEFT), shownA, white)
                                 Spacer(Modifier.width(6.dp))
                                 Box(Modifier.alpha(a(OnScreen.LEFT))) { Pie(white, 1f - leftFrac(at)) }
@@ -1812,11 +1821,11 @@ class PlayerActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun SeekBar(at: Long, dur: Long, buffered: Long, moving: Boolean, amber: Color) {
+    private fun SeekBar(at: Long, dur: Long, buffered: Long, moving: Boolean, amber: Color, shown: Float = 1f) {
         val frac = if (dur > 0) (at.toFloat() / dur).coerceIn(0f, 1f) else 0f
         val buf = if (dur > 0) (buffered.toFloat() / dur).coerceIn(0f, 1f) else 0f
         var width by remember { mutableStateOf(1) }
-        val thick by androidx.compose.animation.core.animateDpAsState(if (moving) (if (tv) 8.dp else 14.dp) else 5.dp, Motion.glide(200), label = "barThick")
+        val thick by androidx.compose.animation.core.animateDpAsState(if (moving) (if (tv) 8.dp else 14.dp) else if (ui.visible) 5.dp else 3.dp, Motion.glide(200), label = "barThick")
         @Suppress("UNUSED_VARIABLE") val v = ui.ver
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val full = maxWidth
@@ -1830,7 +1839,8 @@ class PlayerActivity : ComponentActivity() {
             }
             Box(Modifier.fillMaxWidth().height(if (tv) 18.dp else 36.dp)
                 .onSizeChanged { width = it.width }
-                .then(if (tv) Modifier else Modifier.pointerInput(dur) {
+                // Dimmed, it's only there to look at: a touch on it is a touch on the picture.
+                .then(if (tv || !ui.visible) Modifier else Modifier.pointerInput(dur) {
                     detectTapGestures { o -> if (dur > 0) seekTo((o.x / width * dur).toLong()) }
                 }.pointerInput(dur) {
                     fun at(x: Float) = ((x / width).coerceIn(0f, 1f) * dur).toLong()
@@ -1856,20 +1866,20 @@ class PlayerActivity : ComponentActivity() {
                 }
                 // Your moments: amber dots just above the bar.
                 if (dur > 0) ui.moments.forEach { m ->
-                    Box(Modifier.offset(x = (full * (m.at.toFloat() / dur).coerceIn(0f, 1f) - 3.dp).coerceIn(0.dp, full - 6.dp), y = -(thick / 2 + 7.dp))
+                    Box(Modifier.offset(x = (full * (m.at.toFloat() / dur).coerceIn(0f, 1f) - 3.dp).coerceIn(0.dp, full - 6.dp), y = -(thick / 2 + 7.dp)).alpha(shown)
                         .size(6.dp).clip(RoundedCornerShape(50)).background(amber))
                 }
                 // Where this sitting picked up: a small mark under the bar.
                 if (ui.from >= 0 && dur > 0) {
                     val ff = (ui.from.toFloat() / dur).coerceIn(0f, 1f)
-                    Box(Modifier.offset(x = (full * ff - 1.dp).coerceIn(0.dp, full - 2.dp), y = thick / 2 + 3.dp).size(2.dp, 7.dp)
+                    Box(Modifier.offset(x = (full * ff - 1.dp).coerceIn(0.dp, full - 2.dp), y = thick / 2 + 3.dp).alpha(shown).size(2.dp, 7.dp)
                         .clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = 0.7f)))
                 }
                 // Where you were: while moving, the spot it's still playing; just after a jump, the spot you left.
                 val was = if (moving) ui.pos else ui.undo
                 if (was != null && dur > 0) {
                     val wf = (was.toFloat() / dur).coerceIn(0f, 1f)
-                    Box(Modifier.offset(x = (full * wf - 1.5.dp).coerceIn(0.dp, full - 3.dp)).size(3.dp, thick + 10.dp)
+                    Box(Modifier.offset(x = (full * wf - 1.5.dp).coerceIn(0.dp, full - 3.dp)).alpha(shown).size(3.dp, thick + 10.dp)
                         .clip(RoundedCornerShape(2.dp)).background(Color(0xFFF4EBDD)))
                 }
                 // A phone's handle: a small upright bar to grab, which grows and lights while it's moved,
@@ -1877,7 +1887,7 @@ class PlayerActivity : ComponentActivity() {
                 if (!tv && dur > 0) {
                     val hw by androidx.compose.animation.core.animateDpAsState(if (moving) 12.dp else 8.dp, Motion.glide(200), label = "handleW")
                     val hh by androidx.compose.animation.core.animateDpAsState(if (moving) 34.dp else 20.dp, Motion.glide(200), label = "handleH")
-                    Box(Modifier.offset(x = (full * frac - hw / 2).coerceIn(0.dp, full - hw)).size(hw, hh)
+                    Box(Modifier.offset(x = (full * frac - hw / 2).coerceIn(0.dp, full - hw)).alpha(shown).size(hw, hh)
                         .clip(RoundedCornerShape(4.dp)).background(if (moving) amber else Color(0xFFF4EBDD))
                         .border(1.5.dp, Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp)))
                 }

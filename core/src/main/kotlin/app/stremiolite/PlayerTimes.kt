@@ -22,6 +22,9 @@ object PlayerTimes {
     val ALL = listOf(AT to "Playing time", LENGTH to "Length", FROM to "Resumed from", SITTING to "Watched this sitting", LEFT to "Time left",
         REMIND to "Reminder count", REMIND_AT to "Reminder clock time", NOW to "Time now", HALF to "Half way time", END to "End time")
 
+    /** The play bar, in what's kept: thin and dimmed beneath the times. */
+    const val BAR = "bar"
+
     /** "Times kept on screen": off, time left, with the end time, everything. */
     val SETS = listOf("off", "time left", "end and time left", "all")
     fun keptFor(set: Int): Set<String> = when (set) {
@@ -31,7 +34,7 @@ object PlayerTimes {
         else -> setOf(LEFT, SITTING, REMIND, END, NOW, HALF, REMIND_AT)
     }
     /** Which of [SETS] [kept] is, or -1 for a choice of your own. */
-    fun setOf(kept: Set<String>): Int = SETS.indices.firstOrNull { keptFor(it) == kept } ?: -1
+    fun setOf(kept: Set<String>): Int = SETS.indices.firstOrNull { keptFor(it) == kept - BAR } ?: -1
 
     val DIMS = listOf(20, 30, 40, 50, 60, 70, 80, 90, 100)
     val REMINDERS = listOf(0, 10, 15, 20, 30, 45, 60, 90)

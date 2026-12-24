@@ -97,6 +97,27 @@ class PlayerScreen(context: Context, private val touch: Boolean) : FrameLayout(c
         addView(rightTimes, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
     }
 
+    /** The play bar kept on by itself: a thin line beneath the times, clear of the subtitles. */
+    private inner class Thin(context: Context) : View(context) {
+        var gone = 0f
+        private val p = Paint()
+        override fun onDraw(c: Canvas) {
+            val w = width.toFloat(); val h = height.toFloat()
+            p.color = Color.argb(90, 255, 255, 255); c.drawRect(0f, 0f, w, h, p)
+            p.color = theme.title; c.drawRect(0f, 0f, w * gone, h, p)
+        }
+    }
+    private val thin = Thin(context).apply { visibility = GONE }
+
+    /** The bar by itself, [bright] (0 to 1), or put away with 0. It's only redrawn when it has moved on. */
+    fun thin(bright: Float) {
+        val v = if (bright > 0f) VISIBLE else GONE
+        if (thin.visibility != v) { thin.visibility = v; lowTimes.setPadding(dp(36), 0, dp(36), dp(if (v == VISIBLE) 6 else 20)) }
+        if (v == GONE) return
+        if (thin.alpha != bright) thin.alpha = bright
+        if (Math.abs(part - thin.gone) * thin.width >= 1f) { thin.gone = part; thin.invalidate() }
+    }
+
     private val panel = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(see(theme.background, 235))
@@ -177,6 +198,7 @@ class PlayerScreen(context: Context, private val touch: Boolean) : FrameLayout(c
             addView(undo, right())
             addView(prompt, right())
             addView(lowTimes, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(thin, LinearLayout.LayoutParams(MATCH_PARENT, dp(3)).apply { leftMargin = dp(36); rightMargin = dp(36); bottomMargin = dp(11) })
             addView(shot, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
             addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }

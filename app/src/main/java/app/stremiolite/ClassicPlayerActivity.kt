@@ -579,6 +579,7 @@ class ClassicPlayerActivity : Activity() {
     /** The corners: with the controls, the clock times at the top; without them, only what's kept, dimmed. */
     private fun drawTimes(s: PlayerScreen, now: Long) {
         val shown = remote.barShown && !panelOpen
+        s.thin(if (started && !shown && !panelOpen && film.length > 0 && PlayerTimes.BAR in keptTimes) prefs(this).getInt("timesDim", 70) / 100f else 0f)
         if (!started || panelOpen || (!shown && keptTimes.isEmpty())) { s.times("", "", "", 1f); s.under(""); return }
         val at = remote.target ?: film.position
         val w = PlayerTimes.words(PlayerTimes.Film(at, film.length, from, watched, remindEnd, speed, now), brief = !shown)
@@ -1006,8 +1007,11 @@ class ClassicPlayerActivity : Activity() {
         // The times, as in Modern: which there are, and which stay (dimmed) when the controls fade.
         head("On screen")
         val set = PlayerTimes.setOf(keptTimes)
-        fun turnSet(by: Int) = keepTimes(hiddenTimes, PlayerTimes.keptFor(if (set < 0) 0 else turn(PlayerTimes.SETS, set, by)))
+        fun turnSet(by: Int) = keepTimes(hiddenTimes, PlayerTimes.keptFor(if (set < 0) 0 else turn(PlayerTimes.SETS, set, by)) + keptTimes.filter { it == PlayerTimes.BAR })
         step("Keep on screen", PlayerTimes.SETS.getOrElse(set) { "your own choice" }, { turnSet(-1) }, { turnSet(1) })
+        val barKept = PlayerTimes.BAR in keptTimes
+        fun flipBar() = keepTimes(hiddenTimes, if (barKept) keptTimes - PlayerTimes.BAR else keptTimes + PlayerTimes.BAR)
+        step("Play bar", if (barKept) "on, kept dimmed" else "on", { flipBar() }, { flipBar() })
         val dim = PlayerTimes.DIMS.indexOf(prefs.getInt("timesDim", 70)).coerceAtLeast(0)
         fun bright(i: Int) = prefs.edit().putInt("timesDim", PlayerTimes.DIMS[i.coerceIn(PlayerTimes.DIMS.indices)]).apply()
         step("Their brightness", "${PlayerTimes.DIMS[dim]}%", { bright(dim - 1) }, { bright(dim + 1) })
