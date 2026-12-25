@@ -1,4 +1,4 @@
-import{a as x,b as O,c as F,d as Y,e as j,l as D,m as q,o as A,p as T,q as $,r as W}from"./TUVKLWUL.js";import{a as S}from"./EISHVXYG.js";import{i as E,l as g}from"./MZDB7O6Z.js";var o=(w,v={},...k)=>{let f=Object.assign(document.createElement(w),v);return f.append(...k),f},_=`
+import{a as x,b as O,c as F,d as Y,e as j,l as D,n as q,p as A,q as T,r as $,s as W}from"./DXWUDTGF.js";import{a as S}from"./EISHVXYG.js";import{i as E,l as g}from"./MZDB7O6Z.js";var o=(w,v={},...k)=>{let f=Object.assign(document.createElement(w),v);return f.append(...k),f},_=`
   <section id="account"></section>
   <section id="find" hidden>
     <form id="searchForm"><label for="words">Film or show</label><div class="row"><input id="words" type="search" autocomplete="off" enterkeyhint="search"><button>Search</button></div></form>
