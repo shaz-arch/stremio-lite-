@@ -301,12 +301,11 @@ object History {
      * Files what the player reported ([position]/[duration] in ms, null if the player didn't say;
      * [completed] when it reached the end), then sends it to the account.
      */
-    fun record(c: Context, w: Watch, position: Long?, duration: Long?, completed: Boolean) {
+    fun record(c: Context, w: Watch, position: Long?, duration: Long?, completed: Boolean, now: Long = System.currentTimeMillis()) {
         ensure(c)
         val pos = position ?: 0L
         val dur = duration ?: 0L
         val done = completed || finished(pos, dur)
-        val now = System.currentTimeMillis()
         if (position != null || completed) {
             val wasDone = videos[w.videoId]?.done == true
             videos.remove(w.videoId)
@@ -528,6 +527,34 @@ object History {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("pending", w?.toJson()?.toString())
             .putLong("launched", System.currentTimeMillis()).apply()
+    }
+
+    /** What's playing now, left where it is. */
+    fun pending(c: Context): Watch? = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("pending", null)
+        ?.let { s -> runCatching { Watch.from(JSONObject(s)) }.getOrNull() }
+
+    /** Leaving the app with a film in its own player: the place on the account now, as it may never come back to say so. */
+    fun left(c: Context, p: PlayPlace.Place) {
+        val w = pending(c)?.takeIf { it.videoId == p.video } ?: return
+        if (p.at < 5_000 || PlayPlace.finished(p)) return   // watched: filed as such when the app is next opened
+        record(c, w, p.at, p.length.takeIf { it > 0 }, false, p.time)
+        flush()
+        PlayPlace.note(p.video, p.at, p.length, filed = true, now = true)
+    }
+
+    /**
+     * A play whose player never said how it went, filed from the place kept as it played. Gives where it
+     * stopped (null: nothing played, or it's filed already) and whether that was the end.
+     */
+    fun recover(c: Context, w: Watch): Pair<Long, Boolean>? {
+        val p = PlayPlace.peek(w.videoId)
+        PlayPlace.clear()
+        if (p == null || !p.shown) return null
+        ensure(c)
+        val done = PlayPlace.finished(p)
+        if (PlayPlace.wants(p, account.info(w.id))) record(c, w, p.at, p.length.takeIf { it > 0 }, done, p.time)
+        else if (!p.filed) return null
+        return p.at to done
     }
 
     /** What was playing (if it should be filed) and when the player was started. */

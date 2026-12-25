@@ -309,6 +309,7 @@ class PlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val r = OwnPlayer.request ?: run { finish(); return }
         req = r
+        app.stremiolite.PlayPlace.playing = true
         Playback.readySince = 0L
         PlayerPrefs.init(this)
         PreviewData.init(this)
@@ -514,6 +515,17 @@ class PlayerActivity : ComponentActivity() {
         } else if (ui.note.startsWith("no sound")) "" else ui.note
     }
 
+    private var lastPlace = 0L
+    /** Kept as it plays, for when the app is left and the result never arrives ([app.stremiolite.PlayPlace]). */
+    private fun keepPlace(leaving: Boolean = false) {
+        val p = player ?: return
+        if (!started) return
+        val dur = p.duration.takeIf { it > 0 } ?: 0L
+        val at = if (ended && dur > 0) dur else (dozeAt ?: p.currentPosition).coerceAtLeast(0)
+        app.stremiolite.PlayPlace.note(req.videoId, at, dur, ended, now = leaving)
+        if (leaving) app.stremiolite.PlayPlace.peek(req.videoId)?.let { Playback.left(it) }
+    }
+
     /** Where it got to, handed back as a player's result (kept current, so however it closes it's known). */
     private fun keepResult(failed: Boolean = false, nextNow: Boolean = false) {
         val p = player ?: return
@@ -543,6 +555,7 @@ class PlayerActivity : ComponentActivity() {
         ui.dur = p.duration.takeIf { it > 0 } ?: 0L
         ui.buffered = p.bufferedPosition
         if (now - lastKept > 5_000) { lastKept = now; keepResult() }
+        if (now - lastPlace > 10_000) { lastPlace = now; keepPlace() }
         // This sitting: time actually playing (not paused, loading or jumping), counted a whole second at a time,
         // on the same tick the playing time's seconds turn, so every count on screen changes together.
         val sec = ui.pos / 1000
@@ -1403,6 +1416,7 @@ class PlayerActivity : ComponentActivity() {
         }
         stopStrip()
         keepResult()
+        if (!isFinishing) keepPlace(leaving = true)
     }
 
     /** Taps on headphones: play or pause; two or three (next, previous) move 10 seconds. */
@@ -1427,6 +1441,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        app.stremiolite.PlayPlace.playing = false
         PreviewPrefetch.playerBusy = false
         buttons?.release(); buttons = null
         main.removeCallbacksAndMessages(null)
@@ -1549,7 +1564,10 @@ class PlayerActivity : ComponentActivity() {
                             Row {
                                 // Its seconds tuck away as the controls fade, as time left's do; kept on, the rest stays dimmed.
                                 if (OnScreen.AT !in hid) FadingClock(PlayClock.of(at), a(OnScreen.AT), shownA, white, amber)
-                                if (ui.dur > 0 && OnScreen.LENGTH !in hid) Text((if (OnScreen.AT !in hid) "  ·  " else "") + PlayClock.of(ui.dur), Modifier.alpha(a(OnScreen.LENGTH)), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                                if (ui.dur > 0 && OnScreen.LENGTH !in hid) {
+                                    if (OnScreen.AT !in hid) Text("  ·  ", Modifier.alpha(a(OnScreen.LENGTH)), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                                    FadingClock(PlayClock.of(ui.dur), a(OnScreen.LENGTH), shownA, white)
+                                }
                             }
                         }
                         Spacer(Modifier.weight(1f))

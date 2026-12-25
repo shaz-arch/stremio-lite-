@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import app.stremiolite.AccountLibrary
 import app.stremiolite.Best
 import app.stremiolite.PlayOutcome
+import app.stremiolite.PlayPlace
 import app.stremiolite.Pref
 import app.stremiolite.Sleep
 import app.stremiolite.Stream
@@ -161,6 +162,8 @@ object Playback {
     fun init(c: Context) {
         prefs = c.getSharedPreferences("playback", Context.MODE_PRIVATE)
         context = c.applicationContext
+        PlayPlace.init(c.filesDir) { Profiles.currentId }
+        if (PlayPlace.peek() != null) recoverSoon()
         // Stremonino's own player is everyone's to start with (once): VLC, Just Player and mpv stay as choices.
         if (!prefs.getBoolean("ownOffered", false)) prefs.edit().putString("player", OwnPlayer.ID).putBoolean("ownOffered", true).apply()
         player = prefs.getString("player", OwnPlayer.ID) ?: OwnPlayer.ID
@@ -258,9 +261,11 @@ object Playback {
             val off = subLang.isEmpty() || SubChoice.of(w.id) == SubChoice.OFF
             OwnPlayer.request = OwnPlayer.Request(url, w.name, w.label, startAt,
                 listOfNotNull(subUrl?.let { OwnPlayer.Sub(it, subLang, Languages.name(subLang)) }), listOf("en", "eng"),
-                if (off) emptyList() else listOf(subLang), off)
+                if (off) emptyList() else listOf(subLang), off, videoId = w.videoId)
+            PlayPlace.begin(w.videoId)
             try { launcher.launch(Intent(context, PlayerActivity::class.java)); Sleep.started(startAt); Kids.arm(); return } catch (e: Exception) { /* another player */ }
         }
+        PlayPlace.clear()
         val video = Uri.parse(url)
         // The player may read the file (and its subtitles) only because it's told it can.
         fun grant(i: Intent): Intent = i.apply {
@@ -624,6 +629,7 @@ object Playback {
             return
         }
         status = playing
+        PlayPlace.clear()
         prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
             .putLong("launched", System.currentTimeMillis()).apply()
         val sub = subtitle()
@@ -706,6 +712,7 @@ object Playback {
             )
             readyStep = "opening the player"
             try {
+                PlayPlace.begin(w.videoId)
                 launcher.launch(Intent(c, PlayerActivity::class.java), androidx.core.app.ActivityOptionsCompat.makeCustomAnimation(c, android.R.anim.fade_in, android.R.anim.fade_out))
                 Sleep.started(startAt); Kids.arm()
             } catch (e: Exception) {
@@ -734,6 +741,7 @@ object Playback {
 
     private fun launchJust(s: Stream, w: Watch, startAt: Long, playing: String) {
         status = playing
+        PlayPlace.clear()
         prefs.edit().putString("pending", w.json().toString()).putString("stream", s.url)
             .putLong("launched", System.currentTimeMillis()).apply()
         val sub = subtitle()
@@ -756,8 +764,63 @@ object Playback {
         }
     }
 
+    private val later = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun pendingWatch() = prefs.getString("pending", null)?.let { s -> runCatching { Watch.from(JSONObject(s)) }.getOrNull() }
+
+    private fun file(w: Watch, p: PlayPlace.Place, done: Boolean) = AccountLibrary.recordPlay(
+        Account.authKey, w.id, w.type, w.name, w.videoId, pos = p.at, dur = p.length, done = done, positionKnown = true,
+        videoIds = w.videoIds, alsoDone = emptySet(), nextVideoId = w.nextVideoId, now = p.time,
+    )
+
+    /** Leaving the app with a film in its own player: the place on the account now, as it may never come back to say so. */
+    fun left(p: PlayPlace.Place) {
+        val w = pendingWatch()?.takeIf { it.videoId == p.video } ?: return
+        if (p.at < 5_000 || PlayPlace.finished(p)) return   // watched: filed as such when the app is next opened
+        file(w, p, false)
+        PlayPlace.note(p.video, p.at, p.length, filed = true, now = true)
+    }
+
+    /**
+     * Files the last play from the place kept as it played ([PlayPlace]): the player was closed for you (Home,
+     * then the app's icon) or the app was shut down behind it, so its result is empty or never came.
+     */
+    private fun recovered() {
+        val p = PlayPlace.peek() ?: return
+        val w = pendingWatch()
+        val launched = prefs.getLong("launched", 0)
+        if (launched > 0 && p.time > launched) Kids.addTime(p.time - launched)
+        Kids.disarm()
+        prefs.edit().remove("pending").remove("stream").remove("launched").apply()
+        PlayPlace.clear()
+        retry = null
+        if (w == null || w.videoId != p.video || !p.shown) return
+        val ended = PlayPlace.finished(p)
+        val wanted = PlayPlace.wants(p, Library.info(w.id))
+        if (!wanted && !p.filed) return
+        if (ended) Offline.watched(w.videoId)
+        runCatching { app.stremiolite.ViewLog.add(w.id, w.type, w.videoId, p.at, p.length, ended, sessionFrom, sessionAt) }
+        runCatching { app.stremiolite.Signals.played(w.id, w.type, w.name, p.at, p.length, ended, w.type == "movie" && Library.info(w.id)?.filmWatched == true) }
+        if (wanted) file(w, p, ended)
+        app.stremiolite.DebugLog.add("Played: ${w.name} ${w.label} to ${PlayOutcome.clock(p.at)}" + (if (ended) " (ended)" else "") + " (the app was left with it open)")
+        status = if (ended) "Watched ✓" else "Stopped at " + PlayOutcome.clock(p.at)
+    }
+
+    /** The app was shut down with a film open: filed once the account's own copy is in (a phone may be further on by now). */
+    private fun recoverSoon(tries: Int = 0) {
+        later.postDelayed({
+            if (PlayPlace.playing || PlayPlace.peek() == null) return@postDelayed
+            if (AccountLibrary.lastPull == 0L && tries < 10) recoverSoon(tries + 1) else recovered()
+        }, 2_000)
+    }
+
     /** The player closed: judge how it went and file it. */
     fun returned(data: Intent?) {
+        if (data?.extras == null && PlayPlace.peek() != null) {
+            readySince = 0L; countFrom = 0L; lightsUpAt = System.currentTimeMillis(); round++; waiting = null
+            recovered(); return
+        }
+        PlayPlace.clear()
         // Back from the player: the lights come back up.
         readySince = 0L; countFrom = 0L; lightsUpAt = System.currentTimeMillis()
         // Anything still waiting from before the player opened (a subtitle wait, a count) does nothing now.

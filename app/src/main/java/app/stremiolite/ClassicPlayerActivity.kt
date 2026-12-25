@@ -170,6 +170,7 @@ class ClassicPlayerActivity : Activity() {
         override fun run() {
             val now = System.currentTimeMillis()
             if (++ticks % 4 == 0) { saveResult(); lookLate() }
+            if (now - keptAt > 10_000) { keptAt = now; keepPlace() }
             // Found while it plays, if they weren't there at the start.
             if (remote.segments.isEmpty()) video?.let { Skips.known(it) }?.let { remote.segments = it }
             if (reconnects > 0 && steadySince > 0 && now - steadySince > 60_000) reconnects = 0
@@ -189,6 +190,13 @@ class ClassicPlayerActivity : Activity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         openedAt = System.currentTimeMillis()
+        PlayPlace.playing = true
+        // Brought back by Android after the app was shut down behind it: on from where it had got to.
+        if (savedInstanceState != null) {
+            Net.init(this)
+            PlayPlace.init(filesDir) { Profiles.fileName(applicationContext, "history") }
+        }
+        if (savedInstanceState != null) PlayPlace.peek(intent.getStringExtra("video").orEmpty())?.takeIf { it.shown }?.let { intent.putExtra("startAt", it.at) }
         Player.cover?.let { cover = it }
         Player.cover = null
         cover.taken = true
@@ -639,6 +647,17 @@ class ClassicPlayerActivity : Activity() {
         finish()
     }
 
+    private var keptAt = 0L
+    /** Kept as it plays, for when the app is left and the result never arrives ([PlayPlace]). */
+    private fun keepPlace(leaving: Boolean = false) {
+        val p = player ?: return
+        if (!started || covered || stopped.isNotEmpty()) return
+        val length = p.duration.takeIf { it > 0 } ?: 0L
+        val at = if (ended && length > 0) length else p.currentPosition.coerceAtLeast(0L)
+        PlayPlace.note(video, at, length, ended, now = leaving)
+        if (leaving) PlayPlace.peek(video.orEmpty())?.let { History.left(this, it) }
+    }
+
     private fun saveResult() {
         if (stopped.isNotEmpty()) return
         val p = player
@@ -711,6 +730,7 @@ class ClassicPlayerActivity : Activity() {
         // Gone to Home under the lights: it doesn't start by itself behind another app. (Only really gone: a pop-up
         // over it, Alexa's or the remote's battery, pauses the screen without leaving it.)
         if (covered && !isFinishing) stop("choose")
+        if (!isFinishing) keepPlace(leaving = true)
         super.onStop()
     }
 
@@ -1124,6 +1144,7 @@ class ClassicPlayerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        PlayPlace.playing = false
         subtitleCancelled = true
         stopPictures()
         buttons?.release()

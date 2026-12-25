@@ -103,6 +103,8 @@ class MainActivity : Activity() {
             }
         }
         Net.init(this)
+        PlayPlace.init(filesDir) { Profiles.fileName(this.applicationContext, "history") }
+        if (PlayPlace.peek() != null) recoverSoon()
         push(
             when {
                 Profiles.all(this).size > 1 -> Profiles.chooser(this)   // "Who's watching?"
@@ -134,6 +136,10 @@ class MainActivity : Activity() {
         if (requestCode != Player.REQUEST_PLAY) return
         playerOpen = false
         Player.nextSoon = null
+        // Closed for you (Home, then the app's icon) rather than by you: the player's result is empty, and saying
+        // "stopped at the start" from it lost your place. What was kept as it played is filed instead.
+        if (extras0(data) == null && PlayPlace.peek() != null) { recovered(); return }
+        PlayPlace.clear()
         val (watch, launched) = History.takePending(this)
         // Previews for what's likeliest next, made while the menus are quiet (the next film to open stops them).
         if (extras0(data)?.getBoolean("own_player") == true) ClassicPrefetch.playerClosed(this, watch)
@@ -200,6 +206,29 @@ class MainActivity : Activity() {
     }
 
     private fun extras0(d: android.content.Intent?) = d?.extras
+
+    /** Files the last play from the place kept as it played, if its player never said how it went. */
+    private fun recovered() {
+        val kept = PlayPlace.peek() ?: return
+        val (watch, launched) = History.takePending(this)
+        KidsGuard.disarm()
+        if (launched > 0 && kept.time > launched) KidsGuard.addTime(this, kept.time - launched)
+        onPlayerFailed = null
+        if (watch == null) { PlayPlace.clear(); return }
+        val (at, done) = History.recover(this, watch) ?: run { refreshTop(); stack.lastOrNull()?.onShow?.invoke(); return }
+        DebugLog.add("Played: ${watch.name} ${watch.label} to ${History.clock(at)} (the app was left with it open)")
+        toast(if (done) "Watched ✓" else "Stopped at " + History.clock(at))
+        refreshTop()
+        stack.lastOrNull()?.onShow?.invoke()
+    }
+
+    /** The app was shut down with a film open: filed once the account's own copy is in (a phone may be further on by now). */
+    private fun recoverSoon(tries: Int = 0) {
+        clockHandler.postDelayed({
+            if (isFinishing || PlayPlace.playing || playerOpen || PlayPlace.peek() == null) return@postDelayed
+            if (AccountLibrary.lastPull == 0L && tries < 10) recoverSoon(tries + 1) else recovered()
+        }, 2_000)
+    }
 
     /** Where our own player got to when a stream broke part-way (ms), for the next one to start from; 0 = none. */
     var failedAt = 0L

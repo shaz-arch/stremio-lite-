@@ -51,7 +51,7 @@ class Screen {
     const count = (k, sign) => { const hm = el('span'), s = el('span'), e = el('span', 't c ' + k, hm, el('span', 'secs', s)); if (sign) e.append(sign); this.t[k] = { e, hm, s }; return e; };
     const end = (k, cls) => { const w = el('span'), e = el('span', 'c ' + k + (k === 'half' ? ' half-way' : ''), w, pie(cls)); this.t[k] = { e, hm: w }; return e; };
     this.t = {};
-    const length = el('span', 't c length'); this.t.length = { e: length, hm: length }; const from = el('span', 't c from'); this.t.from = { e: from, hm: from };
+    const length = count('length'), dot = this.dot = el('span', '', '\u00a0\u00a0·\u00a0\u00a0'); length.prepend(dot); const from = el('span', 't c from'); this.t.from = { e: from, hm: from };
     this.bar = el('div', 'bar c', el('i'), el('i', 'ready'), el('i', 'gone'), el('u'), el('s'), el('b'), this.dots = el('div', 'marks'), this.peek = el('em', '', this.peekPic = el('img'), this.peekAt = el('span')));
     this.peekPic.alt = ''; this.peekPic.hidden = true; this.made = el('div', 'p-made c');
     Object.assign(this.bar, { tabIndex: 0, role: 'slider', ariaLabel: 'Where in the film', ariaValueMin: '0' });
@@ -331,7 +331,7 @@ class Screen {
     if (this.root.classList.contains('on') && now - this.upAt > STAY && !v.paused && !this.dragging && this.shownOnce && !this.root.contains(document.activeElement?.closest?.('.bar:focus-visible, .p-top button:focus-visible') || null)) this.#hide();
     this.root.classList.toggle('canundo', this.was != null && now - this.wasAt < BACK_FOR && !this.root.classList.contains('panelled'));
     const put = (k, text) => { const t = this.t[k], i = t.s ? text.lastIndexOf(':') : text.length, a = text.slice(0, i), b = text.slice(i); if (t.hm.textContent !== a) t.hm.textContent = a; if (t.s && t.s.textContent !== b) t.s.textContent = b; };
-    put('at', clock(at)); put('length', length ? (prefs.get('hidden').includes('at') ? '' : '\u00a0\u00a0·\u00a0\u00a0') + clock(length) : ''); put('left', length ? '-' + clock(left) : ''); if (this.from >= 0) { put('from', clock(this.from)); put('sitting', clock(this.watched)); }
+    put('at', clock(at)); put('length', length ? clock(length) : ''); this.dot.hidden = !length || prefs.get('hidden').includes('at'); put('left', length ? '-' + clock(left) : ''); if (this.from >= 0) { put('from', clock(this.from)); put('sitting', clock(this.watched)); }
     this.t.left.e.style.visibility = length ? '' : 'hidden';
     put('now', ofDay(now)); put('end', length ? ofDay(now + left * 1000 / this.speed) : ''); const half = length && at < length / 2; put('half', half ? ofDay(now + (length / 2 - at) * 1000 / this.speed) : '');
     this.t.half.e.style.display = half ? '' : 'none'; this.t.end.e.style.display = length ? '' : 'none'; this.root.style.setProperty('--part', part);

@@ -107,6 +107,7 @@ object Player {
                 .putExtra("video", watch?.videoId).putExtra("has_next", watch?.nextVideoId != null).putExtra("next_label", watch?.nextLabel)
             nextSoon = watch?.let { Binge.nextWatch(it) }?.let { nw -> { Streams.prefetch(activity, nw.type, nw.videoId) } }
             History.setPending(activity, watch)
+            PlayPlace.begin(watch?.videoId.orEmpty())
             activity.restPictures()
             // Nothing is made ahead while a film plays.
             ClassicPrefetch.pause()
@@ -183,6 +184,7 @@ object Player {
             else -> attempts += viewIntent().setPackage(choice).also { if (startAt > 0) it.putExtra("position", startAt.toInt()) }
         }
         History.setPending(activity, watch)
+        PlayPlace.clear()
 
         for (intent in attempts) {
             try {

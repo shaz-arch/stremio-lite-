@@ -42,18 +42,18 @@ object PlayerTimes {
     /** Where the film is (ms). [from]: where it was resumed (-1: from the start); [watched]: played this sitting; [remindEnd]: in [watched]'s time (-1: none). */
     class Film(val at: Long, val length: Long, val from: Long, val watched: Long, val remindEnd: Long, val speed: Float, val now: Long)
 
-    /** Each time with its sign; one that doesn't apply just now isn't there. [brief]: hours and minutes only, as they stand when dimmed. */
+    /** Each time with its sign; one that doesn't apply just now isn't there. [brief]: hours and minutes only, as they stand when dimmed (where it was resumed from keeps its seconds), as in Modern. */
     fun words(f: Film, brief: Boolean): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         fun span(ms: Long): String {
             val s = ms.coerceAtLeast(0) / 1000
-            return if (!brief) PlayOutcome.clock(s * 1000) else if (s >= 3600) "${s / 3600}:${(s / 60 % 60).toString().padStart(2, '0')}" else "${s / 60}m"
+            return if (!brief) PlayOutcome.clock(s * 1000) else if (s >= 3600) "${s / 3600}:${(s / 60 % 60).toString().padStart(2, '0')}" else "${s / 60}"
         }
         fun day(ms: Long) = SimpleDateFormat("HH:mm", Locale.UK).format(Date(ms))
         val known = f.length > 0
         out[AT] = span(f.at)
         if (known) out[LENGTH] = span(f.length)
-        if (f.from >= 0) { out[FROM] = span(f.from) + " $SIGN_FROM"; out[SITTING] = span(f.watched) + " $SIGN_SITTING" }
+        if (f.from >= 0) { out[FROM] = PlayOutcome.clock(f.from / 1000 * 1000) + " $SIGN_FROM"; out[SITTING] = span(f.watched) + " $SIGN_SITTING" }
         if (known) out[LEFT] = "-" + span(f.length - f.at) + " $SIGN_PIE"
         if (f.remindEnd >= 0) { out[REMIND] = span(f.remindEnd - f.watched) + " $SIGN_ALARM"; out[REMIND_AT] = day(f.now + ((f.remindEnd - f.watched).coerceAtLeast(0) / f.speed).toLong()) + " $SIGN_ALARM" }
         out[NOW] = day(f.now) + " $SIGN_PIE"
