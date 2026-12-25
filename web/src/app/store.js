@@ -33,7 +33,7 @@ export function pull(force = false) {
     state.loading = false; pulling = null; changed(); ahead();
   })();
 }
-export function clear() { raw.clear(); nexts.clear(); pulled = 0; whole = false; state.loading = true; version++; }
+export function clear() { raw.clear(); nexts.clear(); try { localStorage.removeItem(NEXTS); } catch { /* none kept */ } pulled = 0; whole = false; state.loading = true; version++; }
 
 /** Changes a record here at once, then on the account; put back as it was if that fails. */
 export async function update(id, how) {
@@ -58,3 +58,6 @@ async function ahead() {
 export const basket = () => { if (made?.version !== version) made = { version, ...folders(raw, nexts) }; return made; };
 export const setting = (k) => settings(raw.get(IDS.settings))[k];
 export const inLists = (id) => entries(raw.get(id));
+let marked = null;
+/** Where a title is with you, for its poster's corner: 'going' | 'next' | 'ready' | 'checkout' | 'waiting' | 'watched', or undefined. */
+export function markOf(id) { const b = basket(); if (marked?.b !== b) { const m = new Map(); for (const [k, w] of [['watched', 'watched'], ['streams', 'waiting'], ['better', 'waiting'], ['checkout', 'checkout'], ['ready', 'ready'], ['next', 'next'], ['going', 'going']]) for (const x of b[k]) m.set(x.title, w); marked = { b, m }; } return marked.m.get(id); }

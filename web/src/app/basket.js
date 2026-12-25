@@ -32,8 +32,9 @@ function slides(b) {
   const first = (k, word) => b[k][0] && { ...b[k][0], word }, all = [first('going', 'CONTINUE WATCHING'), first('next', 'NEXT WATCH'), first('ready', 'READY TO WATCH'), first('episodes', 'COMING BACK') || first('streams', 'COMING') || first('seasons', 'COMING BACK'), first('checkout', 'IN CHECKOUT')].filter(Boolean);
   return all.filter((s, i) => all.findIndex((x) => x.title === s.title) === i);
 }
-function billboard(b) {
-  clearInterval(turn); const list = slides(b); if (!list.length) return null; at %= list.length;
+/** Turns [list] over, a picture at a time: each { title, type, name, word, line }. */
+export function billboard(list) {
+  clearInterval(turn); if (!list.length) return null; at %= list.length;
   const stage = el('div', 'stage'), dots = el('div', 'dots', list.map(() => el('i'))), box = el('section', 'billboard', stage, dots); box.ariaLabel = 'On the billboard';
   const made = list.map((s) => { const a = el('a', 'slide', picture([wideOf(s.title), store.raw.get(s.title)?.poster], 'wide'), el('div', 'words', el('span', 'badge', s.word), el('strong', '', s.name), s.line ? el('span', 'mono', s.line) : null)); a.href = '#/' + titleAt(s.type, s.title); a.draggable = false; return a; }); stage.append(...made);
   const show = (n) => { at = (n + list.length) % list.length; made.forEach((m, i) => { m.classList.toggle('on', i === at); m.inert = i !== at; }); [...dots.children].forEach((d, i) => d.classList.toggle('on', i === at)); }; show(at); dots.hidden = list.length < 2;
@@ -49,7 +50,7 @@ export function basketPage() {
   const again = button('quiet refresh', 'Refresh', () => { again.classList.add('turning'); store.pull(true).then(() => again.classList.remove('turning')); }, icon('refresh', 20));
   out.push(el('header', 'top', el('h1', '', 'Basket'), again)); if (store.state.trouble) out.push(el('p', 'amber mono', store.state.trouble + (store.raw.size ? ' Showing your lists from last time.' : '')));
   if (store.state.loading && !store.raw.size) { out.push(el('p', 'mono dim', 'Getting your lists…')); return out; }
-  out.push(billboard(b)); block('', ['pinned']); const mine = lists(store.raw).filter((l) => l.items.length), shelfOf = (l) => shelf('list-' + l.id, l.name, 'list', posters('list', l.items.slice(0, 30), l), { all: 'list/' + l.id, count: l.items.length, note: l.on ? l.hours : '' });
+  out.push(billboard(slides(b))); block('', ['pinned']); const mine = lists(store.raw).filter((l) => l.items.length), shelfOf = (l) => shelf('list-' + l.id, l.name, 'list', posters('list', l.items.slice(0, 30), l), { all: 'list/' + l.id, count: l.items.length, note: l.on ? l.hours : '' });
   out.push(...mine.filter((l) => l.on).map(shelfOf)); block('Watching now', ['going']); block('Up next', ['next', 'ready', 'checkout']); block('Coming soon', ['episodes', 'better']); block('Following', ['streams', 'seasons']);
   const rest = mine.filter((l) => !l.on); if (rest.length) out.push(label('Lists'), ...rest.map(shelfOf));
   if (out.filter(Boolean).length < 3) out.push(el('p', 'dim', 'Nothing here yet. Search for a film or show, then play it or add it from its page.'));

@@ -4,7 +4,7 @@ name: Web version
 on:
   push:
     branches-ignore: [gh-pages]
-    paths: ["web/**", ".github/workflows/web.yml"]
+    paths: ["web/**", "core/src/main/resources/stremonino-catalogue.json", ".github/workflows/web.yml"]
   workflow_dispatch:
 
 permissions:

@@ -107,6 +107,13 @@ export async function meta(type, id) {
 }
 
 const list = async () => addons ??= (await ask('addonCollectionGet', { type: 'AddonCollectionGet', authKey: key, update: false })).addons;
+/** The account's add-ons with each one's list of rows as it is now: the account itself keeps only a short copy. */
+export async function liveAddons() {
+  return Promise.all((await list()).map(async (a) => {
+    const id = String(a.manifest?.id || ''); if (!/^https:/.test(a.transportUrl || '') || id.endsWith('.detailsonly')) return a;
+    const m = await get(a.transportUrl, {}, 8_000).catch(() => null), stickRows = a.stickRows || id.endsWith('.stickrows'); return m?.id && m.resources ? { ...a, manifest: m, stickRows } : { ...a, stickRows };
+  }));
+}
 /** The account's add-ons that give streams for this title. */
 async function givers(type, id) {
   return (await list()).filter((a) => /^https:/.test(a.transportUrl) && a.manifest && has(a.manifest, 'stream', type, id));
