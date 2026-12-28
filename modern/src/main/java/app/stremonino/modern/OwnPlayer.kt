@@ -1560,7 +1560,7 @@ class PlayerActivity : ComponentActivity() {
                     Row(Modifier.onSizeChanged { rowH = it.height }.graphicsLayer { translationY = -down * 4.dp.toPx() }, verticalAlignment = Alignment.Bottom) {
                         // Left: where it resumed from (above), then where it is and the length beside it.
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (ui.from >= 0 && OnScreen.FROM !in hid) Text(PlayClock.of(ui.from), Modifier.alpha(a(OnScreen.FROM)), fontFamily = Mono, fontSize = T.label, color = white.copy(alpha = 0.75f))
+                            if (ui.from >= 0 && OnScreen.FROM !in hid) FadingClock(PlayClock.of(ui.from), a(OnScreen.FROM), shownA, white)
                             Row {
                                 // Its seconds tuck away as the controls fade, as time left's do; kept on, the rest stays dimmed.
                                 if (OnScreen.AT !in hid) FadingClock(PlayClock.of(at), a(OnScreen.AT), shownA, white, amber)

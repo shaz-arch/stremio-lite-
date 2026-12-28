@@ -51,12 +51,12 @@ class Screen {
     const count = (k, sign) => { const hm = el('span'), s = el('span'), e = el('span', 't c ' + k, hm, el('span', 'secs', s)); if (sign) e.append(sign); this.t[k] = { e, hm, s }; return e; };
     const end = (k, cls) => { const w = el('span'), e = el('span', 'c ' + k + (k === 'half' ? ' half-way' : ''), w, pie(cls)); this.t[k] = { e, hm: w }; return e; };
     this.t = {};
-    const length = count('length'), dot = this.dot = el('span', '', '\u00a0\u00a0·\u00a0\u00a0'); length.prepend(dot); const from = el('span', 't c from'); this.t.from = { e: from, hm: from };
+    const length = count('length'), dot = this.dot = el('span', '', '\u00a0\u00a0·\u00a0\u00a0'); length.prepend(dot); const from = count('from');
     this.bar = el('div', 'bar c', el('i'), el('i', 'ready'), el('i', 'gone'), el('u'), el('s'), el('b'), this.dots = el('div', 'marks'), this.peek = el('em', '', this.peekPic = el('img'), this.peekAt = el('span')));
     this.peekPic.alt = ''; this.peekPic.hidden = true; this.made = el('div', 'p-made c');
     Object.assign(this.bar, { tabIndex: 0, role: 'slider', ariaLabel: 'Where in the film', ariaValueMin: '0' });
     this.note = el('div', 'p-note c'); this.note.setAttribute('role', 'status');
-    this.times = el('div', 'p-times', el('div', '', this.t.from.e, el('div', '', count('at'), length)), el('div', '', count('sitting', icon('history', 13)), count('left', pie('left'))));
+    this.times = el('div', 'p-times', el('div', '', from, el('div', '', count('at'), length)), el('div', '', count('sitting', icon('history', 13)), count('left', pie('left'))));
     this.low = el('div', 'p-low', this.note, this.bar, this.times);
     this.mid = button('p-mid c', 'Pause', () => this.#toggle());
     this.volume = button('round mouse', 'Mute', () => this.#mute()); this.full = button('round', 'Full screen', () => this.#fullscreen());
