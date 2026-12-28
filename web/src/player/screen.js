@@ -60,6 +60,8 @@ class Screen {
     this.low = el('div', 'p-low', this.note, this.bar, this.times);
     this.mid = button('p-mid c', 'Pause', () => this.#toggle());
     this.volume = button('round mouse', 'Mute', () => this.#mute()); this.full = button('round', 'Full screen', () => this.#fullscreen());
+    // An iPhone can only fill the screen with the bare film, in its own player, which loses these controls and the subtitles: no button there.
+    this.full.hidden = !this.full.requestFullscreen;
     const buttons = el('div', 'p-buttons c', this.volume, button('round', 'Subtitles, sound and settings', () => this.#open(true), icon('tune')), this.full);
     this.top = el('div', 'p-top', button('round c', 'Close', () => this.close(), icon('back')), el('div', 'p-what c', this.name = el('h2', 'p-title', this.r.title || 'Film'), this.line = el('div', 'p-line', this.r.line || '')),
       el('div', 'p-corner', el('div', 'p-ends', end('now', 'left'), end('half', 'half'), end('end', 'full')), this.made, buttons));
@@ -166,7 +168,7 @@ class Screen {
   async #fullscreen(only) {
     try {
       if (document.fullscreenElement) { if (!only) await document.exitFullscreen(); return; }
-      if (this.root.requestFullscreen) { await this.root.requestFullscreen({ navigationUI: 'hide' }); if (this.touch) await screen.orientation?.lock?.('landscape').catch(() => {}); } else if (!only) this.video.webkitEnterFullscreen?.();
+      if (this.root.requestFullscreen) { await this.root.requestFullscreen({ navigationUI: 'hide' }); if (this.touch) await screen.orientation?.lock?.('landscape').catch(() => {}); }
     } catch { /* it plays in the page */ }
   }
 
