@@ -47,7 +47,7 @@ export class Film {
       this.sounds = [];
       for (const track of await this.input.getAudioTracks()) {
         const codec = await track.getCodec();
-        const s = { track, codec, param: codec && await track.getCodecParameterString(), channels: await track.getNumberOfChannels(), lang: await track.getLanguageCode(), name: await track.getName() };
+        const s = { track, codec, param: codec && await track.getCodecParameterString(), channels: await track.getNumberOfChannels(), lang: await track.getLanguageCode(), name: await track.getName(), flagged: !!(await track.getDisposition().catch(() => null))?.visuallyImpaired };
         s.plan = await soundPlan(s);
         this.sounds.push(s);
       }

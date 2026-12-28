@@ -1074,6 +1074,9 @@ object Settings {
                 Row("Auto-play next episode", "◄ ${if (Prefs.autoNext) "On" else "Off"} ►", action = {
                     Prefs.autoNext = !Prefs.autoNext; Prefs.syncOut(); build()
                 }),
+                Row("Audio description", "◄ ${if (Prefs.audioDesc) "With, where there is one" else "Without"} ►", action = {
+                    Prefs.audioDesc = !Prefs.audioDesc; Prefs.syncOut(); build()
+                }),
                 Row("Skip intros and recaps (mpv)", "◄ ${if (Prefs.skipIntros) "On" else "Off"} ►", action = {
                     Prefs.skipIntros = !Prefs.skipIntros; build()
                 }),

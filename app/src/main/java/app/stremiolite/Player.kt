@@ -36,6 +36,10 @@ object Player {
         @Volatile var taken = false
     }
     var cover: Cover? = null
+
+    /** For a stream Play best chose: whether another about as good is left, for when this one has only audio description. */
+    class Another(val stream: Stream, val left: () -> Boolean)
+    var another: Another? = null
     /** The count was stopped to choose something else: the stream screen says so. */
     var choosing = false
 
@@ -135,6 +139,7 @@ object Player {
         // Another player: the lights-down hand-over is only for the app's own, so none is left for it to find later.
         lateSubs = null
         cover = null
+        another = null
         // VLC only takes a subtitle file on the device: fetch it and save it first.
         if (choice == VLC && subFile == null && subs.isNotEmpty()) {
             activity.toast("Getting subtitles…")

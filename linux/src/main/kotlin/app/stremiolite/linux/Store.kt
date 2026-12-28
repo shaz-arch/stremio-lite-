@@ -98,6 +98,10 @@ object Prefs {
     var downloadDeleteWatched: Boolean
         get() = data().optBoolean("downloadDeleteWatched", false)
         set(v) { data().put("downloadDeleteWatched", v); save() }
+    /** Streams and sound with audio description ([app.stremiolite.SoundPick]). */
+    var audioDesc: Boolean
+        get() = data().optBoolean(app.stremiolite.SoundPick.KEY, false)
+        set(v) { data().put(app.stremiolite.SoundPick.KEY, v); save() }
     var skipIntros: Boolean
         get() = data().optBoolean("skipIntros", true)
         set(v) { data().put("skipIntros", v); save() }

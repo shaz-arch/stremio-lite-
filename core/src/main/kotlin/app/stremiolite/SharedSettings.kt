@@ -41,6 +41,8 @@ object SharedSettings {
         // Modern's theme (follow system, dark, light): part of the look, like Classic's.
         Key("modernTheme", Kind.INT, look = true),
         Key("autoNext", Kind.BOOL),
+        // Streams and sound with audio description ([SoundPick]).
+        Key(SoundPick.KEY, Kind.BOOL),
         Key("hideWatched", Kind.BOOL),
         Key("autoFollow", Kind.BOOL),
         Key("hideSpoilers", Kind.BOOL),

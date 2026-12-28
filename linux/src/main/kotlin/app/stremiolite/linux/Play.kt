@@ -448,6 +448,18 @@ object Player {
                             send("""{"command":["show-text","Credits: close mpv (q) for the next episode",4000]}""")
                         }
                     }
+                    // With or without audio description, as set: decided once, when mpv has the film's list of sounds.
+                    var soundRight = false
+                    fun rightSound(list: org.json.JSONArray) {
+                        val sounds = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.filter { it.optString("type") == "audio" }
+                        if (soundRight || sounds.none { it.optBoolean("selected") }) return
+                        soundRight = true
+                        val i = app.stremiolite.SoundPick.better(sounds.map {
+                            app.stremiolite.SoundPick.Track(it.optString("lang"), it.optString("title"), it.optInt("demux-channel-count"), it.optBoolean("selected"), flagged = it.optBoolean("visual-impaired"))
+                        }, listOf("en"), Prefs.audioDesc) ?: return
+                        send("""{"command":["set_property","aid",${sounds[i].optInt("id")}]}""")
+                    }
+                    send("""{"command":["observe_property",3,"track-list"]}""")
                     send("""{"command":["observe_property",1,"time-pos"]}""")
                     send("""{"command":["observe_property",2,"duration"]}""")
                     Channels.newReader(c, "UTF-8").buffered().useLines { lines ->
@@ -455,6 +467,7 @@ object Player {
                             val o = runCatching { JSONObject(line) }.getOrNull() ?: return@forEach
                             if (o.optString("event") == "property-change") {
                                 when (o.optString("name")) {
+                                    "track-list" -> o.optJSONArray("data")?.let { rightSound(it) }
                                     "time-pos" -> o.optDouble("data").takeIf { !it.isNaN() }?.let { posMs.set((it * 1000).toLong()); if (segs.isNotEmpty()) at(posMs.get()) }
                                     "duration" -> o.optDouble("data").takeIf { !it.isNaN() }?.let { durMs.set((it * 1000).toLong()) }
                                 }

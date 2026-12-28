@@ -13,6 +13,7 @@ fun main(args: Array<String>) {
     app.stremiolite.Guide.dir = java.io.File(Store.dir, "guides")
     app.stremiolite.AgeRatings.dir = Store.root
     SpeedCheck.apply()
+    app.stremiolite.SoundPick.wanted = { Prefs.audioDesc }
     TvRemote.start()
     MyFiles.Share.keepUp()
     if (Account.authKey != null && Profiles.all().size <= 1) App.later(300) { WhatsNewUi.maybeShow() }

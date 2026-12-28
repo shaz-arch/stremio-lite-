@@ -145,6 +145,16 @@ object Playback {
     private val tried = LinkedHashSet<String>()
     /** The next stream, from where it got to ([Long], ms; 0: where it was asked to start). */
     private var retry: ((Long) -> Boolean)? = null
+    /** The player left the last stream because its only sound was audio description. */
+    private var passed = false
+    /** Another stream about as good as this one is left to try (only when Play best chose it). */
+    fun canPass(): Boolean {
+        val s = picked ?: return false
+        val f = fetch ?: return false
+        return retry != null && Best.worthMoving(s, f.found.filter { it.url !in tried && it.url !in bad }, minutes, prefer)
+    }
+    /** This stream has only audio description: remembered, and the next is tried when the player hands back. */
+    fun pass() { picked?.let { app.stremiolite.SoundPick.noteOnly(it) }; passed = true }
     /** Back pressed while getting ready: nothing opens after all. */
     @Volatile private var cancelled = false
 
@@ -540,11 +550,12 @@ object Playback {
         }
         tried += s.url
         picked = s
+        passed = false
         status = "Playing ${s.quality.trim()}…"
         app.stremiolite.DebugLog.add("Play best: ${w.name} ${w.label}".trim() + " · " + s.quality.trim() + " " + s.size)
         retry = { at ->
             val more = Best.pick(f.found.filter { it.url !in tried }, minutes, prefer) != null
-            if (more) { status = "That stream stopped: trying the next…"; next(w, if (at > 5_000) at else startAt) }
+            if (more) { status = if (passed) "Audio description only: trying the next stream…" else "That stream stopped: trying the next…"; passed = false; next(w, if (at > 5_000) at else startAt) }
             more
         }
         start(s, w, startAt)

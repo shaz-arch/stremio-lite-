@@ -302,6 +302,7 @@ object Streams {
             check(s) { cover.broken = it }
             showId?.let { StreamMemory.remember(it, s) }
             app.onPlayerFailed = { retry() }
+            Player.another = Player.Another(s) { tried.size < MOST_TRIES && Best.worthMoving(s, fetch.found.filter { it !in tried }, minutes, prefer) }
             val at = app.failedAt.takeIf { it > 0 && tried.size > 1 } ?: freshStart(app, watch, startAt)
             app.failedAt = 0
             send(app, s.url, title, subs, watch, at, cover)
@@ -358,6 +359,7 @@ object Streams {
                     }
                     showId?.let { StreamMemory.remember(it, s) }
                     app.onPlayerFailed = { retry() }
+                    Player.another = Player.Another(s) { tried.size < MOST_TRIES && Best.worthMoving(s, fetch.found.filter { it !in tried }, minutes, prefer) }
                     val from = app.failedAt.takeIf { it > 0 && tried.size > 1 } ?: freshStart(app, watch, startAt)
                     app.failedAt = 0
                     send(app, s.url, title, subs, watch, from)
@@ -381,9 +383,10 @@ object Streams {
                 app.refresh(screen)
                 false
             } else {
+                val was = picked
                 picked = next
                 played = false
-                status.label = "That stream didn't start. Trying the next one…"
+                status.label = if (was != null && SoundPick.knownOnly(was)) "Audio description only. Trying the next one…" else "That stream didn't start. Trying the next one…"
                 pickRow.label = next.summary
                 pickRow.detail = next.addon
                 screen.rows = rows()

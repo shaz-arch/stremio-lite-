@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickSound } from '../src/player/takes.js';
+import { describes, onlyDescribed, pickSound } from '../src/player/takes.js';
 import { said } from '../src/find/copies.js';
 
 const s = (lang, name, how) => ({ lang, name, plan: how ? { how } : null });
@@ -9,6 +9,15 @@ test('English sound first, not the commentary, and only one that plays', () => {
   assert.equal(pickSound([fr, talk, no, film]), film);
   assert.equal(pickSound([fr, no]), fr);
   assert.equal(pickSound([no]), null);
+});
+test('The narrated sound only when it\'s asked for, and never a language that isn\'t yours instead of it', () => {
+  const ad = s('eng', 'English [AD]', 'as it is'), film = s('eng', null, 'converted'), fr = s('fre', null, 'as it is'), none = s('und', null, 'as it is'), marked = { ...s('eng', 'Stereo', 'as it is'), flagged: true };
+  assert.equal(pickSound([ad, film]), film); assert.equal(pickSound([marked, film]), film); assert.equal(pickSound([ad, none]), none);
+  assert.equal(pickSound([film, ad], { described: true }), ad);
+  assert.equal(pickSound([fr, ad]), ad); assert.equal(pickSound([fr, ad], { lang: 'fre' }), fr);
+  assert.equal(pickSound([ad, film], { lang: 'eng' }), film);
+  assert.ok(onlyDescribed([ad, s('eng', null, null)])); assert.ok(!onlyDescribed([ad, fr]));
+  assert.ok(!describes({ name: 'Ad-free' }) && !describes({ name: 'ADR mix' }) && describes({ name: 'Descriptive Audio' }));
 });
 test('What a copy says about itself', () => {
   const c = said({ name: 'x', behaviorHints: { filename: 'A.Film.2024.1080p.WEB-DL.DDP5.1.H.264-X.mkv', videoSize: 6.2e9 } });

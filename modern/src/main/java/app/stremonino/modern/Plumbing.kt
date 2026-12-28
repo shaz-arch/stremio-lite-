@@ -122,6 +122,7 @@ object Shared {
 
     fun init(c: Context) {
         prefs = c.getSharedPreferences(Profiles.name("settings"), Context.MODE_PRIVATE)
+        app.stremiolite.SoundPick.wanted = { flag(app.stremiolite.SoundPick.KEY) }
     }
 
     fun forget() = prefs.edit().clear().apply()
