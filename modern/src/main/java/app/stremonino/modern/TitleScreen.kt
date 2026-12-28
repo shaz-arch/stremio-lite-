@@ -861,51 +861,80 @@ private fun StreamPanel(w: Watch, startAt: Long, tv: Boolean, close: () -> Unit)
     val f = Playback.fetch
     val ranked = Playback.ranked()
     val prefer = Playback.prefer
-    Box(Modifier.fillMaxSize().background(Color(0xB3000000))) {
+    val good = ranked.filter { it.second != null }
+    val out = ranked.filter { it.second == null }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    // A TV: the remote is on the top stream as soon as there is one, and stays with the best as more
+    // come in, until an arrow is pressed; then it's left alone (unless the stream it was on goes).
+    val spots = remember { HashMap<Int, FocusRequester>() }
+    val first = (good + out).firstOrNull()?.first?.order
+    var on by remember { mutableStateOf<Int?>(null) }
+    var moved by remember { mutableStateOf(false) }
+    if (tv) LaunchedEffect(first, on == null) {
+        if (first == null || on == first || (moved && on != null)) return@LaunchedEffect
+        list.scrollToItem(0)
+        repeat(30) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { spots[first]?.requestFocus() }
+            if (on == first) return@LaunchedEffect
+        }
+    }
+    val remote = if (!tv) Modifier else Modifier.onPreviewKeyEvent { e ->
+        if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+            (e.key == androidx.compose.ui.input.key.Key.DirectionUp || e.key == androidx.compose.ui.input.key.Key.DirectionDown)) moved = true
+        false
+    }
+    fun place(order: Int): Modifier = if (!tv) Modifier else Modifier.focusRequester(spots.getOrPut(order) { FocusRequester() })
+        .onFocusChanged { if (it.isFocused) on = order else if (on == order) on = null }
+    val content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+        Text("Streams · ${w.label.ifEmpty { w.name }}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text)
+        val head = when {
+            f == null -> "Not looked yet."
+            !f.done -> f.slowLine()?.let { "${f.found.size} so far · $it" } ?: "Finding… ${f.found.size} so far"
+            else -> "${f.found.size} found from ${f.addons.size} add-on${if (f.addons.size == 1) "" else "s"} in ${Playback.seconds()} s"
+        }
+        Text(head, fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
+        Playback.subtitleLine().takeIf { it.isNotEmpty() }?.let { Text(it.replaceFirstChar { c -> c.uppercase() }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim) }
+        f?.failsafeLine()?.let { Text(it, fontFamily = Body, fontSize = T.label, color = Ink.amber) }
+        f?.notes?.toList()?.forEach { Text("Problem: $it", fontFamily = Body, fontSize = T.meta, color = Ink.dim) }
+        LazyColumn(Modifier.weight(1f, fill = false).then(remote), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(good, key = { "g" + it.first.order }) { (s, score) ->
+                val same = prefer != null && prefer.group.isNotEmpty() && s.group == prefer.group
+                val detail = listOf(s.addon, s.group, if (same) "= last release" else "", if (Playback.picked?.url == s.url) "◄ picked" else "")
+                    .filter { it.isNotEmpty() }.joinToString(" · ")
+                StreamRow("${score!!.toInt()}  ${s.summary}", listOf(detail, Playback.warning(s)).filter { it.isNotEmpty() }.joinToString("  "), Playback.picked?.url == s.url, place(s.order)) { close(); Playback.play(w, s, startAt) }
+            }
+            if (out.isNotEmpty()) item(key = "out") { Text("Left out", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 6.dp)) }
+            items(out, key = { "o" + it.first.order }) { (s, _) ->
+                StreamRow(s.summary, Best.whyOut(s), false, place(s.order)) { close(); Playback.play(w, s, startAt) }
+            }
+        }
+    }
+    // A TV: the same sheet as every other panel, a window of its own (the title page behind keeps the arrows
+    // for itself, so a list drawn on the page never got the remote).
+    if (tv) TvSheet(close, width = 620.dp) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    } else Box(Modifier.fillMaxSize().background(Color(0xB3000000))) {
         Column(
-            Modifier.align(if (tv) Alignment.CenterEnd else Alignment.BottomCenter)
-                .then(if (tv) Modifier.width(620.dp).fillMaxHeight() else Modifier.fillMaxWidth().heightIn(max = 640.dp))
-                .clip(if (tv) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 640.dp)
+                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                 .background(Ink.raised)
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Streams · ${w.label.ifEmpty { w.name }}", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.heading, color = Ink.text)
-            val head = when {
-                f == null -> "Not looked yet."
-                !f.done -> f.slowLine()?.let { "${f.found.size} so far · $it" } ?: "Finding… ${f.found.size} so far"
-                else -> "${f.found.size} found from ${f.addons.size} add-on${if (f.addons.size == 1) "" else "s"} in ${Playback.seconds()} s"
-            }
-            Text(head, fontFamily = Mono, fontSize = T.meta, color = Ink.dim)
-            Playback.subtitleLine().takeIf { it.isNotEmpty() }?.let { Text(it.replaceFirstChar { c -> c.uppercase() }, fontFamily = Mono, fontSize = T.meta, color = Ink.dim) }
-            f?.failsafeLine()?.let { Text(it, fontFamily = Body, fontSize = T.label, color = Ink.amber) }
-            f?.notes?.toList()?.forEach { Text("Problem: $it", fontFamily = Body, fontSize = T.meta, color = Ink.dim) }
-            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val good = ranked.filter { it.second != null }
-                val out = ranked.filter { it.second == null }
-                items(good, key = { "g" + it.first.order }) { (s, score) ->
-                    val same = prefer != null && prefer.group.isNotEmpty() && s.group == prefer.group
-                    val detail = listOf(s.addon, s.group, if (same) "= last release" else "", if (Playback.picked?.url == s.url) "◄ picked" else "")
-                        .filter { it.isNotEmpty() }.joinToString(" · ")
-                    StreamRow("${score!!.toInt()}  ${s.summary}", listOf(detail, Playback.warning(s)).filter { it.isNotEmpty() }.joinToString("  "), Playback.picked?.url == s.url) { close(); Playback.play(w, s, startAt) }
-                }
-                if (out.isNotEmpty()) item(key = "out") { Text("Left out", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.body, color = Ink.dim, modifier = Modifier.padding(top = 6.dp)) }
-                items(out, key = { "o" + it.first.order }) { (s, _) ->
-                    StreamRow(s.summary, Best.whyOut(s), false) { close(); Playback.play(w, s, startAt) }
-                }
-            }
-            if (!tv) Button("Close", Modifier.fillMaxWidth(), icon = Icons.Outlined.Close, click = close)
+            content()
+            Button("Close", Modifier.fillMaxWidth(), icon = Icons.Outlined.Close, click = close)
         }
     }
 }
 
 @Composable
-private fun StreamRow(text: String, detail: String, picked: Boolean, click: () -> Unit) {
+private fun StreamRow(text: String, detail: String, picked: Boolean, modifier: Modifier = Modifier, click: () -> Unit) {
     val ring = rememberFocus()
     val shape = RoundedCornerShape(10.dp)
     Column(
-        Modifier.fillMaxWidth().focusLook(ring, shape, rest = if (picked) Ink.amber else Ink.line).clip(shape)
+        modifier.fillMaxWidth().focusLook(ring, shape, rest = if (picked) Ink.amber else Ink.line).clip(shape)
             .background(if (picked) Ink.amberTint else if (ring.on) Ink.raised else Color.Transparent)
             .clickable(onClick = click)
             .padding(horizontal = 12.dp, vertical = 10.dp),

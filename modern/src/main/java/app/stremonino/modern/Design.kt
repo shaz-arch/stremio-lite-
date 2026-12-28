@@ -615,26 +615,34 @@ fun PanelShell(title: String, line: String, onClose: () -> Unit, focus: androidx
         }
         return
     }
-    // A TV: a sheet the height of the screen, sliding in from the right edge (one style for every panel).
+    TvSheet(onClose) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            content()
+        }
+        if (focus != null) androidx.compose.runtime.LaunchedEffect(Unit) {
+            repeat(4) { androidx.compose.runtime.withFrameNanos { }; if (runCatching { focus.requestFocus() }.isSuccess) return@LaunchedEffect }
+        }
+    }
+}
+
+/**
+ * A TV's panel: a sheet the height of the screen, sliding in from the right edge (one style for every
+ * panel). A window of its own, so the remote is in it and never on the page behind.
+ */
+@Composable
+fun TvSheet(onClose: () -> Unit, width: Dp = 440.dp, content: @Composable () -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val shown = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-        androidx.compose.animation.AnimatedVisibility(shown,
-            enter = androidx.compose.animation.fadeIn(Motion.fade(200)) + androidx.compose.animation.slideInHorizontally(Motion.glide(300)) { it / 2 }) {
-            GlideHost(Modifier.width(440.dp).fillMaxHeight().background(Ink.raised).drawBehind {
-                drawLine(Ink.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(0f, size.height), 1.dp.toPx())
-            }) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(title, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = T.title, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (line.isNotEmpty()) Text(line, fontFamily = Mono, fontSize = T.meta, color = Ink.dim, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    content()
-                }
+            androidx.compose.animation.AnimatedVisibility(shown,
+                enter = androidx.compose.animation.fadeIn(Motion.fade(200)) + androidx.compose.animation.slideInHorizontally(Motion.glide(300)) { it / 2 }) {
+                GlideHost(Modifier.width(width).fillMaxHeight().background(Ink.raised).drawBehind {
+                    drawLine(Ink.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(0f, size.height), 1.dp.toPx())
+                }) { content() }
             }
-        }
-        }
-        if (focus != null) androidx.compose.runtime.LaunchedEffect(Unit) {
-            repeat(4) { androidx.compose.runtime.withFrameNanos { }; if (runCatching { focus.requestFocus() }.isSuccess) return@LaunchedEffect }
         }
     }
 }
