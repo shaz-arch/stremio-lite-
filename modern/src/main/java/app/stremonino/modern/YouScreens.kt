@@ -252,6 +252,8 @@ fun SettingsScreen(tv: Boolean, onSignOut: () -> Unit) {
             sub("Play best on this TV")
             @Suppress("UNUSED_VARIABLE") val pv = Picture.version
             line("Picture", Picture.modeNames[Picture.mode] + " · " + Picture.summary() + " ›", tv) { Pages.open(PicturePage) }
+            val described = app.stremiolite.SoundPick.KEY
+            choice("Audio description", if (Shared.flag(described)) "with, where there is one" else "without", tv) { Shared.putFlag(described, !Shared.flag(described)); Shared.send(); ver++ }
             choice("Look when a title opens", PlaySettings.titleLookNames[PlaySettings.titleLook], tv) { PlaySettings.nextTitleLook() }
         },
         sec("Catalogue") {

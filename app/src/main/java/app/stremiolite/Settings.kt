@@ -131,6 +131,8 @@ object Settings {
     }
 
     fun hideWatched(c: Context) = prefs(c).getBoolean("hideWatched", false)
+    /** Streams and sound with audio description ([SoundPick]). */
+    fun described(c: Context) = prefs(c).getBoolean(SoundPick.KEY, false)
     fun skipIntros(c: Context) = prefs(c).getBoolean("skipIntros", true)
     /** An ntfy.sh topic that alerts also go to (this device only), or "". */
     fun ntfyTopic(c: Context) = prefs(c).getString("ntfyTopic", "").orEmpty()
@@ -529,6 +531,9 @@ object Settings {
             Row("Best quality to pick", "◄ ${Limits.height()} ►", action = { Limits.nextHeight(app); redo() }),
             Row("Biggest file to pick", "◄ ${Limits.size()} ►", action = { Limits.nextSize(app); redo() }),
             Row("Anything over these is only played when there's nothing smaller."),
+            Row("Audio description", "◄ ${if (described(app)) "With, where there is one" else "Without"} ►", action = {
+                prefs(app).edit().putBoolean(SoundPick.KEY, !described(app)).apply(); syncOut(app); redo()
+            }),
         )
     }
 

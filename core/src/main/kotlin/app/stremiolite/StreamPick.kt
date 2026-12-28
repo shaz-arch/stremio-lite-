@@ -439,8 +439,19 @@ object Best {
             }
             linkMbps?.let { limit -> if (mbps > limit) sc -= 30.0 + (mbps - limit) * 8 }   // more than your connection keeps up with
         }
+        sc += SoundPick.score(s)
         if (overLimit(s)) sc -= 1000.0
         return sc
+    }
+
+    /**
+     * There's a stream among [others] worth leaving [now] for (it has only audio description): about as good,
+     * so never a dubbed copy or one two sizes smaller.
+     */
+    fun worthMoving(now: Stream, others: List<Stream>, minutes: Double, prefer: Pref? = null): Boolean {
+        val next = pick(others, minutes, prefer) ?: return false
+        fun plain(s: Stream) = (score(s, minutes) ?: Double.NEGATIVE_INFINITY) - SoundPick.score(s)
+        return plain(next) >= plain(now) - 130
     }
 
     fun pick(streams: List<Stream>, minutes: Double, prefer: Pref? = null): Stream? =

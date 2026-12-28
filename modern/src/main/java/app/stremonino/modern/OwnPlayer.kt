@@ -216,6 +216,9 @@ private object PlayerPrefs {
     fun textFor(title: String): String? = if (title.isEmpty()) null else p?.getString("text.$title", null)
     fun keepAudio(title: String, lang: String) { if (title.isNotEmpty()) p?.edit()?.putString("audio.$title", lang)?.apply() }
     fun keepText(title: String, lang: String) { if (title.isNotEmpty()) p?.edit()?.putString("text.$title", lang)?.apply() }
+    /** Audio description picked (or turned down) in the panel for a title; null: as You › Streams says. */
+    fun describedFor(title: String): Boolean? = p?.takeIf { title.isNotEmpty() && it.contains("described.$title") }?.getBoolean("described.$title", false)
+    fun keepDescribed(title: String, on: Boolean) { if (title.isNotEmpty()) p?.edit()?.putBoolean("described.$title", on)?.apply() }
     val SIZES = listOf(0.8f to "small", 1.0f to "medium", 1.2f to "large", 1.45f to "larger", 1.75f to "huge")
     val FITS = listOf(AspectRatioFrameLayout.RESIZE_MODE_FIT to "fit", AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "fill", AspectRatioFrameLayout.RESIZE_MODE_FILL to "stretch")
     val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -468,7 +471,7 @@ class PlayerActivity : ComponentActivity() {
             }
             override fun onPlayWhenReadyChanged(on: Boolean, reason: Int) { buttons?.state(on, p.currentPosition, ui.speed) }
             override fun onIsPlayingChanged(isPlaying: Boolean) { ui.playing = isPlaying; keepResult(); if (!isPlaying) show() else hideSoon() }
-            override fun onTracksChanged(t: Tracks) { describe(t); ui.ver++ }
+            override fun onTracksChanged(t: Tracks) { rightSound(p, t); describe(t); ui.ver++ }
             override fun onPlaybackParametersChanged(pp: androidx.media3.common.PlaybackParameters) {
                 // Asked for another speed and the sound stayed at normal: it's going out untouched. Decode it here.
                 if (ui.speed != 1f && pp.speed == 1f && !decodeHere) main.post { decodeForSpeed() }
@@ -495,6 +498,39 @@ class PlayerActivity : ComponentActivity() {
         p.prepare()
         p.playWhenReady = true
         return p
+    }
+
+    private fun soundTracks(t: Tracks): List<Pair<TrackSelectionOverride, app.stremiolite.SoundPick.Track>> =
+        t.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { g -> (0 until g.length).map { i ->
+            val f = g.getTrackFormat(i)
+            TrackSelectionOverride(g.mediaTrackGroup, i) to app.stremiolite.SoundPick.Track(f.language.orEmpty(), f.label.orEmpty(), f.channelCount,
+                g.isTrackSelected(i), g.isTrackSupported(i), f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO != 0)
+        } }
+
+    private var passing = false
+    /**
+     * With or without audio description, as you've asked: the player goes by language alone, so it can start on the
+     * narrated sound. When there's no other sound in the file, Play best's next stream is tried instead.
+     */
+    private fun rightSound(p: ExoPlayer, t: Tracks) {
+        // Chosen already, here or in the panel.
+        if (passing || p.trackSelectionParameters.overrides.values.any { it.type == C.TRACK_TYPE_AUDIO }) return
+        val sounds = soundTracks(t)
+        val want = PlayerPrefs.describedFor(req.titleId) ?: app.stremiolite.SoundPick.wanted()
+        val i = app.stremiolite.SoundPick.better(sounds.map { it.second }, listOfNotNull(PlayerPrefs.audioFor(req.titleId)) + req.audio, want)
+        if (i != null) {
+            DebugLog.add("Player: sound changed to the one " + (if (want) "with" else "without") + " audio description")
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(sounds[i].first).build()
+        } else if (!want && !started && app.stremiolite.SoundPick.only(sounds.map { it.second }) && Playback.canPass()) passOn()
+    }
+
+    /** On to Play best's next stream, from the same place: this one has only audio description. */
+    private fun passOn() {
+        passing = true
+        DebugLog.add("Player: ${req.title}: only audio description in this stream, trying the next")
+        Playback.pass()
+        keepResult(failed = true)
+        finish()
     }
 
     /** Says in the log which sound and subtitles it went for, and warns when the sound can't play here. */
@@ -948,6 +984,7 @@ class PlayerActivity : ComponentActivity() {
         if (label != null && lang != null && label.startsWith(lang, true)) parts += label
         else { parts += lang ?: "unknown"; label?.let { parts += it } }
         if (type == C.TRACK_TYPE_AUDIO) {
+            if (f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO != 0 && !app.stremiolite.SoundPick.describes(label.orEmpty())) parts += "audio description"
             when (f.sampleMimeType) {
                 MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "DD+"
                 MimeTypes.AUDIO_AC3 -> "DD"
@@ -983,13 +1020,18 @@ class PlayerActivity : ComponentActivity() {
         out += PRow.Step("counting from", if (PlayerPrefs.remindFromStart) "start of watching" else "when it's set", { flipRemindFrom() }, { flipRemindFrom() })
         val sound = mutableListOf<PRow>()
         sound += PRow.Head("Languages")
+        val heard = soundTracks(p.currentTracks).map { it.second }
         groups.filter { it.type == C.TRACK_TYPE_AUDIO }.forEach { g ->
             for (i in 0 until g.length) if (g.isTrackSupported(i)) sound += PRow.Pick(trackName(g.getTrackFormat(i), C.TRACK_TYPE_AUDIO), g.isTrackSelected(i)) {
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
-                g.getTrackFormat(i).language?.let { PlayerPrefs.keepAudio(req.titleId, it) }
+                val f = g.getTrackFormat(i)
+                f.language?.let { PlayerPrefs.keepAudio(req.titleId, it) }
+                // With or without audio description, for this title from now on (only where there's a choice of it).
+                if (heard.any { it.described }) PlayerPrefs.keepDescribed(req.titleId, f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO != 0 || app.stremiolite.SoundPick.describes(f.label.orEmpty()))
                 ui.ver++
             }
         }
+        if (app.stremiolite.SoundPick.only(heard) && Playback.canPass()) sound += PRow.Pick("try a stream without audio description", false) { passOn() }
         val subs = mutableListOf<PRow>()
         subs += PRow.Head("Subtitles")
         val textOff = params.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || groups.none { it.type == C.TRACK_TYPE_TEXT && it.isSelected }

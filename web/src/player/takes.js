@@ -43,11 +43,21 @@ export async function soundPlan({ codec, param }, ask = false) {
   return null;
 }
 
-const aside = /comment|descri|narrat|karaoke/i;
+const aside = /comment|karaoke/i;
+/** Audio description: a narrator over the film, by the file's own mark or the sound's name ("AD" only in capitals, by itself). */
+export const describes = (s) => !!s.flagged || /descri|narrat|\bdvs\b|visually|\bblind\b/i.test(s.name || '') || /(?<![A-Za-z])AD(?![A-Za-z-])/.test(s.name || '');
+/** Nothing here but audio description: only another copy can be without it. */
+export const onlyDescribed = (sounds) => { const p = sounds.filter((s) => s.plan); return p.length > 0 && p.every(describes); };
 
-/** The sound to start with: English before others, the film's before a commentary, and only one that plays. */
-export function pickSound(sounds) {
-  const worth = (s) => (/^en/i.test(s.lang || '') ? 4 : !s.lang || s.lang === 'und' ? 2 : 0) + (aside.test(s.name || '') ? -8 : 0) + (s.plan.how === 'as it is' ? 0.5 : 0);
+/**
+ * The sound to start with: your language ([lang], picked for this title before) or English before others, the film's before
+ * a commentary, with audio description only if it's [described] you want, and only one that plays.
+ */
+export function pickSound(sounds, { described = false, lang = '' } = {}) {
+  const mine = (s) => (lang && s.lang === lang ? 6 : /^en/i.test(s.lang || '') ? 4 : !s.lang || s.lang === 'und' ? 2 : 0);
+  // The narrator only where it's asked for and in a language that's yours; turned down, it's still before a language that isn't.
+  const said = (s) => { const d = describes(s); return described ? (d && mine(s) ? 8 : 0) : d ? (mine(s) ? 1 - mine(s) : -8) : 0; };
+  const worth = (s) => mine(s) + said(s) + (aside.test(s.name || '') ? -12 : 0) + (s.plan.how === 'as it is' ? 0.1 : 0);
   return sounds.filter((s) => s.plan).sort((a, b) => worth(b) - worth(a))[0] ?? null;
 }
 

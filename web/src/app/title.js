@@ -5,6 +5,7 @@ import { allIds, aired, episodes, label, place, readMarks } from '../account/rec
 import { details, streams } from '../account/stremio.js';
 import { playable, said, shut } from '../find/copies.js';
 import { log } from '../player/log.js';
+import { prefs } from '../player/prefs.js';
 import { clock } from '../player/words.js';
 import { toNext } from './basket.js';
 import * as store from './store.js';
@@ -17,6 +18,7 @@ const niceDate = (d) => d.length >= 10 ? new Date(d.slice(0, 10) + 'T00:00:00Z')
 
 /** Copies of one film or episode, asked for once and kept ten minutes: { found, done, list (what plays here, best first), wait }. */
 function look(type, video, again) {
+  prefs.set('described', store.setting('audioDesc') === true); // as set in the apps
   const had = looks.get(video); if (had && !again && Date.now() - had.at < FRESH) return had;
   const l = { at: Date.now(), found: [], list: [], trouble: [], done: false, told: new Set() }; looks.set(video, l); const tell = () => { l.list = playable(l.found); l.told.forEach((f) => f()); };
   l.wait = streams(type, video, (name, list, error) => { if (error) l.trouble.push(`${name} ${error}`); l.found.push(...list.map((s) => ({ s, from: name, ...said(s) }))); tell(); }).then((n) => { l.asked = n; }, (e) => { l.trouble.push(e.message); l.at = 0; }).then(() => { l.done = true; tell(); log.add(`${video}: ${l.found.length} copies, ${l.list.length} for this browser`); }); return l;

@@ -8,7 +8,7 @@ import { creditsAt, skipAt } from '../account/skips.js';
 import { Previews } from './previews.js';
 import { DIMS, FITS, prefs, SETS, setOf, SIZES, SPEEDS, TIMES } from './prefs.js';
 import { english, remember, Subtitles, whole, words } from './subs.js';
-import { channels, pictureName, soundName } from './takes.js';
+import { channels, describes, onlyDescribed, pickSound, pictureName, soundName } from './takes.js';
 import { clock, language, ofDay } from './words.js';
 
 const el = (tag, cls = '', ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
@@ -122,8 +122,10 @@ class Screen {
     try {
       await film.open(this.r.url, ((subs) => (at, bytes) => subs.film.feed(at, bytes))(this.subs)); if (this.loading !== mine) return film.close();
       from = Number(await from) || 0; if (this.loading !== mine) return film.close();
-      const p = film.picture, s = film.sound, before = prefs.forTitle('sound', this.titleId);
-      const again = before && film.sounds.find((x) => x.plan && x.lang === before && !/comment/i.test(x.name || '')); if (again) film.sound = again;
+      // The sound picked for this title before, if any: its language, and whether it was the one with audio description.
+      const kept = prefs.forTitle('sound', this.titleId), before = typeof kept === 'string' ? { lang: kept } : kept || {};
+      film.sound = pickSound(film.sounds, { lang: before.lang, described: before.described ?? prefs.get('described') });
+      const p = film.picture, s = film.sound;
       log.add(`opened in ${film.openedIn.toFixed(1)} s: ${film.kind}, ${pictureName(p.codec)} ${p.width}×${p.height}, ${film.sounds.map((x) => `${x.lang} ${soundName(x.codec)} ${channels(x.channels)}${x.plan ? x.plan.how === 'as it is' ? '' : ' (converted)' : ' (can\'t)'}`).join(', ') || 'no sound'}`);
       if (!this.r.line) this.line.textContent = [p.height > 1100 || p.width > 2000 ? '4K' : p.width > 1300 ? '1080p' : p.width > 1000 ? '720p' : `${p.height}p`, pictureName(p.codec), s && soundName(s.codec)].filter(Boolean).join(' · ');
       if (film.sounds.length && !film.sound) this.#say('No sound here: this browser can\'t play this film\'s kind');
@@ -151,6 +153,12 @@ class Screen {
     if (this.r.nowhere) { /* there's no copy to open */ } else if (/Android/.test(navigator.userAgent)) { const a = el('a', '', 'Open in VLC'); const u = new URL(this.r.url); a.href = `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=video/*;package=org.videolan.vlc;end`; row.append(a); }
     else row.append(act('Copy link for VLC', () => navigator.clipboard?.writeText(this.r.url).then(() => this.#say('Copied: in VLC, Media › Open network stream'), () => {})));
     row.append(act('Close', () => this.close())); this.fail.replaceChildren(...kids, row); this.fail.hidden = false; this.root.classList.add('failed'); this.film?.close(); row.querySelector('button, a')?.focus();
+  }
+
+  /** The next copy, from the same place: this one has only audio description. */
+  #spare() {
+    const [url, ...spares] = this.r.spares, at = this.target ?? this.video.currentTime; log.add(`only audio description at ${clock(at)}: trying another copy`);
+    this.#open(false); this.at = at; this.#save(); this.small?.close(); this.small = null; this.r = { ...this.r, url, spares }; this.#load(at); this.wait.textContent = 'trying another copy…'; this.#wait(true);
   }
 
   close() {
@@ -378,7 +386,7 @@ class Screen {
     const late = (by) => () => { s.delay = Math.round((s.delay + by) * 4) / 4; this.#panel(); this.#lines(); }, d = Math.abs(s.delay).toFixed(2);
     step('out of time?', !s.delay ? '‹ early · late ›' : s.delay < 0 ? `were late: ${d} s sooner` : `were early: ${d} s later`, late(0.25), late(-0.25));
 
-    const f = this.film; if (f?.sounds?.length) { head('Sound'); f.sounds.forEach((x, i) => pick([language(x.lang), x.name, soundName(x.codec), channels(x.channels), x.plan ? '' : 'can\'t play here'].filter(Boolean).join(' · '), x === f.sound, () => { prefs.keepFor('sound', this.titleId, x.lang); f.setSound(i).then(() => this.#panel()); log.add('sound: ' + x.lang + ' ' + soundName(x.codec)); }, !x.plan)); }
+    const f = this.film; if (f?.sounds?.length) { head('Sound'); f.sounds.forEach((x, i) => pick([language(x.lang), x.name, x.flagged && !describes({ name: x.name }) ? 'audio description' : '', soundName(x.codec), channels(x.channels), x.plan ? '' : 'can\'t play here'].filter(Boolean).join(' · '), x === f.sound, () => { prefs.keepFor('sound', this.titleId, { lang: x.lang, ...(f.sounds.some(describes) ? { described: describes(x) } : {}) }); f.setSound(i).then(() => this.#panel()); log.add('sound: ' + x.lang + ' ' + soundName(x.codec)); }, !x.plan)); if (onlyDescribed(f.sounds) && this.r.spares?.length) pick('try a copy without audio description', null, () => this.#spare()); }
 
     head('Picture'); const fit = prefs.get('fit'), turn = (by) => () => { prefs.set('fit', (fit + by + FITS.length) % FITS.length); again(); }; step('size', FITS[fit][1], turn(-1), turn(1));
     const quick = (by) => () => { this.speed = SPEEDS[clamp(SPEEDS.indexOf(this.speed) + by, 0, SPEEDS.length - 1)]; this.video.playbackRate = this.speed; again(); }; step('speed', this.speed === 1 ? 'normal' : this.speed + '×', quick(-1), quick(1));

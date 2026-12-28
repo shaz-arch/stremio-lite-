@@ -42,7 +42,7 @@ object Limits {
     private val HEIGHTS = listOf(0, 720, 480)
     private val SIZES = listOf(0, 2, 4, 6, 10, 15, 20)
     private fun prefs(c: Context) = c.getSharedPreferences("limits", Context.MODE_PRIVATE)
-    fun apply(c: Context) { Best.maxHeight = prefs(c).getInt("height", 0); Best.maxGb = prefs(c).getInt("gb", 0) }
+    fun apply(c: Context) { val app = c.applicationContext; SoundPick.wanted = { Settings.described(app) }; Best.maxHeight = prefs(c).getInt("height", 0); Best.maxGb = prefs(c).getInt("gb", 0) }
     fun height() = if (Best.maxHeight == 0) "1080p" else "${Best.maxHeight}p"
     fun size() = if (Best.maxGb == 0) "Any" else "${Best.maxGb} GB"
     private fun next(l: List<Int>, now: Int) = l[(l.indexOf(now) + 1) % l.size]

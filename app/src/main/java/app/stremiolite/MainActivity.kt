@@ -187,7 +187,7 @@ class MainActivity : Activity() {
                 History.record(this, watch, position, duration, false)
                 failedAt = position ?: 0
             }
-            if (internal) toast("That stream stopped playing")
+            if (internal) toast(if (extras?.getBoolean("own_described") == true) "Audio description only: trying another stream" else "That stream stopped playing")
             if (retry?.invoke() == true) return
         } else if (watch != null && (!internal || extras?.getBoolean("own_started") == true)) {
             History.record(this, watch, position, duration, completed)

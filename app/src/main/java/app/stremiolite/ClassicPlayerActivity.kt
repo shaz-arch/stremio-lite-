@@ -96,6 +96,9 @@ class ClassicPlayerActivity : Activity() {
     private var stopped = ""
     private var ended = false
     private var failed = false
+    /** Another stream to go to when this one has only audio description, and that it was for that. */
+    private var another: Player.Another? = null
+    private var passing = false
     private var lastAudioReport: String? = null
     private var audioModeUsed = ""
     @Volatile private var subtitleCancelled = false
@@ -200,6 +203,8 @@ class ClassicPlayerActivity : Activity() {
         Player.cover?.let { cover = it }
         Player.cover = null
         cover.taken = true
+        another = Player.another
+        Player.another = null
         val url = intent.getStringExtra("url")
         if (cover.stop.isNotEmpty()) { stop(cover.stop); return }
         if (url.isNullOrBlank()) {
@@ -288,7 +293,7 @@ class ClassicPlayerActivity : Activity() {
             prefs(this).edit().putString("last_report", "Opened · $audioModeUsed · waiting for tracks").apply()
             p.addListener(object : MediaPlayer.Listener {
                 override fun onTracksChanged(tracks: Tracks) {
-                    main.post { if (player === p) pickSubtitles(p) }
+                    main.post { if (player === p) { rightSound(p); pickSubtitles(p) } }
                     if (started) describeAudio(tracks)
                 }
 
@@ -516,6 +521,37 @@ class ClassicPlayerActivity : Activity() {
         if (count > 0 && selected.isEmpty()) say("no sound: this device can't play it. Try another stream")
     }
 
+    private fun soundTracks(p: ExoPlayer): List<Triple<SoundPick.Track, Tracks.Group, Int>> =
+        p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { g -> (0 until g.length).map { i ->
+            val f = g.getTrackFormat(i)
+            Triple(SoundPick.Track(f.language.orEmpty(), f.label.orEmpty(), f.channelCount, g.isTrackSelected(i), g.isTrackSupported(i),
+                f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO != 0), g, i)
+        } }
+
+    private fun describedKey() = "described." + (video?.substringBefore(':') ?: title)
+
+    /**
+     * With or without audio description, as you've asked: the player goes by language alone, so it can start on the
+     * narrated sound. When there's no other sound in the file, Play best's next stream is tried instead.
+     */
+    private fun rightSound(p: ExoPlayer) {
+        // Chosen already, here or in the panel.
+        if (passing || p.trackSelectionParameters.overrides.values.any { it.type == C.TRACK_TYPE_AUDIO }) return
+        val sounds = soundTracks(p)
+        val want = prefs(this).getBoolean(describedKey(), Settings.described(this))
+        val i = SoundPick.better(sounds.map { it.first }, listOf("en"), want)
+        if (i != null) choose(sounds[i].second, sounds[i].third, C.TRACK_TYPE_AUDIO)
+        else if (!want && !started && SoundPick.only(sounds.map { it.first }) && another?.left?.invoke() == true) passOn()
+    }
+
+    /** On to Play best's next stream: this one has only audio description. */
+    private fun passOn() {
+        another?.let { SoundPick.noteOnly(it.stream) }
+        passing = true
+        failed = true
+        finish()
+    }
+
     /** Every subtitle track the player can show, with where it is, for [SubtitlePick]. */
     private fun textTracks(p: ExoPlayer): List<Triple<SubtitlePick.Track, Tracks.Group, Int>> {
         val langs = intent.getStringArrayListExtra("languages").orEmpty().map { androidx.media3.common.util.Util.normalizeLanguageCode(it) }
@@ -662,7 +698,7 @@ class ClassicPlayerActivity : Activity() {
         if (stopped.isNotEmpty()) return
         val p = player
         val result = Intent().putExtra("own_player", true)
-            .putExtra("own_started", started).putExtra("own_failed", failed)
+            .putExtra("own_started", started).putExtra("own_failed", failed).putExtra("own_described", passing)
         val duration = p?.duration?.takeIf { it > 0 }
         if (duration != null) result.putExtra("extra_duration", duration)
         if (started && p != null) result.putExtra("extra_position",
@@ -981,14 +1017,22 @@ class ClassicPlayerActivity : Activity() {
         head("Sound")
         val sounds = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         if (sounds.isEmpty()) out += PlayerScreen.Line("none in this video")
+        val heard = soundTracks(p)
         for (g in sounds) for (i in 0 until g.length) {
             val f = g.getTrackFormat(i)
+            val described = heard.first { it.second === g && it.third == i }.first.described
             val name = listOfNotNull(f.language?.takeIf { it != "und" }?.let { Languages.name(it) }, f.label,
+                if (described && !SoundPick.describes(f.label.orEmpty())) "audio description" else null,
                 f.channelCount.takeIf { it > 0 }?.let { if (it == 1) "mono" else if (it == 2) "stereo" else if (it == 6) "5.1" else if (it == 8) "7.1" else "$it channels" })
                 .distinct().joinToString(" · ").ifEmpty { "Sound" }
-            if (g.isTrackSupported(i)) pick(name, g.isTrackSelected(i)) { choose(g, i, C.TRACK_TYPE_AUDIO) }
+            if (g.isTrackSupported(i)) pick(name, g.isTrackSelected(i)) {
+                // With or without audio description, for this title from now on (only where there's a choice of it).
+                if (heard.any { it.first.described }) prefs.edit().putBoolean(describedKey(), described).apply()
+                choose(g, i, C.TRACK_TYPE_AUDIO)
+            }
             else out += PlayerScreen.Line("$name · can't play here")
         }
+        if (SoundPick.only(heard.map { it.first }) && another?.left?.invoke() == true) pick("Try a stream without audio description") { passOn() }
 
         head(if (hasNext || video?.contains(':') == true) "This episode" else "This film")
         if (hasNext) pick("Next episode") { remote.next() }
