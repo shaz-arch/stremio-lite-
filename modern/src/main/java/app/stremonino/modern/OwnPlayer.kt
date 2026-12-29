@@ -487,7 +487,8 @@ class PlayerActivity : ComponentActivity() {
                     stopStrip(); aheadWaits()
                     ui.note = "reconnecting… ($reconnects of 3)"
                     DebugLog.add("Player: ${r.title}: reconnecting ($reconnects of 3) at ${at / 1000} s")
-                    main.postDelayed({ if (player === p) { p.prepare(); p.play() } }, longArrayOf(2_000, 5_000, 10_000)[reconnects - 1])
+                    // Paused meanwhile (earphones put away, say), it stays paused: never out loud by itself.
+                    main.postDelayed({ if (player === p) p.prepare() }, longArrayOf(2_000, 5_000, 10_000)[reconnects - 1])
                     return
                 }
                 // Still not playing: handed back as failed, with where it got to, so the next stream carries on from there.
