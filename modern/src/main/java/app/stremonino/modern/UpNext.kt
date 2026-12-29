@@ -106,20 +106,15 @@ object QuickAsk {
     fun clear() { now = null }
 
     /**
-     * You left the player early: from 2 minutes in, a film before a quarter of the way, or a show's first
-     * or second episode (any season) before half way. Not for me (one press): off Continue watching,
-     * out of the Basket's folders, kept in Your scores › Not for me. Just a break: nothing changes.
-     * Asked once per title; under 2 minutes is just a look, so nothing's asked.
+     * You left the player early ([app.stremiolite.PlayOutcome.leftEarly]). Not for me (one press): off
+     * Continue watching, out of the Basket's folders, kept in Your scores › Not for me. Just a break:
+     * nothing changes. Asked once per title.
      */
     fun dropped(id: String, type: String, name: String, videoId: String, pos: Long, dur: Long) {
-        if (now != null || dur <= 0 || pos < 120_000) return
-        if (NotForMe.has(id) || NotForMe.asked(id)) return
+        if (now != null || NotForMe.has(id) || NotForMe.asked(id)) return
+        val seen = app.stremiolite.Sync.watchedCount(Library.info(id)?.watchedField)
+        if (!app.stremiolite.PlayOutcome.leftEarly(type, videoId, pos, dur, seen)) return
         val pct = (pos * 100 / dur).toInt()
-        val early = if (type == "movie") pct < 25 else {
-            val p = videoId.split(':')
-            pct < 50 && (p.getOrNull(p.size - 1)?.toIntOrNull() ?: 9) <= 2
-        }
-        if (!early) return
         NotForMe.markAsked(id)
         app.stremiolite.DebugLog.add("Asked: not for me? ($name, stopped at $pct%)")
         now = Ask("Stopping here?", "$name, stopped at $pct%", "Not for me", "Just a break", onNo = {

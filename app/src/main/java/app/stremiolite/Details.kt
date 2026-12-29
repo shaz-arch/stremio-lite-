@@ -23,11 +23,13 @@ object Details {
         var started = false
         var full: Full? = null
 
+        quick.onSynced = { full?.let { f -> marks(app, f); quick.rows = rows(app, f); app.refresh(quick) } }
         quick.onShow = {
             // Picks up where you got to on another device (resume point, watched marks).
-            History.pullFresh(app) { full?.let { f -> if (app.isTop(quick)) { quick.rows = rows(app, f); app.refresh(quick) } } }
+            History.pullFresh(app) { if (app.isTop(quick)) quick.onSynced?.invoke() }
             val f = full
             if (f != null) {
+                marks(app, f)
                 // Back from the player or an episode: redraw so resume points and marks are current.
                 quick.rows = rows(app, f)
                 app.refresh(quick)
@@ -37,7 +39,7 @@ object Details {
                 Net.async({ fetch(from, item.type, item.id) }) { r ->
                     r.onSuccess { loaded ->
                         full = loaded
-                        if (loaded.videos.isNotEmpty()) History.applyAccountWatched(app, loaded.id, stremioOrder(loaded))
+                        marks(app, loaded)
                         quick.rows = rows(app, loaded)
                         lookUpWatch(app, loaded, quick); lookUpSimilar(app, loaded, quick); lookUpRatings(app, loaded, quick)
                         val target = mainVideo(app, loaded)
@@ -68,15 +70,16 @@ object Details {
         s.board = board
         var full: Full? = null
         var started = false
+        s.onSynced = { full?.let { marks(app, it); board.refreshed() } }
         s.onShow = {
-            History.pullFresh(app) { if (full != null && app.isTop(s)) board.refreshed() }
-            if (full != null) board.refreshed()
+            History.pullFresh(app) { if (app.isTop(s)) s.onSynced?.invoke() }
+            if (full != null) s.onSynced?.invoke()
             else if (!started) {
                 started = true
                 Net.async({ fetch(from, item.type, item.id) }) { r ->
                     r.onSuccess { loaded ->
                         full = loaded
-                        if (loaded.videos.isNotEmpty()) History.applyAccountWatched(app, loaded.id, stremioOrder(loaded))
+                        marks(app, loaded)
                         board.loaded(loaded)
                         val target = mainVideo(app, loaded)
                         if (autoPlay && target != null && app.isTop(s)) { app.push(target.second); return@onSuccess }
@@ -86,6 +89,11 @@ object Details {
             }
         }
         return s
+    }
+
+    /** The episodes the account has as watched now, some maybe on another device since this page was opened. */
+    private fun marks(app: MainActivity, f: Full) {
+        if (f.videos.isNotEmpty()) History.applyAccountWatched(app, f.id, stremioOrder(f))
     }
 
     /** Opens a title from Continue watching or the Library, where only the basics were saved. */

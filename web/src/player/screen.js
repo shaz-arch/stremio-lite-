@@ -116,8 +116,9 @@ class Screen {
     return this.#begin();
   }
 
-  async #load(from, first) {
-    const mine = this.loading = {}; this.fail.hidden = true; this.root.classList.remove('shown', 'failed'); this.wait.textContent = 'loading…'; this.film?.close(); this.stopped = false;
+  /** [still]: gets it ready but leaves it paused. */
+  async #load(from, first, still = false) {
+    const mine = this.loading = {}; this.still = still; this.opening = true; this.fail.hidden = true; this.root.classList.remove('shown', 'failed'); this.wait.textContent = 'loading…'; this.film?.close(); this.stopped = false;
     const film = this.film = new Film(this.video, (_, e) => { if (this.film === film) this.#failed(e); });
     try {
       await film.open(this.r.url, ((subs) => (at, bytes) => subs.film.feed(at, bytes))(this.subs)); if (this.loading !== mine) return film.close();
@@ -130,18 +131,20 @@ class Screen {
       if (!this.r.line) this.line.textContent = [p.height > 1100 || p.width > 2000 ? '4K' : p.width > 1300 ? '1080p' : p.width > 1000 ? '720p' : `${p.height}p`, pictureName(p.codec), s && soundName(s.codec)].filter(Boolean).join(' · ');
       if (film.sounds.length && !film.sound) this.#say('No sound here: this browser can\'t play this film\'s kind');
       from = from < film.length - 30 ? from : 0; if (first && from > 5) { this.from = from; this.saved.at = from; this.#look(); } await film.load(from); if (this.loading !== mine) return;
-      this.video.playbackRate = this.speed; this.#panel();
+      this.video.playbackRate = this.speed; this.#panel(); this.opening = false;
+      if (this.still && this.video.paused) { this.#wait(false); this.#icons(); this.#show(); return; }
       await this.video.play().catch((e) => { if (e.name === 'NotAllowedError') { this.wait.textContent = 'press play'; this.#show(); } else if (e.name !== 'AbortError') throw e; });
     } catch (e) { if (this.loading === mine) this.#failed(e); }
   }
 
   #failed(e) {
     if (this.closed || this.stopped) return;
-    // Lost part way: the same copy again from where it was, then another copy, before asking you.
+    // Lost part way: the same copy again from where it was, then another copy, before asking you. If it was paused (earphones
+    // put away, say) it stays paused: never out loud by itself.
     if (Date.now() - (this.mendedAt || 0) > 600_000) this.mends = 0;
     if (this.shownOnce && ['lost', 'blocked', 'gone'].includes(e.code) && (!this.mends || (this.r.spares?.length && this.mends < 3))) {
-      const at = this.mends && this.stoppedAt != null && !this.video.currentTime ? this.stoppedAt : this.target ?? this.video.currentTime, spare = this.mends > 0; this.mends++; this.mendedAt = Date.now(); this.stoppedAt = at; log.add(`lost at ${clock(at)} (${e.message}): ${spare ? 'trying another copy' : 'opening it again'}`);
-      this.stopped = true; this.at = at; this.#save(); this.small?.close(); this.small = null; if (spare) { const [url, ...spares] = this.r.spares; this.r = { ...this.r, url, spares }; } this.#load(at); this.wait.textContent = spare ? 'trying another copy…' : 'reconnecting…'; this.wait.hidden = false; this.root.classList.add('waiting'); return;
+      const at = this.mends && this.stoppedAt != null && !this.video.currentTime ? this.stoppedAt : this.target ?? this.video.currentTime, spare = this.mends > 0, still = this.opening ? this.still : this.video.paused; this.mends++; this.mendedAt = Date.now(); this.stoppedAt = at; log.add(`lost at ${clock(at)} (${e.message}): ${spare ? 'trying another copy' : 'opening it again'}`);
+      this.stopped = true; this.at = at; this.#save(); this.small?.close(); this.small = null; if (spare) { const [url, ...spares] = this.r.spares; this.r = { ...this.r, url, spares }; } this.#load(at, false, still); this.wait.textContent = spare ? 'trying another copy…' : 'reconnecting…'; this.wait.hidden = false; this.root.classList.add('waiting'); return;
     }
     if (!this.shownOnce && this.r.spares?.length) { log.add(`that copy wouldn't start (${e.code || e.message || e}): trying another`); this.film?.close(); this.stopped = true; const [url, ...spares] = this.r.spares; this.#change({ ...this.r, url, spares }); return; }
     this.stopped = true; this.at = this.target ?? (this.video.currentTime || this.stoppedAt || (this.r.from > 0 ? this.r.from : 0)); this.#save();
@@ -191,7 +194,7 @@ class Screen {
 
   #hands() {
     this.off = []; const v = this.video, on = (e, w, f, o) => this.#listen(e, w, f, o);
-    on(v, 'play', () => { this.#icons(); this.#show(); }); on(v, 'pause', () => { this.#icons(); if (this.closed) return; this.#show(); clearTimeout(this.saveSoon); this.saveSoon = setTimeout(() => { if (v.paused && !this.closed) this.#save(); }, 1500); });
+    on(v, 'play', () => { this.still = false; this.#icons(); this.#show(); }); on(v, 'pause', () => { this.#icons(); if (this.closed) return; this.#show(); clearTimeout(this.saveSoon); this.saveSoon = setTimeout(() => { if (v.paused && !this.closed) this.#save(); }, 1500); });
     on(v, 'playing', () => { if (!this.small) setTimeout(() => this.#pictures(), 2000); this.shownOnce = true; this.root.classList.add('shown'); this.#wait(false); this.upAt = Date.now(); });
     on(v, 'waiting', () => this.#wait(true)); on(v, 'seeked', () => { this.target = null; this.small?.move(null); this.root.classList.remove('moving'); if (v.readyState >= 2) this.root.classList.add('shown'); this.#tick(); });
     on(v, 'volumechange', () => { prefs.set('volume', v.volume); prefs.set('muted', v.muted); this.#icons(); }); on(v, 'ended', () => { log.add('the end'); this.#show(); this.#save(); if (this.count) { if (this.count.held) this.count.away = false; else this.#next(); } });

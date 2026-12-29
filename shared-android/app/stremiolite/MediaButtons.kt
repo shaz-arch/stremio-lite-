@@ -11,10 +11,11 @@ import android.view.KeyEvent
 
 /**
  * Taps on headphones (and a headset's button, a watch, a voice remote's "pause") for the app's own player. [press] is
- * given the key: play, pause, play/pause, next or previous. The remote's own keys go to the player's screen as before.
+ * given the key: play, pause, play/pause, next or previous. Earphones put away are a "pause" too ([EarphonesGone]). The remote's own keys go to the player's screen as before.
  */
 class MediaButtons(context: Context, title: String, private val press: (Int) -> Unit) {
     private val session = MediaSession(context, "Stremonino")
+    private val earphones = EarphonesGone(context) { press(KeyEvent.KEYCODE_MEDIA_PAUSE) }
 
     init {
         @Suppress("DEPRECATION")
@@ -46,5 +47,5 @@ class MediaButtons(context: Context, title: String, private val press: (Int) -> 
 
     /** Off while another app is in front, so its taps go there. */
     fun on(yes: Boolean) { session.isActive = yes }
-    fun release() = session.release()
+    fun release() { earphones.release(); session.release() }
 }

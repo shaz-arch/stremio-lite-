@@ -65,6 +65,18 @@ object PlayOutcome {
         return Result(pos, duration, completed, slept, failed)
     }
 
+    /**
+     * Stopped early enough to ask whether it's for you: from 2 minutes in (less is just a look), a film
+     * before a quarter of the way, or a show's first episode (any season) before half way. Never once
+     * you've watched any of the show ([episodesWatched]): getting through one says you're giving it a go.
+     */
+    fun leftEarly(type: String, videoId: String, pos: Long, dur: Long, episodesWatched: Int): Boolean {
+        if (dur <= 0 || pos < 120_000) return false
+        val pct = pos * 100 / dur
+        if (type == "movie") return pct < 25
+        return pct < 50 && episodesWatched == 0 && videoId.substringAfterLast(':').toIntOrNull() == 1
+    }
+
     /** "12:09" or "1:02:45". */
     fun clock(ms: Long): String {
         val s = ms / 1000
