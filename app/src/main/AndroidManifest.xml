@@ -11,6 +11,10 @@
     <!-- Installing updates from inside the app -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- The 2016 stick (Android 5.1): hearing that Bluetooth earphones have disconnected, so the film pauses -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="22" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+
     <!-- TV app: no touchscreen needed, shows in the Fire TV / Android TV launcher -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
