@@ -203,6 +203,7 @@ object Home {
             }
             screen.board = board
         }
+        screen.onSynced = { rebuildHome?.invoke() }
         screen.onShow = {
             // A renamed profile shows its new name in the title straight away.
             screen.tag = Profiles.current(app)?.name ?: ""
