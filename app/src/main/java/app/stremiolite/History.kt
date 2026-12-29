@@ -225,6 +225,7 @@ object History {
         Net.cancel(saveTask)
         loaded = false
         videos.clear(); items.clear(); library.clear(); log.clear()
+        waiting.clear()
         account.forget()
     }
 
@@ -409,7 +410,12 @@ object History {
         val library: List<Saved>,
         val progress: Map<String, Progress>,
         val log: List<Finished>,
+        /** Left out of it: changed here and still to be sent when the pull began. */
+        val skipped: Set<String>,
     )
+
+    /** Screens that asked while a pull was already running: told when that one lands. */
+    private val waiting = mutableListOf<() -> Unit>()
 
     /** Runs after every successful pull (e.g. to pick up settings changed on another device). */
     var onPulled: (() -> Unit)? = null
@@ -421,19 +427,24 @@ object History {
     /**
      * Brings in changes from the account ([AccountLibrary.pull]: normally only the records that
      * changed). [changed] runs only if Continue watching, the Library or the Watched list actually
-     * changed, so screens aren't redrawn for nothing.
+     * changed, so screens aren't redrawn for nothing. Asked while one is already running (a title opened
+     * from Home before Home's has finished), it's told by that one.
      */
     fun pull(c: Context, force: Boolean = false, full: Boolean = false, changed: (() -> Unit)? = null) {
         ensure(c)
+        if (account.pulling) { changed?.let { waiting += it }; return }
         val doneIds = videos.filterValues { it.done }.keys.toHashSet()
         val logIds = log.map { it.id }.toHashSet()
         account.pull(Account.authKey(c), force, full,
             prepare = { p -> compute(p.records, p.skipped, doneIds, logIds) },
             done = { r ->
+                val asked = waiting.toList()
+                waiting.clear()
                 r.onSuccess { m ->
                     if (m != null && apply(m)) {
                         save()
                         changed?.invoke()
+                        asked.forEach { it() }
                     }
                     onPulled?.invoke()
                 }
@@ -474,7 +485,7 @@ object History {
                 newLog += Finished(id, type, name, "", if (type == "movie") "" else "watched on another device", updated)
             }
         }
-        return Merge(newItems, newLib, progress, newLog)
+        return Merge(newItems, newLib, progress, newLog, skip)
     }
 
     /** Applies a pull; true if anything you'd see changed. */
@@ -482,8 +493,10 @@ object History {
         fun sig() = items.map { "${it.id}|${it.videoId}|${it.position / 60_000}|${it.upNext}" }.sorted().joinToString() +
             "#" + library.map { it.id }.sorted().joinToString() + "#" + log.size
         val before = sig()
-        val keepItems = items.filter { account.isUnsent(it.id) }
-        val keepLib = library.filter { account.isUnsent(it.id) }
+        // Changed here: ours is kept, even if it has reached the account since the pull began.
+        fun ours(id: String) = id in m.skipped || account.isNewer(id)
+        val keepItems = items.filter { ours(it.id) }
+        val keepLib = library.filter { ours(it.id) }
         var progressChanged = false
         m.progress.forEach { (vid, p) ->
             val old = videos[vid]
@@ -495,9 +508,9 @@ object History {
         val logIds = log.map { it.id }.toHashSet()
         m.log.forEach { if (it.id !in logIds) log += it }
         items.clear()
-        items += keepItems + m.items.filter { n -> !account.isUnsent(n.id) && keepItems.none { it.id == n.id } }
+        items += keepItems + m.items.filter { !ours(it.id) }
         library.clear()
-        library += keepLib + m.library.filter { n -> !account.isUnsent(n.id) && keepLib.none { it.id == n.id } }
+        library += keepLib + m.library.filter { !ours(it.id) }
         marks = null
         Pass.changed()
         return sig() != before || progressChanged

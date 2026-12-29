@@ -138,7 +138,13 @@ class MainActivity : Activity() {
         Player.nextSoon = null
         // Closed for you (Home, then the app's icon) rather than by you: the player's result is empty, and saying
         // "stopped at the start" from it lost your place. What was kept as it played is filed instead.
-        if (extras0(data) == null && PlayPlace.peek() != null) { recovered(); return }
+        if (extras0(data) == null && PlayPlace.peek() != null) {
+            // Left like that a while ago: you may have watched on elsewhere since, so the account is asked first.
+            val kept = PlayPlace.peek()?.time ?: 0L
+            if (System.currentTimeMillis() - kept < 10 * 60_000L) recovered()
+            else { History.pull(this, force = true); recoverSoon(after = System.currentTimeMillis()) }
+            return
+        }
         PlayPlace.clear()
         val (watch, launched) = History.takePending(this)
         // Previews for what's likeliest next, made while the menus are quiet (the next film to open stops them).
@@ -223,10 +229,10 @@ class MainActivity : Activity() {
     }
 
     /** The app was shut down with a film open: filed once the account's own copy is in (a phone may be further on by now). */
-    private fun recoverSoon(tries: Int = 0) {
+    private fun recoverSoon(tries: Int = 0, after: Long = 0L) {
         clockHandler.postDelayed({
             if (isFinishing || PlayPlace.playing || playerOpen || PlayPlace.peek() == null) return@postDelayed
-            if (AccountLibrary.lastPull == 0L && tries < 10) recoverSoon(tries + 1) else recovered()
+            if (AccountLibrary.lastPull <= after && tries < 10) recoverSoon(tries + 1, after) else recovered()
         }, 2_000)
     }
 
@@ -241,6 +247,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        inFront = false
         History.flush()
         TvRemote.stop()
         clockTick?.let { clockHandler.removeCallbacks(it) }
@@ -256,6 +263,22 @@ class MainActivity : Activity() {
         TvRemote.listen(this)
         stack.lastOrNull()?.board?.run { readName(); shown() }
         PhoneShare.resume(this)
+        inFront = true
+        catchUp()
+    }
+
+    private var inFront = false
+
+    /**
+     * Back in the app: what you've watched on another device since, for whichever screen was left open. A stick
+     * just woken may not have its connection yet, so it tries again a few times.
+     */
+    private fun catchUp(tries: Int = 0) {
+        if (!inFront || isFinishing || playerOpen || Account.authKey(this) == null) return
+        if (System.currentTimeMillis() - AccountLibrary.lastPull < 15_000) return
+        // One already running was asked for by the screen in front; this only checks that it got through.
+        if (!AccountLibrary.pulling) History.pullFresh(this) { stack.lastOrNull()?.onSynced?.invoke() }
+        if (tries < 5) clockHandler.postDelayed({ catchUp(tries + 1) }, 4_000L * (tries + 1))
     }
 
     private val clockHandler = android.os.Handler(android.os.Looper.getMainLooper())

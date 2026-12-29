@@ -10,8 +10,8 @@ import org.json.JSONObject
  * stores is lost.
  *
  * The account is the source of truth: a pull replaces every record with the account's copy, except
- * records changed here that haven't reached the account yet ([isUnsent]); those are sent first and
- * retried on every sync until they arrive.
+ * records changed here that haven't reached the account yet ([isUnsent]); those are retried on every
+ * sync until they arrive, unless you've played further on another device since ([overtaken]).
  *
  * Each front-end keeps its own file ([load] at start, [all] and [unsentIds] when saving: told by
  * [onChanged]) and builds its own views (Continue watching rows, marks…) from the records.
@@ -28,7 +28,9 @@ object AccountLibrary {
      * (even once ours is sent), so they're kept as they are here when it lands.
      */
     private val touched = HashSet<String>()
-    private var pulling = false
+    /** A pull is running now: another asked for meanwhile does nothing. */
+    var pulling = false
+        private set
     /** False until a full pull has happened since the app started (or the profile changed). */
     private var fullDone = false
 
@@ -83,6 +85,9 @@ object AccountLibrary {
 
     fun isUnsent(id: String) = id in unsent
 
+    /** Changed here since the last pull began (sent or not): newer than what that pull brought. */
+    fun isNewer(id: String) = id in unsent || id in touched
+
     // ---- reading -----------------------------------------------------------------------------
 
     /** One record as JSON text (e.g. the waiting list), or null. */
@@ -134,7 +139,8 @@ object AccountLibrary {
         if (items.isEmpty()) return
         items.forEach { val id = it.optString("_id"); records[id] = it.toString(); unsent += id; touched += id }
         changed()
-        send(authKey)
+        // Only these: anything older still waiting to go is checked against the account first (a pull does that).
+        send(authKey, items.map { it.optString("_id") })
     }
 
     fun put(authKey: String?, item: JSONObject) = put(authKey, listOf(item))
@@ -214,11 +220,11 @@ object AccountLibrary {
 
     // ---- syncing with the account ------------------------------------------------------------
 
-    /** Sends records changed here; anything that fails is retried on the next sync. */
-    fun send(authKey: String?) {
+    /** Sends records changed here ([only] these, if given); anything that fails is retried on the next sync. */
+    private fun send(authKey: String?, only: Collection<String>? = null) {
         val key = authKey ?: return
         unsent.retainAll(records.keys)   // nothing to send for these
-        val ids = unsent.toList()
+        val ids = unsent.filter { only == null || it in only }
         if (ids.isEmpty()) return
         val sent = ids.mapNotNull { id -> records[id]?.let { id to it } }
         val profile = generation
@@ -255,17 +261,18 @@ object AccountLibrary {
         pulling = true
         touched.clear()
         val started = System.currentTimeMillis()
-        send(key)
         val skip = unsent.toSet()
         val whole = full || !fullDone
         val copy = LinkedHashMap(records)
         val profile = generation
         Platform.async.background({
             fetch(key, whole, copy, skip)?.let { (fresh, everything) ->
-                val now = merge(fresh, everything, copy, skip)
+                val behind = overtaken(fresh, copy, skip)
+                val keep = skip - behind
+                val now = merge(fresh, everything, copy, keep)
                 val arr = JSONArray()
                 now.values.forEach { raw -> runCatching { arr.put(JSONObject(raw)) } }
-                now to prepare(Pulled(arr, skip, everything))
+                Triple(now, behind, prepare(Pulled(arr, keep, everything)))
             }
         }) { r ->
             // Another profile was chosen (or signed out) while this ran: its result isn't for this one.
@@ -275,9 +282,14 @@ object AccountLibrary {
             r.onSuccess { got ->
                 lastPull = System.currentTimeMillis()
                 if (whole) fullDone = true
-                if (got != null) apply(got.first)
+                if (got != null) {
+                    // Not one changed again while this ran: that's newer than either copy.
+                    unsent.removeAll(got.second - touched)
+                    apply(got.first)
+                }
+                send(key)
             }
-            done(r.map { it?.second })
+            done(r.map { it?.third })
         }
     }
 
@@ -286,12 +298,30 @@ object AccountLibrary {
         if (whole) return Sync.pull(key) to true
         // Any trouble with the change list: just do a full pull, as before.
         val meta = runCatching { Sync.meta(key) }.getOrNull() ?: return Sync.pull(key) to true
-        val want = Sync.changed(meta, copy.mapValues { Sync.mtimeOf(it.value) }, skip)
+        val known = copy.mapValues { Sync.mtimeOf(it.value) }
+        // Waiting to go from here, but changed on the account since: fetched too, to see which is further on.
+        val want = Sync.changed(meta, known, skip) + skip.filter { (meta[it] ?: 0L) > (known[it] ?: 0L) }
         return when {
             want.isEmpty() -> null
             want.size > MAX_BY_ID -> Sync.pull(key) to true
             else -> Sync.pullIds(key, want) to false
         }
+    }
+
+    /**
+     * Of [waiting] (changed here, not sent yet), the titles played on another device since: the account's copy
+     * wins. Sending ours would put you back where you were on this device, and lose what you'd watched since.
+     */
+    private fun overtaken(fresh: JSONArray, copy: Map<String, String>, waiting: Set<String>): Set<String> {
+        val out = HashSet<String>()
+        for (i in 0 until fresh.length()) {
+            val o = fresh.optJSONObject(i) ?: continue
+            val id = o.optString("_id")
+            if (id !in waiting || o.optString("type") == "other") continue
+            val ours = copy[id]?.let { runCatching { LibraryItems.read(JSONObject(it)) }.getOrNull() } ?: continue
+            if (LibraryItems.read(o).lastWatched > ours.lastWatched) out += id
+        }
+        return out
     }
 
     /**
